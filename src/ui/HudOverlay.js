@@ -33,6 +33,7 @@ import { getTeamLogoUrl, TEAM_LOGO_INVERT_ON_DARK } from './UiTheme.js';
 import { getSkyPresetById } from '../rendering/SkyPresets.js';
 
 const COMPOUND_POOL = ['S', 'S', 'M', 'M', 'H'];
+export const MAX_MULTIPLAYER_TIMING_CARDS = 3;
 
 function resolveDriverCompound(rowData, sessionMode, weather, carRef = null) {
   const realComp = carRef?.aeroTire?.compound;
@@ -262,19 +263,41 @@ export class HudOverlay {
       7: document.getElementById('halo-gear-7'),
       8: document.getElementById('halo-gear-8'),
     };
-    this.haloCardPosEl = document.getElementById('halo-card-pos');
-    this.haloCardLogoEl = document.getElementById('halo-card-logo');
-    this.haloCardNameEl = document.getElementById('halo-card-name');
-    this.haloCardCompoundEl = document.getElementById('halo-card-compound');
-    this.haloCardAccentEl = document.getElementById('halo-card-accent');
-    this.haloCardLapEl = document.getElementById('halo-card-lap');
-    this.haloCardRefTimeEl = document.getElementById('halo-card-ref-time');
-    this.haloCardRefLabelEl = document.getElementById('halo-card-ref-label');
-    this.haloSectorEls = [
+    // Dock Card Tempi Broadcast F1 2026 (in basso al centro, entrambe le viste T-Cam e Abitacolo:
+    // attivo solo in Qualifiche, Prove Libere e Multigiocatore; nascosto in Gara singolo giocatore)
+    this.timingCardsDockEl = document.getElementById('f1-timing-cards-dock');
+    this.timingCardsRowEl = document.getElementById('f1-timing-cards-row');
+    this.mpTimingPickerEl = document.getElementById('f1-mp-timing-picker');
+    this.mpTimingToggleBtnEl = document.getElementById('f1-mp-timing-toggle-btn');
+    this.mpTimingCountEl = document.getElementById('f1-mp-timing-count');
+    this.mpTimingChevronEl = document.getElementById('f1-mp-timing-chevron');
+    this.mpTimingChipsEl = document.getElementById('f1-mp-timing-chips');
+    this.timingCardSlots = this._collectTimingCardSlots();
+    this._mpSelectedTimingIds = [];
+    this._mpHasManualSelection = false;
+    this._mpPickerCollapsed = false;
+    this._mpPickerKey = '';
+    this._lastTimingDockContext = null;
+
+    // Compatibilità riferimenti slot 0
+    const firstSlot = this.timingCardSlots[0] || null;
+    this.haloCardPosEl = firstSlot?.posEl || document.getElementById('halo-card-pos');
+    this.haloCardLogoEl = firstSlot?.logoEl || document.getElementById('halo-card-logo');
+    this.haloCardNameEl = firstSlot?.nameEl || document.getElementById('halo-card-name');
+    this.haloCardCompoundEl =
+      firstSlot?.compoundEl || document.getElementById('halo-card-compound');
+    this.haloCardAccentEl = firstSlot?.accentEl || document.getElementById('halo-card-accent');
+    this.haloCardLapEl = firstSlot?.lapEl || document.getElementById('halo-card-lap');
+    this.haloCardRefTimeEl =
+      firstSlot?.refTimeEl || document.getElementById('halo-card-ref-time');
+    this.haloCardRefLabelEl =
+      firstSlot?.refLabelEl || document.getElementById('halo-card-ref-label');
+    this.haloSectorEls = firstSlot?.sectorEls || [
       document.getElementById('halo-s1'),
       document.getElementById('halo-s2'),
       document.getElementById('halo-s3'),
     ];
+    this._bindMultiplayerTimingPicker();
 
     // Pannello temporaneo Diagnosi Fisica Step 6a (toggle F3)
     this._physicsDebugVisible = false;
@@ -465,9 +488,123 @@ export class HudOverlay {
   }
 
   setRoomInfo(roomCode = '', role = 'offline') {
+    const prevCode = this._roomCode;
+    const prevRole = this._roomRole;
     this._roomCode = roomCode || '';
     this._roomRole = role || 'offline';
     this._lastQualiModalKey = '';
+    if (prevCode !== this._roomCode || prevRole !== this._roomRole) {
+      this._mpSelectedTimingIds = [];
+      this._mpHasManualSelection = false;
+      this._mpPickerCollapsed = false;
+      this._mpPickerKey = '';
+    }
+  }
+
+  _collectTimingCardSlots() {
+    if (!this.timingCardsRowEl || typeof this.timingCardsRowEl.querySelectorAll !== 'function') {
+      return [];
+    }
+    const cardEls = Array.from(this.timingCardsRowEl.querySelectorAll('[data-timing-slot]'));
+    return cardEls.map((cardEl) => ({
+      cardEl,
+      posEl: cardEl.querySelector('[data-role="pos"]'),
+      logoEl: cardEl.querySelector('[data-role="logo"]'),
+      nameEl: cardEl.querySelector('[data-role="name"]'),
+      compoundEl: cardEl.querySelector('[data-role="compound"]'),
+      accentEl: cardEl.querySelector('[data-role="accent"]'),
+      lapEl: cardEl.querySelector('[data-role="lap"]'),
+      refTimeEl: cardEl.querySelector('[data-role="ref-time"]'),
+      refLabelEl: cardEl.querySelector('[data-role="ref-label"]'),
+      sectorEls: [
+        cardEl.querySelector('[data-role="s1"]'),
+        cardEl.querySelector('[data-role="s2"]'),
+        cardEl.querySelector('[data-role="s3"]'),
+      ],
+    }));
+  }
+
+  _bindMultiplayerTimingPicker() {
+    if (this.mpTimingToggleBtnEl) {
+      this.mpTimingToggleBtnEl.addEventListener('click', () => {
+        this._mpPickerCollapsed = !this._mpPickerCollapsed;
+        this._mpPickerKey = '';
+        if (typeof this.mpTimingToggleBtnEl.blur === 'function') {
+          this.mpTimingToggleBtnEl.blur();
+        }
+        if (this._lastTimingDockContext) {
+          const { worldState, localPlayerId, sessionMode } = this._lastTimingDockContext;
+          this._updateTimingCardsDock(worldState, localPlayerId, sessionMode);
+        }
+      });
+    }
+
+    if (this.mpTimingChipsEl) {
+      this.mpTimingChipsEl.addEventListener('click', (event) => {
+        const target = event?.target;
+        const btn =
+          target && typeof target.closest === 'function'
+            ? target.closest('[data-mp-timing-car-id]')
+            : target?.dataset?.mpTimingCarId
+              ? target
+              : null;
+        if (!btn) return;
+        const carId = btn.dataset?.mpTimingCarId;
+        if (!carId) return;
+        const localPlayerId = this._lastTimingDockContext?.localPlayerId || null;
+        this.toggleMultiplayerTimingPlayer(carId, localPlayerId);
+        if (typeof btn.blur === 'function') {
+          btn.blur();
+        }
+      });
+    }
+  }
+
+  getSelectedMultiplayerTimingIds() {
+    return [...this._mpSelectedTimingIds];
+  }
+
+  setSelectedMultiplayerTimingIds(carIds = []) {
+    const unique = [];
+    for (const id of Array.isArray(carIds) ? carIds : []) {
+      if (id && !unique.includes(id)) {
+        unique.push(id);
+        if (unique.length >= MAX_MULTIPLAYER_TIMING_CARDS) break;
+      }
+    }
+    this._mpSelectedTimingIds = unique;
+    this._mpHasManualSelection = true;
+    this._mpPickerKey = '';
+    if (this._lastTimingDockContext) {
+      const { worldState, localPlayerId, sessionMode } = this._lastTimingDockContext;
+      this._updateTimingCardsDock(worldState, localPlayerId, sessionMode);
+    }
+    return [...this._mpSelectedTimingIds];
+  }
+
+  toggleMultiplayerTimingPlayer(carId, localPlayerId = null) {
+    if (!carId) return [...this._mpSelectedTimingIds];
+    this._mpHasManualSelection = true;
+    const idx = this._mpSelectedTimingIds.indexOf(carId);
+    if (idx >= 0) {
+      this._mpSelectedTimingIds.splice(idx, 1);
+    } else {
+      if (this._mpSelectedTimingIds.length >= MAX_MULTIPLAYER_TIMING_CARDS) {
+        const replaceIdx = this._mpSelectedTimingIds.findIndex((id) => id !== localPlayerId);
+        if (replaceIdx >= 0) {
+          this._mpSelectedTimingIds.splice(replaceIdx, 1);
+        } else {
+          this._mpSelectedTimingIds.shift();
+        }
+      }
+      this._mpSelectedTimingIds.push(carId);
+    }
+    this._mpPickerKey = '';
+    if (this._lastTimingDockContext) {
+      const { worldState, localPlayerId: lastLocalId, sessionMode } = this._lastTimingDockContext;
+      this._updateTimingCardsDock(worldState, localPlayerId || lastLocalId, sessionMode);
+    }
+    return [...this._mpSelectedTimingIds];
   }
 
   _buildSectorCards() {
@@ -1003,6 +1140,7 @@ export class HudOverlay {
       this._setDisplay(this.racePitWidgetEl, 'none');
       this._setDisplay(this.pitStopTimerEl, 'none');
       this._setDisplay(this.recoveryProgressEl, 'none');
+      this._setDisplay(this.timingCardsDockEl, 'none');
       if (this.recoveryVignetteEl) {
         this._setStyle(this.recoveryVignetteEl, 'opacity', '0');
       }
@@ -1067,6 +1205,7 @@ export class HudOverlay {
     this._updateTyrePerformanceCard(worldState, playerCar);
     this._updateRacePitHud(worldState, playerCar, sessionMode);
     this._updateRaceOverlays(worldState, localPlayerId);
+    this._updateTimingCardsDock(worldState, localPlayerId, sessionMode);
     if (this._cameraModeId === 'tcam') {
       this._updateHaloHud(worldState, playerCar, localPlayerId, sessionMode);
     }
@@ -1403,75 +1542,284 @@ export class HudOverlay {
     }
     this._setText(this.haloPlayerTagEl, `${playerPos}  ${playerSurname}`);
     this._setAttr(this.haloPlayerAccentEl, 'stroke', playerCar.color || '#00d2be');
+  }
 
-    // Card Broadcast Pilota in basso a sinistra dell'Halo
-    this._setText(this.haloCardPosEl, String(playerPos));
-    this._setText(this.haloCardNameEl, playerSurname);
-    this._setStyle(this.haloCardAccentEl, 'backgroundColor', playerCar.color || '#00d2be');
+  _collectHumanCars(worldState, localPlayerId) {
+    const cars = Object.values(worldState?.cars || {}).filter((car) => car && !car.isBot);
+    const configuredOrder = Array.isArray(worldState?.sessionConfig?.humanPlayers)
+      ? worldState.sessionConfig.humanPlayers.map((h) => h.carId)
+      : [];
+    cars.sort((a, b) => {
+      if (a.id === localPlayerId && b.id !== localPlayerId) return -1;
+      if (b.id === localPlayerId && a.id !== localPlayerId) return 1;
+      const ia = configuredOrder.indexOf(a.id);
+      const ib = configuredOrder.indexOf(b.id);
+      if (ia !== -1 && ib !== -1 && ia !== ib) return ia - ib;
+      return String(a.id).localeCompare(String(b.id));
+    });
+    return cars;
+  }
 
-    const logoUrl = getTeamLogoUrl(playerCar.teamId);
-    if (this.haloCardLogoEl) {
+  _updateTimingCardsDock(worldState, localPlayerId, sessionMode) {
+    if (!this.timingCardsDockEl) return;
+    this._lastTimingDockContext = { worldState, localPlayerId, sessionMode };
+
+    const humanCars = this._collectHumanCars(worldState, localPlayerId);
+    const isMultiplayer =
+      this._roomRole !== 'offline' ||
+      humanCars.length > 1 ||
+      (Array.isArray(worldState?.sessionConfig?.humanPlayers) &&
+        worldState.sessionConfig.humanPlayers.length > 1);
+
+    // Visibile soltanto in Qualifiche, Prove Libere e Multigiocatore (mai in Gara single-player)
+    const showDock = isMultiplayer || sessionMode === 'qualifying' || sessionMode === 'practice';
+    if (!showDock) {
+      this._setDisplay(this.timingCardsDockEl, 'none');
+      return;
+    }
+
+    const activeStandings =
+      sessionMode === 'qualifying' && worldState.qualifyingState?.standings?.length
+        ? worldState.qualifyingState.standings
+        : worldState.raceState?.standings || [];
+
+    let targetCars = [];
+    if (isMultiplayer) {
+      const humanById = new Map(humanCars.map((c) => [c.id, c]));
+      this._mpSelectedTimingIds = this._mpSelectedTimingIds.filter((id) => humanById.has(id));
+
+      if (!this._mpHasManualSelection) {
+        const autoIds = [];
+        if (humanById.has(localPlayerId)) autoIds.push(localPlayerId);
+        for (const car of humanCars) {
+          if (autoIds.length >= MAX_MULTIPLAYER_TIMING_CARDS) break;
+          if (!autoIds.includes(car.id)) autoIds.push(car.id);
+        }
+        this._mpSelectedTimingIds = autoIds;
+      } else if (this._mpSelectedTimingIds.length > MAX_MULTIPLAYER_TIMING_CARDS) {
+        this._mpSelectedTimingIds = this._mpSelectedTimingIds.slice(0, MAX_MULTIPLAYER_TIMING_CARDS);
+      }
+
+      targetCars = this._mpSelectedTimingIds
+        .slice(0, MAX_MULTIPLAYER_TIMING_CARDS)
+        .map((id) => humanById.get(id))
+        .filter(Boolean);
+
+      this._updateMultiplayerTimingPicker(humanCars, localPlayerId);
+    } else {
+      this._setDisplay(this.mpTimingPickerEl, 'none');
+      const localCar = worldState.getCar(localPlayerId);
+      if (localCar) {
+        targetCars = [localCar];
+      }
+    }
+
+    if (!isMultiplayer && targetCars.length === 0) {
+      this._setDisplay(this.timingCardsDockEl, 'none');
+      return;
+    }
+
+    this._setDisplay(this.timingCardsDockEl, 'flex');
+
+    for (let i = 0; i < this.timingCardSlots.length; i++) {
+      const slot = this.timingCardSlots[i];
+      const car = targetCars[i] || null;
+      if (!car) {
+        this._setDisplay(slot.cardEl, 'none');
+        continue;
+      }
+      this._setDisplay(slot.cardEl, 'block');
+      this._renderTimingCardSlot(
+        slot,
+        car,
+        worldState,
+        activeStandings,
+        sessionMode,
+        isMultiplayer,
+        car.id === localPlayerId
+      );
+    }
+  }
+
+  _updateMultiplayerTimingPicker(humanCars, localPlayerId) {
+    if (!this.mpTimingPickerEl) return;
+    if (!humanCars.length) {
+      this._setDisplay(this.mpTimingPickerEl, 'none');
+      return;
+    }
+
+    this._setDisplay(this.mpTimingPickerEl, 'flex');
+    const selectedSet = new Set(this._mpSelectedTimingIds);
+    const selectedCount = this._mpSelectedTimingIds.length;
+
+    this._setClass(
+      this.mpTimingPickerEl,
+      `f1-mp-timing-picker${this._mpPickerCollapsed ? ' is-collapsed' : ''}`
+    );
+    this._setText(
+      this.mpTimingCountEl,
+      `${selectedCount}/${MAX_MULTIPLAYER_TIMING_CARDS}`
+    );
+    this._setClass(
+      this.mpTimingCountEl,
+      `f1-mp-timing-count${selectedCount >= MAX_MULTIPLAYER_TIMING_CARDS ? ' is-max' : ''}`
+    );
+    this._setText(this.mpTimingChevronEl, this._mpPickerCollapsed ? '▸' : '▾');
+
+    const pickerKey =
+      `${this._mpPickerCollapsed ? 'C' : 'E'}|` +
+      humanCars
+        .map((c) => {
+          const label = extractDriverSurname(c.driverName, c.code);
+          const sel = selectedSet.has(c.id) ? '1' : '0';
+          return `${c.id}:${label}:${c.color || ''}:${sel}`;
+        })
+        .join(',');
+
+    if (pickerKey === this._mpPickerKey || !this.mpTimingChipsEl) return;
+    this._mpPickerKey = pickerKey;
+
+    if (typeof document === 'undefined') return;
+    this.mpTimingChipsEl.innerHTML = '';
+    for (const car of humanCars) {
+      const isSelected = selectedSet.has(car.id);
+      const isLocal = car.id === localPlayerId;
+      const chipBtn = document.createElement('button');
+      chipBtn.type = 'button';
+      chipBtn.className = `f1-mp-timing-chip${isSelected ? ' is-selected' : ''}`;
+      chipBtn.dataset.mpTimingCarId = car.id;
+      chipBtn.title = isSelected
+        ? `Nascondi card tempi di ${car.driverName || car.id}`
+        : `Mostra card tempi di ${car.driverName || car.id} (max ${MAX_MULTIPLAYER_TIMING_CARDS})`;
+
+      const dot = document.createElement('span');
+      dot.className = 'f1-mp-timing-chip-dot';
+      dot.style.backgroundColor = car.color || '#38bdf8';
+
+      const nameSpan = document.createElement('span');
+      const surname = extractDriverSurname(car.driverName, car.code);
+      nameSpan.textContent = isLocal ? `${surname} (TU)` : surname;
+
+      chipBtn.append(dot, nameSpan);
+      if (isSelected) {
+        const check = document.createElement('span');
+        check.className = 'f1-mp-timing-chip-check';
+        check.textContent = '✓';
+        chipBtn.append(check);
+      }
+
+      this.mpTimingChipsEl.appendChild(chipBtn);
+    }
+  }
+
+  _renderTimingCardSlot(
+    slot,
+    car,
+    worldState,
+    standings,
+    sessionMode,
+    isMultiplayer,
+    isLocalPlayer
+  ) {
+    const standingIdx = standings.findIndex((r) => r.id === car.id);
+    const standingRow = standingIdx >= 0 ? standings[standingIdx] : null;
+    const carPos =
+      standingRow?.position ||
+      car.racePosition ||
+      (standingIdx >= 0 ? standingIdx + 1 : 1);
+    const carSurname = extractDriverSurname(car.driverName, car.code);
+
+    this._setClass(
+      slot.cardEl,
+      `halo-driver-card${isMultiplayer && isLocalPlayer ? ' is-local-mp' : ''}`
+    );
+    this._setText(slot.posEl, String(carPos));
+    this._setText(slot.nameEl, carSurname);
+    this._setStyle(slot.accentEl, 'backgroundColor', car.color || '#00d2be');
+
+    const logoUrl = getTeamLogoUrl(car.teamId);
+    if (slot.logoEl) {
       if (logoUrl) {
-        this._setAttr(this.haloCardLogoEl, 'src', logoUrl);
-        this._setClass(this.haloCardLogoEl, getLogoClassName(playerCar.teamId, 'halo-card-logo'));
-        this._setDisplay(this.haloCardLogoEl, 'block');
+        this._setAttr(slot.logoEl, 'src', logoUrl);
+        this._setClass(slot.logoEl, getLogoClassName(car.teamId, 'halo-card-logo'));
+        this._setDisplay(slot.logoEl, 'block');
       } else {
-        this._setDisplay(this.haloCardLogoEl, 'none');
+        this._setDisplay(slot.logoEl, 'none');
       }
     }
 
     const compound = resolveDriverCompound(
-      { driverNumber: playerCar.driverNumber, position: playerPos },
+      { driverNumber: car.driverNumber, position: carPos },
       sessionMode,
       worldState.weather || 'dry',
-      playerCar
+      car
     );
-    this._setText(this.haloCardCompoundEl, compound);
+    this._setText(slot.compoundEl, compound);
     this._setClass(
-      this.haloCardCompoundEl,
+      slot.compoundEl,
       `halo-card-compound compound-${compound.toLowerCase()}`
     );
 
+    const t = car.timing;
     if (t) {
       const lapInvalid =
         Boolean(t.currentLapInvalidated) &&
         (sessionMode === 'qualifying' || sessionMode === 'practice');
-      this._setText(this.haloCardLapEl, formatLapTime(t.currentLapTime));
-      this._setClass(this.haloCardLapEl, `halo-card-lap${lapInvalid ? ' is-invalidated' : ''}`);
+      this._setText(slot.lapEl, formatLapTime(t.currentLapTime));
+      this._setClass(slot.lapEl, `halo-card-lap${lapInvalid ? ' is-invalidated' : ''}`);
 
-      const overallBest = worldState.sessionTiming?.overallBestLapTime ?? null;
-      const overallBestCarId = worldState.sessionTiming?.overallBestCarId ?? null;
-      const holderCar = overallBestCarId ? worldState.cars?.[overallBestCarId] : null;
-      const holderRow =
-        holderCar ||
-        (overallBestCarId ? standings.find((r) => r.id === overallBestCarId) : null) ||
-        standings[0] ||
-        null;
-      if (overallBest !== null) {
-        this._setText(this.haloCardRefTimeEl, formatLapTime(overallBest));
-        const holderLabel = holderRow
-          ? extractDriverSurname(holderRow.driverName, holderRow.code)
-          : 'RECORD';
-        this._setText(this.haloCardRefLabelEl, holderLabel);
-      } else if (t.bestLapTime !== null) {
-        this._setText(this.haloCardRefTimeEl, formatLapTime(t.bestLapTime));
-        this._setText(this.haloCardRefLabelEl, 'PERSONAL BEST');
+      if (isMultiplayer) {
+        if (t.bestLapTime !== null && t.bestLapTime !== undefined) {
+          this._setText(slot.refTimeEl, formatLapTime(t.bestLapTime));
+          this._setText(slot.refLabelEl, 'BEST');
+        } else {
+          this._setText(slot.refTimeEl, formatDeltaTime(t.liveDelta));
+          this._setText(slot.refLabelEl, 'DELTA');
+        }
       } else {
-        this._setText(this.haloCardRefTimeEl, formatDeltaTime(t.liveDelta));
-        this._setText(this.haloCardRefLabelEl, 'DELTA');
+        const overallBest = worldState.sessionTiming?.overallBestLapTime ?? null;
+        const overallBestCarId = worldState.sessionTiming?.overallBestCarId ?? null;
+        const holderCar = overallBestCarId ? worldState.cars?.[overallBestCarId] : null;
+        const holderRow =
+          holderCar ||
+          (overallBestCarId ? standings.find((r) => r.id === overallBestCarId) : null) ||
+          standings[0] ||
+          null;
+        if (overallBest !== null) {
+          this._setText(slot.refTimeEl, formatLapTime(overallBest));
+          const holderLabel = holderRow
+            ? extractDriverSurname(holderRow.driverName, holderRow.code)
+            : 'RECORD';
+          this._setText(slot.refLabelEl, holderLabel);
+        } else if (t.bestLapTime !== null && t.bestLapTime !== undefined) {
+          this._setText(slot.refTimeEl, formatLapTime(t.bestLapTime));
+          this._setText(slot.refLabelEl, 'PERSONAL BEST');
+        } else {
+          this._setText(slot.refTimeEl, formatDeltaTime(t.liveDelta));
+          this._setText(slot.refLabelEl, 'DELTA');
+        }
       }
 
       const showLastLapTail =
         t.currentLapTime < 3.5 && Array.isArray(t.lastLapSectorStatuses);
-      for (let i = 0; i < this.haloSectorEls.length; i++) {
-        const el = this.haloSectorEls[i];
+      for (let i = 0; i < slot.sectorEls.length; i++) {
+        const el = slot.sectorEls[i];
         if (!el) continue;
         let status = t.currentSectorStatuses?.[i] || 'pending';
         if (status === 'pending' && showLastLapTail) {
           status = t.lastLapSectorStatuses[i] || 'pending';
         }
-        const isActive = t.lapStarted && i === t.currentSectorIndex;
+        const isActive = Boolean(t.lapStarted) && i === t.currentSectorIndex;
         this._setClass(el, `halo-sector-chip status-${status}${isActive ? ' is-active' : ''}`);
+      }
+    } else {
+      this._setText(slot.lapEl, '0:00.000');
+      this._setClass(slot.lapEl, 'halo-card-lap');
+      this._setText(slot.refTimeEl, '--:--.---');
+      this._setText(slot.refLabelEl, 'DELTA');
+      for (let i = 0; i < slot.sectorEls.length; i++) {
+        const el = slot.sectorEls[i];
+        if (el) this._setClass(el, 'halo-sector-chip status-pending');
       }
     }
   }

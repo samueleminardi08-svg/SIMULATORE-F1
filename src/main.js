@@ -23,6 +23,8 @@ import { GameLoop } from './core/GameLoop.js';
 import { InputManager } from './input/InputManager.js';
 import { getTrackById } from './tracks/calendar2026/index.js';
 import { SceneManager } from './rendering/SceneManager.js';
+import { preloadF1CarModel } from './cars/CarModel3D.js';
+import { initGraphicsDebugPane } from './rendering/GraphicsDebugPane.js';
 import { loadDefaultCameraMode } from './rendering/CameraController.js';
 import {
   getNightQualityConfig,
@@ -43,6 +45,7 @@ import {
 import { RoomManager } from './network/RoomManager.js';
 
 function initGame() {
+  preloadF1CarModel();
   const canvas = document.getElementById('game-canvas');
   const trackMapCanvas = document.getElementById('track-map-canvas');
   const pitMapCanvas = document.getElementById('pit-map-canvas');
@@ -115,6 +118,7 @@ function initGame() {
       }
     },
   });
+  initGraphicsDebugPane(sceneManager);
 
   const applyActiveTrack = (trackId) => {
     const nextTrack = getTrackById(trackId);

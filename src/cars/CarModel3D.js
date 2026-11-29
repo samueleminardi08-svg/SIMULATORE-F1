@@ -34,6 +34,40 @@ export const VISUAL_KERB_LIFT = {
   dampingRate: 26.0,     // transizione fluida su/giù dal cordolo
 };
 
+// Sterzata visiva realistica ruote anteriori F1 (attenuata con la velocità come in onboard reale)
+export const VISUAL_WHEEL_STEER_CONFIG = {
+  maxLowSpeedRad: 0.27,       // ~15.5° max a vettura ferma / tornante stretto (F1 reale ~15-17°)
+  ackermannInnerMult: 1.06,   // leggera geometria Ackermann sulla ruota interna
+  ackermannOuterMult: 0.94,   // leggera geometria Ackermann sulla ruota esterna
+  steeringWheelRatio: 10.5,   // rapporto cremagliera F1 (~10.5:1 volante vs ruote anteriori)
+  maxSteeringWheelRad: 2.1,   // ~120° rotazione massima volante per lato
+};
+
+/**
+ * Converte l'angolo sterzo grezzo di fisica (`carState.steerAngle`) nell'angolo visivo reale
+ * delle ruote anteriori F1 in base alla velocità (m/s): ~15.5° da fermo, ~6.8° a 100 km/h,
+ * ~2.9° a 200 km/h, ~2.0° a 260 km/h, ~1.5° a 320 km/h.
+ * @param {number} steerAngle
+ * @param {number} forwardSpeedMs
+ * @returns {number}
+ */
+export function computeVisualWheelSteerAngle(steerAngle, forwardSpeedMs = 0) {
+  if (typeof steerAngle !== 'number' || !Number.isFinite(steerAngle) || steerAngle === 0) {
+    return 0;
+  }
+  const maxRaw = CAR_PHYSICS_CONFIG.maxSteerAngle || 0.48;
+  const steerNorm = clamp(steerAngle / maxRaw, -1, 1);
+  const speed = Math.abs(Number.isFinite(forwardSpeedMs) ? forwardSpeedMs : 0);
+  const speedAtten =
+    1 /
+    (1 +
+      Math.pow(
+        speed / CAR_PHYSICS_CONFIG.highSpeedSteerScale,
+        CAR_PHYSICS_CONFIG.highSpeedSteerExponent
+      ));
+  return steerNorm * VISUAL_WHEEL_STEER_CONFIG.maxLowSpeedRad * speedAtten;
+}
+
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
@@ -333,10 +367,21 @@ function getSharedContactShadowTexture() {
 
 function calibrateCarPbrMaterial(material) {
   if (!material) return material;
+
+  // Anisotropia 16x universale su tutte le mappe della monoposto (elimina blur obliquo su sponsor, carbonio e gomme)
+  for (const mapKey of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'bumpMap']) {
+    const tex = material[mapKey];
+    if (tex && tex.anisotropy !== 16) {
+      tex.anisotropy = 16;
+      tex.needsUpdate = true;
+    }
+  }
+
   if ('envMapIntensity' in material && !material.userData?._carEnvCalibrated) {
     material.envMapIntensity = CAR_VISUAL_CONFIG.carEnvMapIntensity;
     material.userData = { ...(material.userData || {}), _carEnvCalibrated: true };
   }
+
   const matName = material.name || '';
   if (!material.userData?._carCockpitCalibrated) {
     material.userData = { ...(material.userData || {}), _carCockpitCalibrated: true };
@@ -360,12 +405,89 @@ function calibrateCarPbrMaterial(material) {
     } else if (matName === 'kers_blue') {
       material.emissive = new THREE.Color(0x38bdf8);
       material.emissiveIntensity = 0.65;
-    } else if (matName === 'sf25_carbon2') {
-      material.roughness = Math.min(material.roughness ?? 0.32, 0.24);
+    } else if (matName === 'sf25_paints') {
+      material.roughness = 0.26;
+      material.metalness = 0.14;
+      if ('clearcoat' in material) {
+        material.clearcoat = 0.92;
+        material.clearcoatRoughness = 0.08;
+      }
       if ('envMapIntensity' in material) {
-        material.envMapIntensity = Math.max(material.envMapIntensity ?? 0.74, 0.86);
+        material.envMapIntensity = 1.05;
+      }
+    } else if (matName === 'sf25_decals' || matName === 'sf25_decals2' || matName === 'numbers') {
+      // Zero Z-fighting e aloni trasparenti preservando doubleSided originale del GLB SF-26
+      material.polygonOffset = true;
+      material.polygonOffsetFactor = matName === 'numbers' ? -3 : -2;
+      material.polygonOffsetUnits = matName === 'numbers' ? -3 : -2;
+      material.alphaTest = 0.04;
+      material.side = THREE.DoubleSide;
+      material.roughness = 0.26;
+      material.metalness = 0.06;
+      if ('clearcoat' in material) {
+        material.clearcoat = 0.85;
+        material.clearcoatRoughness = 0.10;
+      }
+      if ('envMapIntensity' in material) {
+        material.envMapIntensity = 1.0;
+      }
+    } else if (matName === 'sf25_carbon1' || matName === 'sf25_carbon2') {
+      material.roughness = 0.28;
+      material.metalness = 0.12;
+      if ('clearcoat' in material) {
+        material.clearcoat = 0.42;
+        material.clearcoatRoughness = 0.18;
+      }
+      if ('envMapIntensity' in material) {
+        material.envMapIntensity = 0.95;
+      }
+    } else if (matName === 'sf25_carbon1_white') {
+      material.roughness = 0.30;
+      material.metalness = 0.05;
+      if ('clearcoat' in material) {
+        material.clearcoat = 0.55;
+        material.clearcoatRoughness = 0.14;
+      }
+      if ('envMapIntensity' in material) {
+        material.envMapIntensity = 0.92;
+      }
+    } else if (matName === 'tyre_sides') {
+      material.roughness = 0.54;
+      material.metalness = 0.04;
+      if ('clearcoat' in material) {
+        material.clearcoat = 0.08;
+        material.clearcoatRoughness = 0.45;
+      }
+      if ('envMapIntensity' in material) {
+        material.envMapIntensity = 0.82;
+      }
+    } else if (matName === 'tyre_tread') {
+      material.roughness = 0.62;
+      material.metalness = 0.04;
+      if ('envMapIntensity' in material) {
+        material.envMapIntensity = 0.72;
+      }
+    } else if (matName === 'sf25_wheel_hub') {
+      material.roughness = 0.26;
+      material.metalness = 0.45;
+      if ('clearcoat' in material) {
+        material.clearcoat = 0.35;
+        material.clearcoatRoughness = 0.16;
+      }
+      if ('envMapIntensity' in material) {
+        material.envMapIntensity = 0.95;
+      }
+    } else if (matName === 'chrome.005') {
+      material.roughness = 0.12;
+      material.metalness = 1.0;
+      if ('envMapIntensity' in material) {
+        material.envMapIntensity = 1.25;
       }
     }
+    if (typeof material.roughness === 'number' && material.roughness < 0.04) {
+      material.roughness = 0.04;
+    }
+    material.needsUpdate = true;
   }
   return material;
 }
@@ -790,9 +912,11 @@ function splitGeometryByWheelQuadrant(geometry) {
       const ArrayCtor = attr.array.constructor;
       const dest = new ArrayCtor(usedVerts.length * itemSize);
       const src = attr.array;
+      const stride = attr.isInterleavedBufferAttribute ? attr.data.stride : itemSize;
+      const offset = attr.isInterleavedBufferAttribute ? attr.offset : 0;
 
       for (let k = 0; k < usedVerts.length; k++) {
-        const s = usedVerts[k] * itemSize;
+        const s = usedVerts[k] * stride + offset;
         const d = k * itemSize;
         for (let c = 0; c < itemSize; c++) {
           dest[d + c] = src[s + c];
@@ -1032,8 +1156,8 @@ export function buildTemplateFromGltfScene(gltfScene) {
 }
 
 /**
- * Avvia in singleton il caricamento del modello compresso Draco+WebP `assets/3d/cars/ferrari.glb` (3,94 MB)
- * tramite AssetManager3D (evita di scaricare e includere in dist il file non compresso da 30 MB).
+ * Avvia in singleton il caricamento della Ferrari SF-26 4K (`assets/3d/cars/ferrari.glb`,
+ * texture WebP alta fedeltà senza quantizzazione Draco) tramite AssetManager3D.
  */
 function ensureGlbTemplateLoaded() {
   if (glbTemplate) return Promise.resolve(glbTemplate);
@@ -1055,12 +1179,16 @@ function ensureGlbTemplateLoaded() {
       return glbTemplate;
     })
     .catch((err) => {
-      console.warn('[CarModel3D] Errore caricamento GLB Draco SF-26, uso modello fallback:', err);
+      console.warn('[CarModel3D] Errore caricamento GLB SF-26:', err);
       glbLoadPromise = null;
       return null;
     });
 
   return glbLoadPromise;
+}
+
+export function preloadF1CarModel() {
+  return ensureGlbTemplateLoaded();
 }
 
 const TIRE_TREAD_TEXTURE_SET_CACHE = new Map();
@@ -2388,6 +2516,10 @@ export function createF1CarMesh(options = {}) {
       wingWhiteMat,
       originalWingMap,
       driverColorMat,
+      originalDriverColorMap,
+      originalDriverColorHex,
+      ferrariSponsorMeshes,
+      ferrariNumberMeshes,
     } = glbMaterials;
     const isFerrariRed = isDefaultFerrariRed(nextPrimary);
 
@@ -2412,6 +2544,22 @@ export function createF1CarMesh(options = {}) {
       if (typeof metalness === 'number' && Number.isFinite(metalness)) {
         paintMat.metalness = Math.max(0, Math.min(1, metalness));
       }
+      if ('clearcoat' in paintMat) {
+        paintMat.clearcoat = 0.92;
+        paintMat.clearcoatRoughness = 0.08;
+      }
+    }
+
+    if (Array.isArray(ferrariSponsorMeshes)) {
+      for (const mesh of ferrariSponsorMeshes) {
+        mesh.visible = isFerrariRed;
+      }
+    }
+
+    if (Array.isArray(ferrariNumberMeshes)) {
+      for (const mesh of ferrariNumberMeshes) {
+        mesh.visible = isFerrariRed;
+      }
     }
 
     if (wingWhiteMat) {
@@ -2430,18 +2578,29 @@ export function createF1CarMesh(options = {}) {
       }
     }
 
-    if (driverColorMat && nextHelmet !== undefined) {
-      if (driverColorMat.map !== null) {
-        driverColorMat.map = null;
-        driverColorMat.needsUpdate = true;
+    if (driverColorMat) {
+      if (isFerrariRed) {
+        if (driverColorMat.map !== originalDriverColorMap) {
+          driverColorMat.map = originalDriverColorMap ?? null;
+          driverColorMat.needsUpdate = true;
+        }
+        driverColorMat.color.setHex(originalDriverColorHex ?? 0xffffff);
+      } else if (nextHelmet !== undefined) {
+        if (driverColorMat.map !== null) {
+          driverColorMat.map = null;
+          driverColorMat.needsUpdate = true;
+        }
+        driverColorMat.color.set(nextHelmet);
       }
-      driverColorMat.color.set(nextHelmet);
     }
   };
 
   const applyGlbTemplate = (template) => {
     if (!template) return;
 
+    if (contactShadowMesh) {
+      contactShadowMesh.visible = true;
+    }
     bodyGroup.clear();
     shadowCastingMeshes.length = 0;
     distantDetailMeshes.length = 0;
@@ -2458,6 +2617,10 @@ export function createF1CarMesh(options = {}) {
     let wingWhiteMat = null;
     let originalWingMap = null;
     let driverColorMat = null;
+    let originalDriverColorMap = null;
+    let originalDriverColorHex = 0xffffff;
+    const ferrariSponsorMeshes = [];
+    const ferrariNumberMeshes = [];
 
     const resolveMaterial = (part) => {
       if (part.matName === 'sf25_paints') {
@@ -2476,6 +2639,8 @@ export function createF1CarMesh(options = {}) {
       }
       if (part.matName === 'driver_color') {
         if (!driverColorMat) {
+          originalDriverColorMap = part.material.map ?? null;
+          originalDriverColorHex = part.material.color ? part.material.color.getHex() : 0xffffff;
           driverColorMat = part.material.clone();
         }
         return driverColorMat;
@@ -2488,6 +2653,13 @@ export function createF1CarMesh(options = {}) {
       const mesh = new THREE.Mesh(part.geometry, resolveMaterial(part));
       mesh.castShadow = part.castShadow && lodAllowShadows;
       mesh.receiveShadow = detailedCar && part.castShadow;
+      if (part.matName === 'sf25_decals' || part.matName === 'sf25_decals2') {
+        mesh.renderOrder = 2;
+        ferrariSponsorMeshes.push(mesh);
+      } else if (part.matName === 'numbers') {
+        mesh.renderOrder = 3;
+        ferrariNumberMeshes.push(mesh);
+      }
       if (part.castShadow) {
         shadowCastingMeshes.push(mesh);
       }
@@ -2574,6 +2746,10 @@ export function createF1CarMesh(options = {}) {
       wingWhiteMat,
       originalWingMap,
       driverColorMat,
+      originalDriverColorMap,
+      originalDriverColorHex,
+      ferrariSponsorMeshes,
+      ferrariNumberMeshes,
     };
 
     if (paintMat) {
@@ -2610,12 +2786,14 @@ export function createF1CarMesh(options = {}) {
 
   if (glbTemplate) {
     applyGlbTemplate(glbTemplate);
+  } else if (typeof window !== 'undefined') {
+    if (contactShadowMesh) {
+      contactShadowMesh.visible = false;
+    }
+    pendingUpgrades.add(applyGlbTemplate);
+    ensureGlbTemplateLoaded();
   } else {
     buildProceduralBody();
-    if (typeof window !== 'undefined') {
-      pendingUpgrades.add(applyGlbTemplate);
-      ensureGlbTemplateLoaded();
-    }
   }
 
   return {
@@ -2848,18 +3026,32 @@ export function createF1CarMesh(options = {}) {
       // 2b. Aggiornamento visivo battistrada (Graining/Blistering 5%) + banda Pirelli mescola (S/M/H/W)
       syncTireVisuals(carState.aeroTire);
 
-      // 3. Volante, schermo LCD telemetria live (in prima persona) e sterzata ruote anteriori
+      // 3. Volante, schermo LCD telemetria live (in prima persona) e sterzata ruote anteriori F1 realistica
       const steerAngle = carState.steerAngle ?? 0;
+      const visualWheelSteer = computeVisualWheelSteerAngle(steerAngle, absSpeed);
       if (detailedCar) {
-        steeringWheelGroup.rotation.z = -steerAngle * 2.2;
+        steeringWheelGroup.rotation.z = -clamp(
+          visualWheelSteer * VISUAL_WHEEL_STEER_CONFIG.steeringWheelRatio,
+          -VISUAL_WHEEL_STEER_CONFIG.maxSteeringWheelRad,
+          VISUAL_WHEEL_STEER_CONFIG.maxSteeringWheelRad
+        );
         if (cockpitWheelOverlay && isCockpitView) {
           cockpitClockSec += safeDt;
           cockpitWheelOverlay.updateTelemetry(carState, cockpitClockSec);
         }
       }
 
-      wheelFL.steerPivot.rotation.y = steerAngle;
-      wheelFR.steerPivot.rotation.y = steerAngle;
+      // Leggera geometria Ackermann: ruota interna sterza +6%, esterna -6%
+      const flSteer =
+        visualWheelSteer >= 0
+          ? visualWheelSteer * VISUAL_WHEEL_STEER_CONFIG.ackermannInnerMult
+          : visualWheelSteer * VISUAL_WHEEL_STEER_CONFIG.ackermannOuterMult;
+      const frSteer =
+        visualWheelSteer >= 0
+          ? visualWheelSteer * VISUAL_WHEEL_STEER_CONFIG.ackermannOuterMult
+          : visualWheelSteer * VISUAL_WHEEL_STEER_CONFIG.ackermannInnerMult;
+      wheelFL.steerPivot.rotation.y = flSteer;
+      wheelFR.steerPivot.rotation.y = frSteer;
 
       // 4. Rotolamento ruote + bloccaggio visivo sulla sola ruota anteriore interna alla curva
       const rearRot = carState.wheelRotation ?? 0;

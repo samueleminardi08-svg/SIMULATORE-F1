@@ -8,6 +8,9 @@ export default {
           if (id.includes('node_modules/three/examples/jsm')) {
             return 'three-addons';
           }
+          if (id.includes('node_modules/postprocessing')) {
+            return 'postprocessing';
+          }
           if (id.includes('node_modules/three')) {
             return 'three-core';
           }

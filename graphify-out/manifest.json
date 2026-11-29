@@ -12,21 +12,21 @@
     "semantic_hash": "dfe5fa7939121e96d61b54077cc9ab84"
   },
   "package.json": {
-    "mtime": 1795283344.3753393,
-    "seen": 1795283624.8375764,
-    "ast_hash": "61ed1a9fd3a9ef101740908cb44025f0",
+    "mtime": 1795964725.4403324,
+    "seen": 1795965756.7118533,
+    "ast_hash": "d8f8e996d1c3bad6cbadd5dd68d1efbe",
     "semantic_hash": ""
   },
   "src/cars/CarModel3D.js": {
-    "mtime": 1795642761.6345425,
-    "seen": 1795643426.176511,
-    "ast_hash": "1db5b345c914f91a0e6e05d4f0841bd7",
+    "mtime": 1795976011.2780454,
+    "seen": 1795976035.6324658,
+    "ast_hash": "3fa2c32a58f4bed5d7b12354d8869648",
     "semantic_hash": ""
   },
   "src/config/constants.js": {
-    "mtime": 1795642761.7017229,
-    "seen": 1795643426.1765132,
-    "ast_hash": "f765398dba1cd83254e60ea21adf752f",
+    "mtime": 1795971835.4804125,
+    "seen": 1795974268.6994252,
+    "ast_hash": "9e754478453c6a0b6b1262b440a31d1a",
     "semantic_hash": ""
   },
   "src/core/GameLoop.js": {
@@ -48,21 +48,21 @@
     "semantic_hash": ""
   },
   "src/main.js": {
-    "mtime": 1795727988.2142797,
-    "seen": 1795728496.673218,
-    "ast_hash": "71e54f568f119ac61ea86252c507cbdc",
+    "mtime": 1795971320.481033,
+    "seen": 1795971515.3880424,
+    "ast_hash": "b7a5be934ba640317734ff1d7734fef2",
     "semantic_hash": ""
   },
   "src/physics/CarPhysics.js": {
-    "mtime": 1795722601.8014429,
-    "seen": 1795722643.213387,
-    "ast_hash": "6a469ca3fa8b9100560d7bb32e412bc8",
+    "mtime": 1795971835.6035886,
+    "seen": 1795974268.6994393,
+    "ast_hash": "372950e7575c17e1338604597e1bcb4c",
     "semantic_hash": ""
   },
   "src/rendering/SceneManager.js": {
-    "mtime": 1795728422.1955674,
-    "seen": 1795728496.6732466,
-    "ast_hash": "82a55055d919e39f81c95469acfb5f7f",
+    "mtime": 1795969010.779375,
+    "seen": 1795969549.2359738,
+    "ast_hash": "001f6dec931675eb9e2730984b71671e",
     "semantic_hash": ""
   },
   "src/tracks/TrackBuilder.js": {
@@ -84,9 +84,9 @@
     "semantic_hash": ""
   },
   "index.html": {
-    "mtime": 1795728421.065475,
-    "seen": 1795728496.6733837,
-    "ast_hash": "c117fecc4e2bfaad25035e541e951f00",
+    "mtime": 1795974299.119955,
+    "seen": 1795976035.632562,
+    "ast_hash": "a3b92fe37e897d1811532a2cacfeb62e",
     "semantic_hash": ""
   },
   "src/rendering/CameraController.js": {
@@ -126,9 +126,9 @@
     "semantic_hash": ""
   },
   "src/ui/HudOverlay.js": {
-    "mtime": 1795723247.9553254,
-    "seen": 1795724051.9641259,
-    "ast_hash": "c714f557b27ed89a1d431a6ab5cad986",
+    "mtime": 1795967023.1459057,
+    "seen": 1795967430.960038,
+    "ast_hash": "08e088600a2241267346b6fbb966af66",
     "semantic_hash": ""
   },
   "src/physics/AeroAndTires.js": {
@@ -168,9 +168,9 @@
     "semantic_hash": ""
   },
   "src/ui/MenuManager.js": {
-    "mtime": 1795728721.0120986,
-    "seen": 1795728741.9465783,
-    "ast_hash": "ef21ea0231efac612961308f2b7b123e",
+    "mtime": 1795969610.9625275,
+    "seen": 1795970030.0973527,
+    "ast_hash": "b22dcfb98e683656b6b166372c52c0bf",
     "semantic_hash": ""
   },
   "src/race/QualifyingManager.js": {
@@ -186,9 +186,9 @@
     "semantic_hash": ""
   },
   "src/rendering/GarageScene3D.js": {
-    "mtime": 1795725442.0999067,
-    "seen": 1795727973.7342625,
-    "ast_hash": "d241c4977fa424dd3da44133f66e1c39",
+    "mtime": 1795969610.839223,
+    "seen": 1795970030.097306,
+    "ast_hash": "1f5c28784dcb09bd7dd1e85f9ff96613",
     "semantic_hash": ""
   },
   "src/network/RoomManager.js": {
@@ -198,9 +198,9 @@
     "semantic_hash": ""
   },
   "vite.config.js": {
-    "mtime": 1795310535.7832587,
-    "seen": 1795310684.9474096,
-    "ast_hash": "541b437607e52bc0c1b5a9f28ff9d78d",
+    "mtime": 1795965688.4698622,
+    "seen": 1795965756.7119703,
+    "ast_hash": "3845aeffc76bf6fe2c228ca2c251b0ce",
     "semantic_hash": ""
   },
   "src/tracks/calendar2026/index.js": {
@@ -528,8 +528,8 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1795729759.6450322,
-    "seen": 1795729780.623871,
+    "mtime": 1795729849.0359347,
+    "seen": 1795965756.7119813,
     "ast_hash": "7e1b2846b1025ce719119b07680aa551",
     "semantic_hash": ""
   },
@@ -828,21 +828,39 @@
     "semantic_hash": ""
   },
   "docs/PIANO_A.md": {
-    "mtime": 1795729753.2349355,
-    "seen": 1795729780.6238737,
+    "mtime": 1795729849.1522264,
+    "seen": 1795965756.7119837,
     "ast_hash": "6585f11711c6822f8625ffc38fe6856c",
     "semantic_hash": ""
   },
   "docs/PIANO_B.md": {
-    "mtime": 1795729755.8864,
-    "seen": 1795729780.6238751,
-    "ast_hash": "9c08e8e4c8908b5fa0cc4074ae2b996b",
+    "mtime": 1795968855.134888,
+    "seen": 1795968994.5017154,
+    "ast_hash": "b4302fe9115bcca4dbfd5af30e6f067a",
+    "semantic_hash": ""
+  },
+  "src/rendering/GraphicsDebugPane.js": {
+    "mtime": 1795965689.7765975,
+    "seen": 1795965756.7119176,
+    "ast_hash": "cf499933933651ed6ada57fd976ab932",
+    "semantic_hash": ""
+  },
+  "TEST FOTO E VIDEO/test slittamento gomme.mp4": {
+    "mtime": 1795970296.4567778,
+    "seen": 1795971515.3882437,
+    "ast_hash": "f6202d9ee1c3ae1c1a6f3ed36270e1f5",
+    "semantic_hash": ""
+  },
+  "TEST FOTO E VIDEO/video sterzata gomme.mp4": {
+    "mtime": 1795975667.873815,
+    "seen": 1795976035.6326034,
+    "ast_hash": "23188e5a2705a4637357ad142316a514",
     "semantic_hash": ""
   },
   "package-lock.json": {
-    "mtime": 1795283140.6958566,
-    "seen": 1795283624.837724,
-    "ast_hash": "f2feb07703be24263be6159ca43cfc05",
+    "mtime": 1795964725.4631186,
+    "seen": 1795965756.712026,
+    "ast_hash": "5c63129e8490a3f9eb05868d74dde1ad",
     "semantic_hash": ""
   }
 }

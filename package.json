@@ -12,7 +12,9 @@
   },
   "dependencies": {
     "peerjs": "^1.5.5",
-    "three": "^0.170.0"
+    "postprocessing": "^6.39.6",
+    "three": "^0.170.0",
+    "tweakpane": "^4.0.5"
   },
   "devDependencies": {
     "@gltf-transform/core": "^4.5.1",

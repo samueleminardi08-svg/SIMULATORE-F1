@@ -640,7 +640,8 @@ export function stepCarPhysics(
     const rawYawRate = (forwardSpeed / cfg.wheelbase) * Math.tan(effectiveSteer);
 
     if (speedForSteer > 4.0) {
-      const maxYawByGrip = (effectiveMaxLateralAccel * 1.15) / speedForSteer;
+      const yawGripRatio = car.surface === 'grass' ? 0.98 : 0.94;
+      const maxYawByGrip = (effectiveMaxLateralAccel * yawGripRatio) / speedForSteer;
       car.yawRate = clamp(rawYawRate, -maxYawByGrip, maxYawByGrip);
     } else {
       car.yawRate = rawYawRate;
@@ -715,10 +716,28 @@ export function stepCarPhysics(
 
   const lateralRestoreAccel = clamp(
     -newLateralSpeed * effectiveLateralGripCoeff,
-    -effectiveMaxLateralAccel,
-    effectiveMaxLateralAccel
+    -effectiveMaxLateralAccel * 1.25,
+    effectiveMaxLateralAccel * 1.25
   );
   newLateralSpeed += lateralRestoreAccel * dt;
+
+  // Stabilizzazione aerodinamica dell'angolo di deriva F1 (mantiene traiettoria su asfalto ad alta velocità)
+  if (car.surface !== 'grass' && newForwardSpeed > 18.0) {
+    const highSpeedT = clamp((newForwardSpeed - 18.0) / 42.0, 0, 1);
+    const maxSlipRad =
+      rainPhysEnabled && weatherProps.id === 'rain'
+        ? 0.105 - 0.025 * highSpeedT
+        : 0.115 - 0.059 * highSpeedT; // ~6.6° a ~65 km/h -> ~3.2° oltre ~215 km/h
+    const maxAllowedLat = newForwardSpeed * Math.tan(maxSlipRad);
+    if (Math.abs(newLateralSpeed) > maxAllowedLat) {
+      const excessLat = Math.abs(newLateralSpeed) - maxAllowedLat;
+      const clampedLat =
+        Math.sign(newLateralSpeed) * (maxAllowedLat + excessLat * Math.exp(-18.0 * dt));
+      const absorbed = Math.abs(newLateralSpeed) - Math.abs(clampedLat);
+      newForwardSpeed = Math.max(0, newForwardSpeed - absorbed * 0.12);
+      newLateralSpeed = clampedLat;
+    }
+  }
 
   if (Math.abs(newLateralSpeed) < 0.005 && car.steerInput === 0) {
     newLateralSpeed = 0;

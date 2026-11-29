@@ -37,8 +37,8 @@ export const CAR_PHYSICS_CONFIG = {
   steerReturnSpeed: 12.0,      // velocità di riallineamento volante
   highSpeedSteerScale: 24.0,   // velocità di riferimento (m/s) per riduzione angolo sterzo (taratura 6b)
   highSpeedSteerExponent: 1.72,// progressività sterzo alle alte velocità (taratura 6b)
-  lateralGripCoeff: 28.0,      // forza di richiamo laterale delle gomme
-  maxLateralAccel: 37.5,       // limite base di aderenza laterale (m/s^2, ~3.8G base + downforce)
+  lateralGripCoeff: 42.0,      // rigidezza laterale gomme slick F1
+  maxLateralAccel: 40.5,       // limite base di aderenza laterale (m/s^2, ~4.1G base + downforce)
 
   wheelRadius: 0.35,           // raggio ruota scalata F1 2026 (metri)
 };
@@ -116,7 +116,7 @@ export const ADVANCED_PHYSICS_CONFIG = {
   lockupUndersteerFactor: 0.50,  // riduzione sterzo effettivo a ruote bloccate (50% invece di 65%)
   lockupBrakePenalty: 0.78,      // riduzione potere frenante a ruote bloccate
   highSpeedBrakeThresholdMs: 48.0, // > ~173 km/h attiva controllo frenata brusca
-  highSpeedBrakeYawTorque: 0.52, // instabilità retrotreno frenando bruscamente in curva ad alta velocità
+  highSpeedBrakeYawTorque: 0.18, // leggera instabilità retrotreno in staccata violenta ad alta velocità senza innescare drift
   suspension: {
     maxPitchRad: 0.038,          // beccheggio max (dive/squat)
     maxRollRad: 0.045,           // rollio max in curva

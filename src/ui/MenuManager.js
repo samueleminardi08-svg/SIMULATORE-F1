@@ -318,8 +318,6 @@ export class MenuManager {
     this.teamHeroNameEl = document.getElementById('team-hero-name');
     this.teamHeroPaceEl = document.getElementById('team-hero-pace');
     this.teamDriversListEl = document.getElementById('team-drivers-list');
-    this.teamOpenProfileBtn = document.getElementById('team-open-profile-btn');
-    this.teamResetCamBtn = document.getElementById('team-reset-cam-btn');
     this.teamCarouselEl = document.getElementById('f1-team-carousel');
     this.teamCarouselPrevBtn = document.getElementById('team-carousel-prev');
     this.teamCarouselNextBtn = document.getElementById('team-carousel-next');
@@ -657,13 +655,19 @@ export class MenuManager {
         ? this.state.quickTeamId || this.careerState.teamId
         : this.careerState.teamId;
     const team = F1_2026_TEAMS[teamId] || F1_2026_TEAMS.ferrari;
+    const activeDriver =
+      F1_2026_DRIVERS.find((d) => d.id === this.state.playerDriverId) ||
+      getRepresentativeDriverForTeam(team.id);
     return {
+      teamId: team.id,
+      teamName: team.name,
       primaryColor: team.primaryColor,
       secondaryColor: team.secondaryColor,
       wingColor: team.wingColor,
-      helmetColor: '#18181b',
-      roughness: 0.22,
-      metalness: 0.35,
+      helmetColor: activeDriver?.helmetColor || '#18181b',
+      driverNumber: activeDriver?.number ?? null,
+      roughness: 0.26,
+      metalness: 0.14,
     };
   }
 
@@ -914,14 +918,8 @@ export class MenuManager {
     if (this.profileTriggerBtn) {
       this.profileTriggerBtn.addEventListener('click', openProfileModal);
     }
-    if (this.teamOpenProfileBtn) {
-      this.teamOpenProfileBtn.addEventListener('click', () => {
-        this.profileModalOpen = true;
-        this._syncUI();
-      });
-    }
 
-    // Interactive 360° Orbit Drag & Wheel Zoom (Team Select & Garage Showroom)
+    // Interactive 360° Orbit Drag, Wheel Zoom & Double-Click Reset (Team Select)
     const bindOrbitZone = (zoneEl, targetTab) => {
       if (!zoneEl) return;
       let isDragging = false;
@@ -934,6 +932,14 @@ export class MenuManager {
         lastX = e.clientX;
         lastY = e.clientY;
         zoneEl.classList.add('is-dragging');
+      });
+
+      zoneEl.addEventListener('dblclick', () => {
+        if (!this.isOpen || this.activeTab !== targetTab) return;
+        this.isCameraRotating = false;
+        if (this.onResetGarageOrbit) {
+          this.onResetGarageOrbit();
+        }
       });
 
       window.addEventListener('mousemove', (e) => {
@@ -969,15 +975,6 @@ export class MenuManager {
     };
 
     bindOrbitZone(this.teamOrbitZoneEl, 'team');
-
-    if (this.teamResetCamBtn) {
-      this.teamResetCamBtn.addEventListener('click', () => {
-        this.isCameraRotating = false;
-        if (this.onResetGarageOrbit) {
-          this.onResetGarageOrbit();
-        }
-      });
-    }
 
     // Team & Track Carousels
     if (this.teamCarouselEl) {
@@ -2386,11 +2383,11 @@ export class MenuManager {
     }
     if (this.trackDetailSvgEl && this._lastTrackDetailId !== activeTrack.id) {
       this.trackDetailSvgEl.innerHTML = generateTrackOutlineSvg(activeTrack.controlPoints, {
-        width: 340,
-        height: 170,
-        padding: 16,
+        width: 560,
+        height: 260,
+        padding: 18,
         sectorSplits: activeTrack.sectorSplits,
-        strokeWidth: 4.5,
+        strokeWidth: 5.5,
         showStartDot: true,
       });
       this._lastTrackDetailId = activeTrack.id;
@@ -2406,7 +2403,7 @@ export class MenuManager {
       const straightW = Number(activeTrack.mainStraightWidth ?? w);
       this.trackStatWidthEl.textContent =
         straightW > w + 0.05
-          ? `${w.toFixed(1)} m (Rettilineo ${straightW.toFixed(1)} m)`
+          ? `${w.toFixed(1)}m / ${straightW.toFixed(1)}m`
           : `${w.toFixed(1)} m`;
     }
     if (this.trackStatLapsEl) {
