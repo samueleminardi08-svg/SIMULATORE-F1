@@ -10,6 +10,7 @@ import { computeStartingGridTransforms } from '../race/RaceManager.js';
 import { assetManager3D } from '../rendering/AssetManager3D.js';
 import { isInsidePitFootprint } from './PitLaneGeometry.js';
 import { getTrackBiomeConfig } from './TrackBiomes.js';
+import { buildTrackProps3D, upgradeStartGantryPBR } from './TrackProps3D.js';
 import { createTrackSurface, queryTrackSurface } from './TrackSurface.js';
 
 function createAsphaltTexture() {
@@ -342,103 +343,6 @@ function buildBarrierGeometry(
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
-}
-
-function addParkTrees(group, trackSurface, biome) {
-  // Sui circuiti cittadini/desertici evitiamo alberi sparsi a bordo barriera
-  if (biome?.biomeId === 'urban_street' || biome?.biomeId === 'desert_night') return;
-
-  const { samples, sampleCount, barrierHalfWidth } = trackSurface;
-  const treePositions = [];
-  const step = 11;
-
-  for (let i = 0; i < sampleCount; i += step) {
-    const s = samples[i];
-    for (const side of [1, -1]) {
-      const localBar =
-        side > 0
-          ? (s.leftBarrierOffset ?? barrierHalfWidth)
-          : (s.rightBarrierOffset ?? barrierHalfWidth);
-      const distOut = localBar + 16 + ((i * 7 + (side > 0 ? 3 : 11)) % 30);
-      const tx = s.x + s.nx * side * distOut;
-      const tz = s.z + s.nz * side * distOut;
-
-      const check = queryTrackSurface(trackSurface, tx, tz);
-      if (
-        check.surface !== 'pitlane' &&
-        !isInsidePitFootprint(trackSurface.pitLane, tx, tz, 14.0) &&
-        check.absOffset > (check.barrierHalfWidth ?? barrierHalfWidth) + 8.0
-      ) {
-        treePositions.push({
-          x: tx,
-          z: tz,
-          scale: 0.72 + ((i * 13) % 7) * 0.09,
-          rotY: ((i * 37 + (side > 0 ? 5 : 19)) % 360) * (Math.PI / 180),
-          tintShift: ((i * 19 + (side > 0 ? 1 : 2)) % 5) * 0.035,
-        });
-      }
-    }
-  }
-
-  if (treePositions.length === 0) return;
-
-  const trunkGeo = new THREE.CylinderGeometry(0.24, 0.42, 3.0, 6);
-  const trunkMat = new THREE.MeshStandardMaterial({
-    color: 0x4a3525,
-    roughness: 0.94,
-    metalness: 0.0,
-    envMapIntensity: 0.30,
-  });
-
-  // Conifera naturale a 3 palchi (LatheGeometry leggera, profilo realistico e piantata a terra)
-  const treeProfile = [
-    new THREE.Vector2(0.0, 2.0),
-    new THREE.Vector2(2.75, 2.2),
-    new THREE.Vector2(1.45, 4.1),
-    new THREE.Vector2(2.25, 4.25),
-    new THREE.Vector2(1.05, 6.0),
-    new THREE.Vector2(1.55, 6.15),
-    new THREE.Vector2(0.0, 8.6),
-  ];
-  const canopyGeo = new THREE.LatheGeometry(treeProfile, 8);
-  canopyGeo.computeVertexNormals();
-  const canopyMat = new THREE.MeshStandardMaterial({
-    color: 0x264422,
-    roughness: 0.90,
-    metalness: 0.0,
-    envMapIntensity: 0.32,
-  });
-
-  const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treePositions.length);
-  const canopyInst = new THREE.InstancedMesh(canopyGeo, canopyMat, treePositions.length);
-  canopyInst.castShadow = true;
-  canopyInst.receiveShadow = true;
-
-  const dummy = new THREE.Object3D();
-  const colorTmp = new THREE.Color();
-  treePositions.forEach((tp, idx) => {
-    dummy.position.set(tp.x, 1.5 * tp.scale, tp.z);
-    dummy.rotation.set(0, tp.rotY, 0);
-    dummy.scale.setScalar(tp.scale);
-    dummy.updateMatrix();
-    trunkInst.setMatrixAt(idx, dummy.matrix);
-
-    dummy.position.set(tp.x, 0, tp.z);
-    dummy.rotation.set(0, tp.rotY, 0);
-    dummy.scale.set(tp.scale, tp.scale * (0.94 + tp.tintShift), tp.scale);
-    dummy.updateMatrix();
-    canopyInst.setMatrixAt(idx, dummy.matrix);
-
-    colorTmp.setRGB(
-      0.85 + tp.tintShift * 1.4,
-      0.92 + tp.tintShift * 0.9,
-      0.78 + tp.tintShift * 0.5
-    );
-    canopyInst.setColorAt(idx, colorTmp);
-  });
-  if (canopyInst.instanceColor) canopyInst.instanceColor.needsUpdate = true;
-
-  group.add(trunkInst, canopyInst);
 }
 
 /**
@@ -1615,6 +1519,14 @@ export function buildTrackMeshGroup(trackData) {
   topBeam.castShadow = true;
 
   gantryGroup.add(startLineMesh, leftPillar, rightPillar, topBeam);
+  upgradeStartGantryPBR(gantryGroup, {
+    gantrySpan,
+    leftPillarX,
+    rightPillarX,
+    trackData,
+    biome,
+    gantryMat,
+  });
   group.add(gantryGroup);
 
   // Caselle bianche della griglia di partenza in PBR (22 posizioni sfalsate)
@@ -1652,8 +1564,8 @@ export function buildTrackMeshGroup(trackData) {
     group.add(builtPitLane.group);
   }
 
-  // 6. Alberi del parco & colline perimetrali lontane (istanziati / mesh leggera per alte prestazioni)
-  addParkTrees(group, trackSurface, biome);
+  // 6. Alberi 3D GLB per bioma, natura, tribune, catch-fence FIA, lampioni/torri faro & colline lontane
+  const builtProps = buildTrackProps3D(group, trackSurface, biome, trackData);
   addDistantHorizonHills(group, biome, centerX, centerZ, bounds, grassMat);
 
   // 7. Idratazione asincrona delle texture PBR 2K dal manifest (no-op in Node headless)
@@ -1676,6 +1588,11 @@ export function buildTrackMeshGroup(trackData) {
     barrierRepeatX,
   });
 
+  const disposeTrackAssets = () => {
+    disposePbr();
+    builtProps?.dispose?.();
+  };
+
   return {
     group,
     trackSurface,
@@ -1684,6 +1601,6 @@ export function buildTrackMeshGroup(trackData) {
     kerbMaterial: kerbMat,
     edgeLineMaterial: edgeLineMat,
     biome,
-    disposePbr,
+    disposePbr: disposeTrackAssets,
   };
 }

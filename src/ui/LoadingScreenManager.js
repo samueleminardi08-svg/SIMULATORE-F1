@@ -176,7 +176,34 @@ export class LoadingScreenManager {
             .loadPBRTextureSet('asphalt_pit_lane', { repeatX: 1, repeatY: 1 })
             .then(disposeSet),
           assetManager3D.loadCarModel('ferrari'),
+          assetManager3D.loadModel('track', 'modular_chainlink_fence'),
+          assetManager3D.loadModel('track', 'street_lamp_01'),
         ];
+        if (biome.vegetationProfile === 'park') {
+          tasks.push(
+            assetManager3D.loadModel('nature', 'fir_tree_01'),
+            assetManager3D.loadModel('nature', 'pine_tree_01'),
+            assetManager3D.loadModel('nature', 'tree_small_02'),
+            assetManager3D.loadModel('nature', 'fern_02'),
+            assetManager3D.loadModel('nature', 'grass_medium_01'),
+            assetManager3D.loadModel('nature', 'rock_moss_set_01')
+          );
+        } else if (biome.vegetationProfile === 'tropical') {
+          tasks.push(
+            assetManager3D.loadModel('nature', 'island_tree_01'),
+            assetManager3D.loadModel('nature', 'tree_small_02'),
+            assetManager3D.loadModel('nature', 'fern_02'),
+            assetManager3D.loadModel('nature', 'grass_medium_01'),
+            assetManager3D.loadModel('nature', 'namaqualand_boulder_02')
+          );
+        } else if (biome.vegetationProfile === 'desert') {
+          tasks.push(
+            assetManager3D.loadModel('nature', 'namaqualand_boulder_02'),
+            assetManager3D.loadModel('nature', 'grass_medium_01')
+          );
+        } else {
+          tasks.push(assetManager3D.loadModel('nature', 'tree_small_02'));
+        }
         const hdriKey =
           skyPresetId && skyPresetId !== 'auto' && skyPresetId !== 'random'
             ? getSkyPresetById(skyPresetId)?.hdriKey || (biome.isNight ? 'night_clear' : biome.hdriDry)

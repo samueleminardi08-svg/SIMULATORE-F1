@@ -74,6 +74,13 @@ import {
   normalizeCameraModeId,
   saveDefaultCameraMode,
 } from '../rendering/CameraController.js';
+import {
+  DEFAULT_DYNAMIC_RACING_LINE_MODE,
+  getDynamicRacingLineModeConfig,
+  loadDynamicRacingLineMode,
+  normalizeDynamicRacingLineMode,
+  saveDynamicRacingLineMode,
+} from '../rendering/DynamicRacingLine.js';
 
 const TEAM_IDS = Object.keys(F1_2026_TEAMS);
 
@@ -208,6 +215,8 @@ export class MenuManager {
     onPhysicsSettingsChange = null,
     defaultCameraMode = null,
     onDefaultCameraChange = null,
+    racingLineMode = null,
+    onRacingLineModeChange = null,
     keybindings = null,
     onKeybindingsChange = null,
     onKeybindCaptureChange = null,
@@ -233,6 +242,7 @@ export class MenuManager {
     this.onSkyPresetChange = onSkyPresetChange;
     this.onPhysicsSettingsChange = onPhysicsSettingsChange;
     this.onDefaultCameraChange = onDefaultCameraChange;
+    this.onRacingLineModeChange = onRacingLineModeChange;
     this.onKeybindingsChange = onKeybindingsChange;
     this.onKeybindCaptureChange = onKeybindCaptureChange;
     this.onGetMuseumState = onGetMuseumState;
@@ -475,6 +485,8 @@ export class MenuManager {
     ].filter(Boolean);
     this.nightQualityButtons = [...document.querySelectorAll('[data-menu-night-quality]')];
     this.nightQualityDescEl = document.getElementById('menu-night-quality-desc');
+    this.racingLineButtons = [...document.querySelectorAll('[data-menu-racing-line]')];
+    this.racingLineDescEl = document.getElementById('menu-racing-line-desc');
     this.driverSelectEl = document.getElementById('menu-driver-select');
     this.trackSelectEl = document.getElementById('menu-track-select');
     this.mpTrackSelectEl = document.getElementById('mp-track-select');
@@ -491,6 +503,9 @@ export class MenuManager {
     const resolvedDefaultCamera = normalizeCameraModeId(
       defaultCameraMode || loadDefaultCameraMode() || DEFAULT_CAMERA_MODE_ID
     );
+    const resolvedRacingLineMode = normalizeDynamicRacingLineMode(
+      racingLineMode || loadDynamicRacingLineMode() || DEFAULT_DYNAMIC_RACING_LINE_MODE
+    );
     const resolvedKeybindings = normalizeKeybindings(keybindings || loadKeybindings());
 
     this.state = {
@@ -498,6 +513,7 @@ export class MenuManager {
       difficultyId: 'custom',
       physicsSettings: resolvedPhysicsSettings,
       defaultCameraMode: resolvedDefaultCamera,
+      racingLineMode: resolvedRacingLineMode,
       keybindings: resolvedKeybindings,
       withBots: false,
       lapType: 'infinite',
@@ -655,9 +671,11 @@ export class MenuManager {
         ? this.state.quickTeamId || this.careerState.teamId
         : this.careerState.teamId;
     const team = F1_2026_TEAMS[teamId] || F1_2026_TEAMS.ferrari;
+    const candidateDriver = F1_2026_DRIVERS.find((d) => d.id === this.state.playerDriverId);
     const activeDriver =
-      F1_2026_DRIVERS.find((d) => d.id === this.state.playerDriverId) ||
-      getRepresentativeDriverForTeam(team.id);
+      candidateDriver && candidateDriver.teamId === team.id
+        ? candidateDriver
+        : getRepresentativeDriverForTeam(team.id);
     return {
       teamId: team.id,
       teamName: team.name,
@@ -666,8 +684,8 @@ export class MenuManager {
       wingColor: team.wingColor,
       helmetColor: activeDriver?.helmetColor || '#18181b',
       driverNumber: activeDriver?.number ?? null,
-      roughness: 0.26,
-      metalness: 0.14,
+      driverName: activeDriver?.name ?? '',
+      driverCode: activeDriver?.code ?? '',
     };
   }
 
@@ -1629,6 +1647,17 @@ export class MenuManager {
         saveNightQuality(nextQuality);
         if (this.onNightQualityChange) {
           this.onNightQualityChange(nextQuality);
+        }
+        this._syncUI();
+      });
+    });
+
+    this.racingLineButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextMode = saveDynamicRacingLineMode(btn.dataset.menuRacingLine);
+        this.state.racingLineMode = nextMode;
+        if (this.onRacingLineModeChange) {
+          this.onRacingLineModeChange(nextMode);
         }
         this._syncUI();
       });
@@ -2658,6 +2687,16 @@ export class MenuManager {
       this.nightQualityDescEl.textContent = this._nightQualityAutoNote
         ? `${nightQCfg.description} (${this._nightQualityAutoNote})`
         : nightQCfg.description;
+    }
+    this.racingLineButtons.forEach((btn) => {
+      btn.classList.toggle(
+        'is-selected',
+        btn.dataset.menuRacingLine === this.state.racingLineMode
+      );
+    });
+    const rlCfg = getDynamicRacingLineModeConfig(this.state.racingLineMode);
+    if (this.racingLineDescEl && rlCfg) {
+      this.racingLineDescEl.textContent = rlCfg.description;
     }
     if (this.trackSelectEl) {
       this.trackSelectEl.value = this.state.trackId;

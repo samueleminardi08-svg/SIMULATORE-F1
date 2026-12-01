@@ -28,6 +28,7 @@ import { TrophyMuseumScene3D } from './TrophyMuseumScene3D.js';
 import { DaySkyDome } from './DaySkyDome.js';
 import { NightSky } from './NightSky.js';
 import { PitGuideOverlay3D } from './PitGuideOverlay3D.js';
+import { DynamicRacingLine, loadDynamicRacingLineMode } from './DynamicRacingLine.js';
 import { PitStopAnimator3D } from './PitStopAnimator3D.js';
 import { WeatherAndTireFx } from './WeatherAndTireFx.js';
 import {
@@ -209,6 +210,12 @@ export class SceneManager {
     this.pitGuide = new PitGuideOverlay3D();
     this.pitGuide.setTrackSurface(this.trackSurface);
     this.scene.add(this.pitGuide.group);
+
+    this.dynamicRacingLine = new DynamicRacingLine(
+      options.racingLineMode || loadDynamicRacingLineMode()
+    );
+    this.dynamicRacingLine.setTrackSurface(this.trackSurface);
+    this.scene.add(this.dynamicRacingLine.group);
 
     this.pitStopAnimator = new PitStopAnimator3D();
     this.scene.add(this.pitStopAnimator.group);
@@ -1060,6 +1067,14 @@ export class SceneManager {
     return this.cameraController.getCurrentMode();
   }
 
+  setRacingLineMode(modeId) {
+    return this.dynamicRacingLine?.setMode(modeId) || 'off';
+  }
+
+  getRacingLineMode() {
+    return this.dynamicRacingLine?.getMode() || 'off';
+  }
+
   setGarageMode(isOpen, appearance = null, viewMode = 'home') {
     this.isGarageMode = Boolean(isOpen);
     this._garageViewMode = viewMode || 'home';
@@ -1245,9 +1260,11 @@ export class SceneManager {
     this.trackGroup.visible = !this.isGarageMode || isTrackPreview;
     this.scene.add(this.trackGroup);
     this.pitGuide?.setTrackSurface(this.trackSurface);
+    this.dynamicRacingLine?.setTrackSurface(this.trackSurface);
     if (this.isGarageMode) {
       this.pitStopAnimator?.setVisible(false);
       this.pitGuide?.setVisible(false);
+      this.dynamicRacingLine?.setVisible(false);
     }
 
     this._syncTrackFloodlights();
@@ -1283,6 +1300,7 @@ export class SceneManager {
     if (this.isGarageMode) {
       this.pitStopAnimator?.setVisible(false);
       this.pitGuide?.setVisible(false);
+      this.dynamicRacingLine?.setVisible(false);
       if (this._garageViewMode === 'track') {
         this.garageScene.group.visible = false;
         this.trackGroup.visible = true;
@@ -1404,24 +1422,33 @@ export class SceneManager {
       let carModel = this.carMeshes.get(carId);
       if (
         carModel &&
-        (carModel._primaryColor !== carState.color || carModel._isPlayerCar !== isPlayerCar)
+        (carModel._teamId !== carState.teamId ||
+          carModel._primaryColor !== carState.color ||
+          carModel._isPlayerCar !== isPlayerCar)
       ) {
+        carModel.dispose?.();
         this.scene.remove(carModel.root);
         this.carMeshes.delete(carId);
         carModel = null;
       }
       if (!carModel) {
         carModel = createF1CarMesh({
+          teamId: carState.teamId,
           primaryColor: carState.color,
           accentColor: carState.secondaryColor,
           wingColor: carState.wingColor,
           helmetColor: carState.helmetColor,
           driverNumber: carState.driverNumber,
+          driverName: carState.driverName,
+          driverCode: carState.code,
           isPlayerCar,
         });
+        carModel._teamId = carState.teamId;
         carModel._primaryColor = carState.color;
         carModel._helmetColor = carState.helmetColor;
         carModel._driverNumber = carState.driverNumber;
+        carModel._driverName = carState.driverName;
+        carModel._driverCode = carState.code;
         carModel._isPlayerCar = isPlayerCar;
         carModel._lastRoughness = null;
         carModel._lastMetalness = null;
@@ -1433,28 +1460,42 @@ export class SceneManager {
 
       if (
         carModel._helmetColor !== carState.helmetColor ||
-        carModel._driverNumber !== carState.driverNumber
+        carModel._driverNumber !== carState.driverNumber ||
+        carModel._driverName !== carState.driverName ||
+        carModel._driverCode !== carState.code
       ) {
         carModel._helmetColor = carState.helmetColor;
         carModel._driverNumber = carState.driverNumber;
+        carModel._driverName = carState.driverName;
+        carModel._driverCode = carState.code;
         carModel.setAppearance({
+          teamId: carState.teamId,
           helmetColor: carState.helmetColor,
           driverNumber: carState.driverNumber,
+          driverName: carState.driverName,
+          driverCode: carState.code,
         });
       }
 
-      const nextRoughness = carState.paintRoughness ?? 0.25;
-      const nextMetalness = carState.paintMetalness ?? 0.35;
+      // Applica override roughness/metalness solo se personalizzati rispetto al default (0.25 / 0.35),
+      // preservando così le finiture PBR autentiche (matte/gloss/metallic) di ciascuna delle 11 scuderie.
+      const hasCustomFinish =
+        (typeof carState.paintRoughness === 'number' && Math.abs(carState.paintRoughness - 0.25) > 1e-3) ||
+        (typeof carState.paintMetalness === 'number' && Math.abs(carState.paintMetalness - 0.35) > 1e-3);
+      const nextRoughness = hasCustomFinish ? carState.paintRoughness : null;
+      const nextMetalness = hasCustomFinish ? carState.paintMetalness : null;
       if (
         carModel._lastRoughness !== nextRoughness ||
         carModel._lastMetalness !== nextMetalness
       ) {
         carModel._lastRoughness = nextRoughness;
         carModel._lastMetalness = nextMetalness;
-        carModel.setAppearance({
-          roughness: nextRoughness,
-          metalness: nextMetalness,
-        });
+        if (hasCustomFinish) {
+          carModel.setAppearance({
+            roughness: nextRoughness,
+            metalness: nextMetalness,
+          });
+        }
       }
 
       if (carModel.setLodState) {
@@ -1477,6 +1518,7 @@ export class SceneManager {
     // Rimuove eventuali mesh di vetture non più presenti in WorldState
     for (const [carId, carModel] of this.carMeshes.entries()) {
       if (!worldState.cars[carId]) {
+        carModel.dispose?.();
         this.scene.remove(carModel.root);
         this.carMeshes.delete(carId);
       }
@@ -1542,6 +1584,13 @@ export class SceneManager {
       dt: renderDt,
     });
 
+    this.dynamicRacingLine?.update({
+      worldState,
+      activeCar,
+      isGarageMode: this.isGarageMode,
+      dt: renderDt,
+    });
+
     this.pitStopAnimator?.update(worldState, this.carMeshes, followedCarId, renderDt);
     this._updateRecoveryMarker(activeCar);
 
@@ -1559,6 +1608,7 @@ export class SceneManager {
     this.floodlights?.dispose();
     this.weatherFx?.dispose();
     this.pitGuide?.dispose();
+    this.dynamicRacingLine?.dispose();
     this.pitStopAnimator?.dispose();
     if (this._recoveryMarker) {
       this.scene.remove(this._recoveryMarker.group);
@@ -1580,6 +1630,11 @@ export class SceneManager {
     this._nightComposer = null;
     this._disposeTrackPbr?.();
     this._disposeTrackPbr = null;
+    for (const carModel of this.carMeshes.values()) {
+      carModel?.dispose?.();
+    }
+    this.carMeshes.clear();
+    this.garageScene?.mainCar?.dispose?.();
     assetManager3D.dispose();
     this.renderer.dispose();
   }

@@ -12,15 +12,15 @@
     "semantic_hash": "dfe5fa7939121e96d61b54077cc9ab84"
   },
   "package.json": {
-    "mtime": 1795964725.4403324,
-    "seen": 1795965756.7118533,
-    "ast_hash": "d8f8e996d1c3bad6cbadd5dd68d1efbe",
+    "mtime": 1796150442.4165597,
+    "seen": 1796150582.4039414,
+    "ast_hash": "1281d64522548977c794df3170309422",
     "semantic_hash": ""
   },
   "src/cars/CarModel3D.js": {
-    "mtime": 1795976011.2780454,
-    "seen": 1795976035.6324658,
-    "ast_hash": "3fa2c32a58f4bed5d7b12354d8869648",
+    "mtime": 1796163433.9331126,
+    "seen": 1796163665.826988,
+    "ast_hash": "e1611d54bbe2f4c4d6a462c0874a196b",
     "semantic_hash": ""
   },
   "src/config/constants.js": {
@@ -36,9 +36,9 @@
     "semantic_hash": ""
   },
   "src/core/WorldState.js": {
-    "mtime": 1795723126.012505,
-    "seen": 1795723212.5760157,
-    "ast_hash": "a1873068b0d4dcfd6325ac8852d36fd1",
+    "mtime": 1796155223.4222736,
+    "seen": 1796155328.791476,
+    "ast_hash": "48ba763f280afea79821f6bfd0bc76e1",
     "semantic_hash": ""
   },
   "src/input/InputManager.js": {
@@ -48,9 +48,9 @@
     "semantic_hash": ""
   },
   "src/main.js": {
-    "mtime": 1795971320.481033,
-    "seen": 1795971515.3880424,
-    "ast_hash": "b7a5be934ba640317734ff1d7734fef2",
+    "mtime": 1796154633.867018,
+    "seen": 1796154777.5370185,
+    "ast_hash": "49bec1179aaf1965029ca3bbd2bf8b67",
     "semantic_hash": ""
   },
   "src/physics/CarPhysics.js": {
@@ -60,15 +60,15 @@
     "semantic_hash": ""
   },
   "src/rendering/SceneManager.js": {
-    "mtime": 1795969010.779375,
-    "seen": 1795969549.2359738,
-    "ast_hash": "001f6dec931675eb9e2730984b71671e",
+    "mtime": 1796161018.1849217,
+    "seen": 1796161676.319788,
+    "ast_hash": "264298652b5931f6463546f48934dfe8",
     "semantic_hash": ""
   },
   "src/tracks/TrackBuilder.js": {
-    "mtime": 1795560104.8925464,
-    "seen": 1795561628.1126263,
-    "ast_hash": "1b3f331e7c1d0717782d26242e898451",
+    "mtime": 1796159112.9191582,
+    "seen": 1796159980.5370355,
+    "ast_hash": "141f3f7628a91e92d1a5a6da3dcf98a6",
     "semantic_hash": ""
   },
   "src/tracks/test_track.js": {
@@ -84,9 +84,9 @@
     "semantic_hash": ""
   },
   "index.html": {
-    "mtime": 1795974299.119955,
-    "seen": 1795976035.632562,
-    "ast_hash": "a3b92fe37e897d1811532a2cacfeb62e",
+    "mtime": 1796154607.0910323,
+    "seen": 1796154777.5371065,
+    "ast_hash": "07bd7e950710d91a55b22a45047b2e69",
     "semantic_hash": ""
   },
   "src/rendering/CameraController.js": {
@@ -96,15 +96,15 @@
     "semantic_hash": ""
   },
   "src/physics/Collisions.js": {
-    "mtime": 1795644537.5872912,
-    "seen": 1795644650.1143537,
-    "ast_hash": "6523cb73a6ea594e0ced1194ac4c4241",
+    "mtime": 1796155222.6489077,
+    "seen": 1796155328.791487,
+    "ast_hash": "98053a8b98d57853f317c77112bf649b",
     "semantic_hash": ""
   },
   "src/tracks/TrackSurface.js": {
-    "mtime": 1795609188.289351,
-    "seen": 1795609958.6617725,
-    "ast_hash": "f2bff3e60391077510aa90b304ea5764",
+    "mtime": 1796150481.1350534,
+    "seen": 1796150582.404163,
+    "ast_hash": "1baf3c88fad2cff1df35af169b1ce652",
     "semantic_hash": ""
   },
   "src/tracks/calendar2026/monza.js": {
@@ -144,9 +144,9 @@
     "semantic_hash": ""
   },
   "src/ai/BotController.js": {
-    "mtime": 1795612809.535648,
-    "seen": 1795612850.1469564,
-    "ast_hash": "f2fe774a927d91bee639033b085fef9f",
+    "mtime": 1796156223.3682551,
+    "seen": 1796156322.458534,
+    "ast_hash": "04879000b0f44f623705d04efa2a8e2d",
     "semantic_hash": ""
   },
   "src/config/f1_2026_data.js": {
@@ -168,9 +168,9 @@
     "semantic_hash": ""
   },
   "src/ui/MenuManager.js": {
-    "mtime": 1795969610.9625275,
-    "seen": 1795970030.0973527,
-    "ast_hash": "b22dcfb98e683656b6b166372c52c0bf",
+    "mtime": 1796161005.9452784,
+    "seen": 1796161676.3198493,
+    "ast_hash": "3ccf80508e33491d42edd809ed3fecd2",
     "semantic_hash": ""
   },
   "src/race/QualifyingManager.js": {
@@ -186,9 +186,9 @@
     "semantic_hash": ""
   },
   "src/rendering/GarageScene3D.js": {
-    "mtime": 1795969610.839223,
-    "seen": 1795970030.097306,
-    "ast_hash": "1f5c28784dcb09bd7dd1e85f9ff96613",
+    "mtime": 1796160984.3931336,
+    "seen": 1796161676.3197782,
+    "ast_hash": "3a422e937c7cd01f6dc6f244396e0eb2",
     "semantic_hash": ""
   },
   "src/network/RoomManager.js": {
@@ -462,9 +462,9 @@
     "semantic_hash": ""
   },
   "public/assets/3d/manifest.json": {
-    "mtime": 1795727652.101527,
-    "seen": 1795727973.7341921,
-    "ast_hash": "155f7fa32868d568d554b42ec2e83522",
+    "mtime": 1796163304.9116952,
+    "seen": 1796163665.826923,
+    "ast_hash": "6ace069b0d973359cab61cf36bb009b5",
     "semantic_hash": ""
   },
   "public/draco/draco_decoder.js": {
@@ -480,9 +480,9 @@
     "semantic_hash": ""
   },
   "scripts/asset-catalog.mjs": {
-    "mtime": 1795312643.9432528,
-    "seen": 1795314034.394174,
-    "ast_hash": "919ec1c2d3404e339ad163d8f2699606",
+    "mtime": 1796163301.0012658,
+    "seen": 1796163665.8269615,
+    "ast_hash": "afdf3f699c22faf0ebe00395296a0857",
     "semantic_hash": ""
   },
   "scripts/fetch-cc0-assets.mjs": {
@@ -504,9 +504,9 @@
     "semantic_hash": ""
   },
   "CREDITS_ASSETS.md": {
-    "mtime": 1795312591.6550696,
-    "seen": 1795312599.0852604,
-    "ast_hash": "edea5f3132623a546ef56f29e6f5d692",
+    "mtime": 1796163304.9127095,
+    "seen": 1796163665.8270726,
+    "ast_hash": "925d00b078a581d505fead41a9638016",
     "semantic_hash": ""
   },
   "assets_import/sketchfab/README.md": {
@@ -756,9 +756,9 @@
     "semantic_hash": ""
   },
   "src/ui/LoadingScreenManager.js": {
-    "mtime": 1795640624.4960468,
-    "seen": 1795640725.4005477,
-    "ast_hash": "49328664e73e9301aac597f20817f676",
+    "mtime": 1796159118.8872442,
+    "seen": 1796159980.5370708,
+    "ast_hash": "c600c532d7ecf9ed0baabad10b99d18f",
     "semantic_hash": ""
   },
   "src/ui/PitLaneMapHud.js": {
@@ -774,15 +774,15 @@
     "semantic_hash": ""
   },
   "src/ai/DriverProfiles.js": {
-    "mtime": 1795609140.0019913,
-    "seen": 1795609958.6616979,
-    "ast_hash": "4eed56227ee88a0772e3507f195e25d2",
+    "mtime": 1796151387.7901258,
+    "seen": 1796151673.255637,
+    "ast_hash": "e1b3e02ccc4b1c637d196e6cb67f99d5",
     "semantic_hash": ""
   },
   "src/ai/RacingLineSolver.js": {
-    "mtime": 1795609721.3073905,
-    "seen": 1795609958.6616998,
-    "ast_hash": "0aafe64240514caaf3f8e4fffdf69fca",
+    "mtime": 1796156087.7365417,
+    "seen": 1796156322.4585366,
+    "ast_hash": "a07e6c8d307c5fb1da4d9448d961bffc",
     "semantic_hash": ""
   },
   "src/config/physicsSettings.js": {
@@ -828,9 +828,9 @@
     "semantic_hash": ""
   },
   "docs/PIANO_A.md": {
-    "mtime": 1795729849.1522264,
-    "seen": 1795965756.7119837,
-    "ast_hash": "6585f11711c6822f8625ffc38fe6856c",
+    "mtime": 1796163384.0031042,
+    "seen": 1796163665.8270857,
+    "ast_hash": "c5ac36c67aeca0d55f82d87252fb69af",
     "semantic_hash": ""
   },
   "docs/PIANO_B.md": {
@@ -855,6 +855,228 @@
     "mtime": 1795975667.873815,
     "seen": 1795976035.6326034,
     "ast_hash": "23188e5a2705a4637357ad142316a514",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/albert_park_2026.json": {
+    "mtime": 1796150538.5133865,
+    "seen": 1796150582.4039543,
+    "ast_hash": "b1e4d8b93f883211f5e64eee45a9d6a2",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/austin_2026.json": {
+    "mtime": 1796150546.790244,
+    "seen": 1796150582.4039576,
+    "ast_hash": "a74b96ca3f2e6965c52ae6699502d356",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/bahrain_2026.json": {
+    "mtime": 1796150538.739754,
+    "seen": 1796150582.4039598,
+    "ast_hash": "1ca3134ae432e113ebf68a79821beb4c",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/baku_2026.json": {
+    "mtime": 1796150545.70989,
+    "seen": 1796150582.4039624,
+    "ast_hash": "e60ff871106e9088d9d2cd0a4ecf38ed",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/barcelona_2026.json": {
+    "mtime": 1796150543.0415368,
+    "seen": 1796150582.403965,
+    "ast_hash": "99949c1d0d04ec89aef601c3e05ee026",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/hungaroring_2026.json": {
+    "mtime": 1796150543.2448652,
+    "seen": 1796150582.4039671,
+    "ast_hash": "1fdda02aa6f97152c3b2b3c7885f9c16",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/interlagos_2026.json": {
+    "mtime": 1796150546.8750026,
+    "seen": 1796150582.4039698,
+    "ast_hash": "1492b89b354c6dd5765e36fa55db5381",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/jeddah_2026.json": {
+    "mtime": 1796150539.8731136,
+    "seen": 1796150582.4039721,
+    "ast_hash": "b88596575ca0a0631c3f06010f56fdd4",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/las_vegas_2026.json": {
+    "mtime": 1796150547.8521364,
+    "seen": 1796150582.4039743,
+    "ast_hash": "695ca2dcb63dcaacbd2ba6298804cb28",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/madrid_2026.json": {
+    "mtime": 1796150544.513394,
+    "seen": 1796150582.4039774,
+    "ast_hash": "2c34967214d408defa9caec3e53fd74b",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/mexico_2026.json": {
+    "mtime": 1796150546.8356504,
+    "seen": 1796150582.4039798,
+    "ast_hash": "ca3a92f2cf05ccbb786be1669a6ae3ac",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/miami_2026.json": {
+    "mtime": 1796150540.8209417,
+    "seen": 1796150582.4039817,
+    "ast_hash": "b3db060080c1a154c20ad074763b3bf4",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/monaco_2026.json": {
+    "mtime": 1796150541.9367473,
+    "seen": 1796150582.4039836,
+    "ast_hash": "7d5caf5e122ccb3247aab1dd7e6a1d35",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/montreal_2026.json": {
+    "mtime": 1796150540.8874872,
+    "seen": 1796150582.4039855,
+    "ast_hash": "45b061ea21c196e62b7a9f5a26f18495",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/monza_2026.json": {
+    "mtime": 1796150543.5210378,
+    "seen": 1796150582.4039872,
+    "ast_hash": "bd1f1dd6450204b3f6632f8cd72e2145",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/qatar_2026.json": {
+    "mtime": 1796150548.8090072,
+    "seen": 1796150582.4039893,
+    "ast_hash": "781ed328f43daf809c5efd832cd530ef",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/red_bull_ring_2026.json": {
+    "mtime": 1796150543.0937595,
+    "seen": 1796150582.403991,
+    "ast_hash": "e2556989deb2ecd04b616ece1f615261",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/shanghai_2026.json": {
+    "mtime": 1796150538.5837426,
+    "seen": 1796150582.4039938,
+    "ast_hash": "59adf1d0af1dacea90bffad675849b19",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/silverstone_2026.json": {
+    "mtime": 1796150543.145387,
+    "seen": 1796150582.4039958,
+    "ast_hash": "2674007766447c02f88d271a24c519b0",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/singapore_2026.json": {
+    "mtime": 1796150546.7391744,
+    "seen": 1796150582.4039977,
+    "ast_hash": "6c1fd336d2502d8f437f93647654d79c",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/spa_2026.json": {
+    "mtime": 1796150543.1989987,
+    "seen": 1796150582.4040005,
+    "ast_hash": "30b33fc50ade7aa360fa713749365b7b",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/suzuka_2026.json": {
+    "mtime": 1796150538.6709466,
+    "seen": 1796150582.4040031,
+    "ast_hash": "b87b16bce174c0b7d55aae7884eb5be3",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/yas_marina_2026.json": {
+    "mtime": 1796150550.241443,
+    "seen": 1796150582.404006,
+    "ast_hash": "461e70e4fc6e80a0f8d0d28a68726748",
+    "semantic_hash": ""
+  },
+  "public/assets/racelines/zandvoort_2026.json": {
+    "mtime": 1796150543.2973726,
+    "seen": 1796150582.4040082,
+    "ast_hash": "4aad0e316ae1417b6fbde5577692dafa",
+    "semantic_hash": ""
+  },
+  "scripts/fetch-real-racelines.mjs": {
+    "mtime": 1796150528.7863402,
+    "seen": 1796150582.404027,
+    "ast_hash": "48eab19e1c53aa5807874a159bf3f5cf",
+    "semantic_hash": ""
+  },
+  "src/ai/data/realRacelines.js": {
+    "mtime": 1796150550.2447448,
+    "seen": 1796150582.4040446,
+    "ast_hash": "c20915e0aa716909eaf82125e36184ce",
+    "semantic_hash": ""
+  },
+  "PROMPT/prompt-traiettorie.md": {
+    "mtime": 1796148228.8977368,
+    "seen": 1796150582.4043133,
+    "ast_hash": "eabdc959190b4d0c8934f2522f25ef84",
+    "semantic_hash": ""
+  },
+  "PROMPT/prompt-verifica1e2.md": {
+    "mtime": 1796152019.1237192,
+    "seen": 1796152482.4072134,
+    "ast_hash": "bac67fcae22ab902ffeef26b5a8cea66",
+    "semantic_hash": ""
+  },
+  "src/rendering/DynamicRacingLine.js": {
+    "mtime": 1796157855.0183692,
+    "seen": 1796157919.4199476,
+    "ast_hash": "970d236d7c3d9ce246c2ff31d6efc497",
+    "semantic_hash": ""
+  },
+  "PROMPT/prompt-correzzione-traiettorie.md": {
+    "mtime": 1796154582.9768965,
+    "seen": 1796154777.5370967,
+    "ast_hash": "870317139226d1a6f3773e1907fc9aad",
+    "semantic_hash": ""
+  },
+  "TEST FOTO E VIDEO/traiettoria.mp4": {
+    "mtime": 1796156918.570707,
+    "seen": 1796157919.4200926,
+    "ast_hash": "9d26d0ca2761f0db12cbe49443f7b75d",
+    "semantic_hash": ""
+  },
+  "scripts/blender/optimize_nature_trees.py": {
+    "mtime": 1796159598.814419,
+    "seen": 1796159980.5369658,
+    "ast_hash": "fad9bc6b578505658a0e8a7725e47318",
+    "semantic_hash": ""
+  },
+  "scripts/finalize-nature-glbs.mjs": {
+    "mtime": 1796159618.942183,
+    "seen": 1796159980.536971,
+    "ast_hash": "7fb2462f148d2a4a82d52a0e78745dad",
+    "semantic_hash": ""
+  },
+  "scripts/verify-step3-props.mjs": {
+    "mtime": 1796159153.3643086,
+    "seen": 1796159980.5369751,
+    "ast_hash": "8231b021d1540f24915d697861617619",
+    "semantic_hash": ""
+  },
+  "src/tracks/TrackProps3D.js": {
+    "mtime": 1796162555.4369314,
+    "seen": 1796163665.8270347,
+    "ast_hash": "10a7510d82ae3f5bb9e0ea27bad44f60",
+    "semantic_hash": ""
+  },
+  "scripts/verify-step4-cars.mjs": {
+    "mtime": 1796163400.648228,
+    "seen": 1796163665.8269749,
+    "ast_hash": "a747d2d51b7b1ac88181fbeef1448c40",
+    "semantic_hash": ""
+  },
+  "src/cars/CarLiveryAndNumbers.js": {
+    "mtime": 1796163054.9224908,
+    "seen": 1796163665.8269868,
+    "ast_hash": "035aabacbeb71cc5be6602b6801cb73f",
     "semantic_hash": ""
   },
   "package-lock.json": {

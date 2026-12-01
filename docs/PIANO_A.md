@@ -48,7 +48,7 @@ Scelte confermate tramite `/grill-me`:
 | 8 | **Audi F1 Team** | `2026 Audi R26` | Sketchfab / `Tyler_Dave` — [Link](https://sketchfab.com/3d-models/none-32bf228264b047669b100b0f1b8769ac) | 265.138 | CC-BY | Drop-in `audi.glb` (fallback pulito attivo subito) |
 | 9 | **Cadillac F1 Team** | `2026 Cadillac MAC-26` | Sketchfab / `Tyler_Dave` — [Link](https://sketchfab.com/3d-models/none-95bcd37aa7c649779efc33b90b6c023e) | 259.719 | CC-BY | Drop-in `cadillac.glb` (fallback pulito attivo subito) |
 | 10 | **Alpine** | `2025 Alpine A525` *(A526 2026 non trovato gratis)* | Sketchfab / `abuhossain844` — [Link](https://sketchfab.com/3d-models/none-5f029644bc2d4eaebbec88712ea46dfa) | 455.631 | CC-BY | Drop-in `alpine.glb` (o scocca 2026 pulita livrea Alpine) |
-| 11 | **Racing Bulls** | `VCARB 02` (2025) *(VCARB 03 completo non trovato gratis)* | Sketchfab / `MattDoesBlender` — [Link](https://sketchfab.com/3d-models/none-caf594de23d541b091b2e814cd6a0d74) | 459.029 | CC-BY-NC-SA | Drop-in `racing_bulls.glb` (o scocca 2026 pulita livrea VCARB) |
+| 11 | **Racing Bulls** | `Visa Cash App Red Bull Racing VCARB01` *(VCARB 02/03 gratuiti su Sketchfab erano senza texture)* | Sketchfab / `bachlamanh406` — [Link](https://sketchfab.com/3d-models/visa-cash-app-red-bull-racing-vcarb01-b9fd0d3d26e349cebfceed712b577f97) | 839.300 | CC-BY | **Importato & compresso Draco** (`public/assets/3d/cars/racing_bulls.glb`, 3,98 MB) |
 
 ### B. Corpi dei Piloti 3D (Seduti in Abitacolo)
 | Risorsa | Modello / Strategia | Fonte | Triangoli | Licenza | Stato |
@@ -71,7 +71,7 @@ Scelte confermate tramite `/grill-me`:
 | **Asfalto da Corsa PBR 2K** (Albedo + Normal + Roughness) | `asphalt_track` (custom Monza PBR), `asphalt_pit_lane` | Custom + **Poly Haven** | **CC0** | **Completato** |
 | **Cemento, Muretti, Ponti e Barriere PBR 2K** | `concrete_floor_worn_001`, `concrete_wall_007`, `metal_plate`, `corrugated_iron` | **Poly Haven** | **CC0** | **Completato** |
 | **Cielo & Riflessi HDRI** (9 Pure Skies 2K) | Catalogo 9 Pure Skies 2K in `SkyPresets.js` + `studio_small_09` | **Poly Haven** | **CC0** | **Completato** |
-| **Prop 3D Bordo Pista** | `street_lamp_01` (torri faro), `modular_chainlink_fence` (catch-fence FIA), `power_box_01`, `Barrel_01` + tribune coperte e portale partenza PBR (drop-in opzionale `Starting Line` [Link](https://sketchfab.com/3d-models/none-ecb35b3e5b424f9dbf54174e6c5907de)) | **Poly Haven** + moduli 3D PBR | **CC0** | **Da integrare nello Step 3** |
+| **Prop 3D Bordo Pista** | `street_lamp_01` (torri faro), `modular_chainlink_fence` (catch-fence FIA), `power_box_01`, `Barrel_01` + tribune coperte e portale partenza PBR (drop-in opzionale `Starting Line` [Link](https://sketchfab.com/3d-models/none-ecb35b3e5b424f9dbf54174e6c5907de)) | **Poly Haven** + moduli 3D PBR | **CC0** | **Completato (Step 3)** |
 
 ### E. Garage F1 3D (`GARAGE & UPGRADE`)
 | Componente Garage | Asset Verificati | Fonte | Licenza | Stato |
@@ -116,18 +116,18 @@ flowchart TD
 
 ---
 
-### Step 3 — Alberi 3D, Erba/Natura per Bioma e Strutture Bordo Pista 3D
+### Step 3 — Alberi 3D, Erba/Natura per Bioma e Strutture Bordo Pista 3D *(COMPLETATO)*
 #### [NEW] `src/tracks/TrackProps3D.js` & [MODIFY] `src/tracks/TrackBuilder.js`
 - Sostituzione dei coni verdi in `addParkTrees()` con `THREE.InstancedMesh` dei modelli GLB 3D reali per bioma (alberi, cespugli, ciuffi d'erba 3D, rocce) + Tribune coperte, Catch-fence FIA, Torri faro accese sui GP notturni e Portale partenza PBR.
 - Verifica tramite `queryTrackSurface()` su ogni istanza per garantire zero collisioni con pista, cordoli, pit lane e barriere su tutte le 24 piste.
 
 ---
 
-### Step 4 — Monoposto di Tutte le 11 Scuderie + Decal 3D Numeri Pilota (`#1..#87`)
+### Step 4 — Monoposto di Tutte le 11 Scuderie + Decal 3D Numeri Pilota (`#1..#87`) *(COMPLETATO)*
 #### [NEW] `src/cars/CarLiveryAndNumbers.js`
-- Generatore di decal `CanvasTexture` ad alta risoluzione con numero ufficiale del pilota (`#1..#87`) applicato su muso e pinna/cofano motore di tutte le 22 vetture + livree pulite per team senza decal Ferrari (`sf25_decals`, `sf25_decals2`, `numbers` nascosti sulle scuderie non-Ferrari quando usano il fallback).
+- Generatore di decal `CanvasTexture` ad alta risoluzione con numero ufficiale del pilota (`#1..#87`) applicato su muso e pinna/cofano motore di tutte le 22 vetture + livree pulite per team senza decal Ferrari (`sf25_decals`, `sf25_decals2`, `numbers` nascosti sulle scuderie non-Ferrari quando usano il fallback) + atlante dinamico Ferrari SF-26 (`#16` Leclerc / `#44` Hamilton).
 
-#### [MODIFY] `src/cars/CarModel3D.js`, `src/rendering/SceneManager.js` & `src/rendering/GarageScene3D.js`
+#### [MODIFY] `src/cars/CarModel3D.js`, `src/rendering/SceneManager.js`, `src/rendering/GarageScene3D.js` & `src/ui/MenuManager.js`
 - Registry multi-team `Map<teamId, CarTemplate>`: carica automaticamente il GLB dedicato di ogni scuderia presente in `manifest.json` (normalizzando passo 3.40 m, larghezza 1.90 m, 4 ruote e volante) e usa la scocca F1 2026 pulita per gli altri team.
 
 ---

@@ -1,12 +1,14 @@
 /**
- * Motore IA Ibrido a 3 Layer per i 21 piloti bot (Step 4 — PIANO PRE STEP 4):
+ * Motore IA Ibrido a 3 Layer per i 21 piloti bot (PIANO PRE STEP 4 + Step 2 PIANO C):
  * - Layer 1 (Strategico): gestione pit lane (uscita coda 2m + semaforo 10s), pit stop
  *   autonomo in gara per degrado gomme e recupero anti-incastro (zero deadlock).
- * - Layer 2 (Tattico): cost map su 7 corsie attorno alla Racing Line ideale, regola F1
- *   "leave the space" (>= 2.35 m affiancati), disciplina partenza Giro 1, scia e sorpassi.
- * - Layer 3 (Controllo 60 Hz): Pure-Pursuit sulla traiettoria ideale pre-calcolata in
- *   RacingLineSolver.js + profili individuali dei 22 piloti (DriverProfiles.js) con
- *   micro-errori realistici e zero allocazioni GC per tick (< 1.5 ms per 21 bot).
+ * - Layer 2 (Tattico): radar 360° zero-GC (davanti, affiancati e inseguitori -12m..0m),
+ *   convergenza sicura alla partenza/Curva 1 vincolata dai sensori laterali, cost map su
+ *   7 corsie attorno alla traiettoria ideale reale, regola F1 "leave the space" (>= 2.35 m),
+ *   difesa dell'interno guidata da `defenseSkill`, scia e sorpassi.
+ * - Layer 3 (Controllo 60 Hz): Pure-Pursuit sulla traiettoria ideale reale (RacingLineSolver.js)
+ *   + profili individuali dei 22 piloti (`apexPrecision`, `consistency`, `defenseSkill`) con
+ *   micro-errori realistici sotto pressione e zero allocazioni GC per tick (< 1.5 ms per 21 bot).
  */
 
 import { CAR_PHYSICS_CONFIG, WEATHER_CONFIG } from '../config/constants.js';
@@ -27,6 +29,7 @@ const MAX_NEARBY = 24;
 
 // Buffer riusabili a livello modulo -> ZERO allocazioni GC dentro computeBotInput()
 const _rlNow = {};
+const _rlClose = {};
 const _rlLook = {};
 const _rlAhead = {};
 const _candLanes = new Float64Array(7);
@@ -115,36 +118,83 @@ function findPitSampleAtS(pit, targetS) {
 }
 
 /**
- * Aggiorna i rari micro-errori deterministici del pilota (leggero lungo o sbavatura d'apex).
+ * Aggiorna i rari micro-errori deterministici del pilota (leggero largo in uscita o micro-bloccaggio)
+ * modulati da `consistency`, `apexPrecision`, usura gomme, pioggia e pressione di un avversario vicino.
  */
-function updateDriverMicroMistake(botCar, profile, worldState, isRain) {
+function updateDriverMicroMistake(
+  botCar,
+  profile,
+  worldState,
+  isRain,
+  pressureLevel,
+  nearCurvature,
+  upcomingSignedCurv,
+  hasSideBySide
+) {
   if ((botCar.botMistakeTimer ?? 0) > 0) {
     botCar.botMistakeTimer = Math.max(0, botCar.botMistakeTimer - DT);
+    // Mai deviare lateralmente se un avversario è affiancato (evita contatti involontari)
+    if (hasSideBySide) {
+      botCar.botMistakeOffset = 0;
+    }
     if (botCar.botMistakeTimer <= 0) {
       botCar.botMistakeOffset = 0;
       botCar.botMistakeSpeedBias = 0;
+      botCar.botMistakeBrakePenalty = 0;
     }
     return;
   }
 
-  // Controllo deterministico ogni ~4.0 secondi (240 tick)
-  const bucket = Math.floor((worldState.tick ?? 0) / 240);
+  // Controllo deterministico ogni ~3.5 secondi (210 tick)
+  const bucket = Math.floor((worldState.tick ?? 0) / 210);
   if (bucket === botCar.botMistakeCheckBucket || bucket <= 1) return;
   botCar.botMistakeCheckBucket = bucket;
 
+  // Non innescare errori laterali mentre si è ruota a ruota
+  if (hasSideBySide) return;
+
+  const consistency = profile.consistency ?? profile.corneringConsistency ?? 0.85;
+  const apexPrecision = profile.apexPrecision ?? profile.corneringConsistency ?? 0.85;
   const tireWear = 1.0 - clamp(botCar.aeroTire?.tireHealth ?? 1.0, 0, 1);
+  const clampedPressure = clamp(pressureLevel, 0, 1);
+
+  // I piloti meno consistenti sentono di più la pressione ravvicinata in ingresso/uscita curva
+  const pressureMult = 1.0 + clampedPressure * clamp(1.28 - consistency, 0.10, 0.58) * 2.35;
+  const cornerMult = nearCurvature > 0.0045 ? 1.25 : 0.65;
   const prob =
     profile.mistakeProbability *
     (1.0 + tireWear * 1.15) *
-    (isRain ? 1.35 : 1.0);
+    (isRain ? 1.35 : 1.0) *
+    pressureMult *
+    cornerMult;
 
   const roll = deterministicHash01(botCar.driverId || botCar.id, bucket * 31 + 7);
   if (roll < prob) {
-    const sign = deterministicHash01(botCar.id, bucket * 17 + 3) < 0.5 ? -1 : 1;
-    const mag = 0.35 + (1.0 - profile.corneringConsistency) * 1.1;
-    botCar.botMistakeTimer = 0.75 + (roll / Math.max(1e-4, prob)) * 0.45;
-    botCar.botMistakeOffset = sign * clamp(mag, 0.3, 0.75);
-    botCar.botMistakeSpeedBias = 0.015 + (1.0 - profile.brakingSkill) * 0.03;
+    const typeRoll = deterministicHash01(botCar.id, bucket * 23 + 11);
+    // Esterno curva: se curva a sinistra (signedCurv < 0 -> interno +lat), esterno è -1
+    const outsideSign =
+      Math.abs(upcomingSignedCurv) > 0.002
+        ? upcomingSignedCurv < 0
+          ? -1
+          : 1
+        : deterministicHash01(botCar.id, bucket * 17 + 3) < 0.5
+          ? -1
+          : 1;
+
+    botCar.botMistakeTimer = 0.68 + (roll / Math.max(1e-4, prob)) * 0.44;
+    if (typeRoll < 0.58) {
+      // Sbavatura 1: leggero largo in uscita / apex leggermente mancato (lieve perdita di trazione)
+      const mag = 0.26 + (1.0 - apexPrecision) * 1.05 + clampedPressure * 0.14;
+      botCar.botMistakeOffset = outsideSign * clamp(mag, 0.24, 0.68);
+      botCar.botMistakeSpeedBias = -(0.014 + (1.0 - consistency) * 0.030);
+      botCar.botMistakeBrakePenalty = 0;
+    } else {
+      // Sbavatura 2: micro-bloccaggio / staccata leggermente lunga (rallentamento breve, zero incidenti)
+      const mag = 0.20 + (1.0 - profile.brakingSkill) * 0.85 + clampedPressure * 0.10;
+      botCar.botMistakeOffset = outsideSign * clamp(mag, 0.20, 0.52);
+      botCar.botMistakeSpeedBias = 0.010 + (1.0 - profile.brakingSkill) * 0.022;
+      botCar.botMistakeBrakePenalty = clamp(0.06 + (1.0 - profile.brakingSkill) * 0.16, 0.06, 0.14);
+    }
   }
 }
 
@@ -491,104 +541,45 @@ export function computeBotInput(botCar, worldState) {
     }
   }
 
-  // Aggiorna rari micro-errori realistici del pilota
-  updateDriverMicroMistake(botCar, profile, worldState, isRain);
-
-  // --- LAYER 3 (preparazione): Lettura Racing Line Ideale e ritmo personalizzato ---
+  // --- LAYER 2a: Lettura Racing Line Ideale + Scansione Radar 360° leggera (zero allocazioni GC) ---
   const rlNow = sampleRacingLineAtArcDistance(trackSurface, myDist, _rlNow);
   const laneLimit = Math.max(1.15, Math.min(rlNow.maxLat, localHalfWidth - (isStreet ? 1.55 : 1.48)));
 
-  // Scala ritmo differenziata fra top team (McLaren/Ferrari/Red Bull) e fondo griglia (Audi/Cadillac)
-  const rawSkill = botCar.skillFactor ?? 0.96;
-  const skillNorm = clamp((rawSkill - 0.91) / 0.08, 0, 1);
-  const teamDriverScale = 0.918 + 0.085 * skillNorm; // ~0.922 backmarker .. ~1.000 top team
-  const rainCornerScale = isRain ? 0.77 + 0.11 * profile.rainMastery : 1.0;
-  const rainBrakeScale = isRain ? 0.68 + 0.10 * profile.rainMastery : 1.0;
-  const rainStraightScale = isRain ? 0.91 + 0.04 * profile.rainMastery : 1.0;
-  const tireGrip = botCar.aeroTire?.tireGripFactor ?? 1.0;
+  const apexPrecision = profile.apexPrecision ?? profile.corneringConsistency ?? 0.85;
+  const consistency = profile.consistency ?? profile.corneringConsistency ?? 0.85;
+  const defenseSkill = profile.defenseSkill ?? 0.84;
 
-  const paceScale = botPace * teamDriverScale;
-  const maxStraightSpeed =
-    93.2 *
-    (0.955 + 0.048 * skillNorm) *
-    botPace *
-    rainStraightScale *
-    (1.0 + (botCar.botMistakeSpeedBias ?? 0));
-
-  const cornerSpeedScale =
-    paceScale *
-    rainCornerScale *
-    Math.sqrt(clamp(tireGrip, 0.72, 1.05)) *
-    (0.97 + 0.04 * profile.corneringConsistency) *
-    (1.0 + (botCar.botMistakeSpeedBias ?? 0));
-
-  const effectiveBrakeDecel =
-    (isStreet ? 19.5 : 22.0) *
-    rainBrakeScale *
-    clamp(tireGrip, 0.72, 1.05) *
-    (0.89 + 0.14 * profile.brakingSkill) *
-    (0.86 + 0.14 * botPace);
-
-  // Profilo velocità ideale: integra la curva globale baseSpeed (1600 campioni) + 10 checkpoint dinamici
-  let targetSpeed = Math.min(maxStraightSpeed, rlNow.baseSpeed * cornerSpeedScale);
-  const rlClose = sampleRacingLineAtArcDistance(trackSurface, myDist + 8.0, _rlAhead);
-  targetSpeed = Math.min(targetSpeed, rlClose.baseSpeed * cornerSpeedScale);
+  // Pre-scansione curvatura vicina per radar pressione, micro-errori e difesa interna
+  const rlClose = sampleRacingLineAtArcDistance(trackSurface, myDist + 8.0, _rlClose);
   let nearCurvature = Math.max(rlNow.curvature, rlClose.curvature);
   let upcomingSignedCurv = rlNow.signedCurvature;
   let maxUpcomingCurv = nearCurvature;
-
   for (let c = 0; c < BRAKE_CHECK_DISTANCES.length; c++) {
     const distM = BRAKE_CHECK_DISTANCES[c];
+    if (distM > 70) break;
     const pt = sampleRacingLineAtArcDistance(trackSurface, myDist + distM, _rlAhead);
     if (distM <= 38 && pt.curvature > nearCurvature) {
       nearCurvature = pt.curvature;
     }
-    if (distM <= 60 && pt.curvature > maxUpcomingCurv) {
+    if (distM <= 68 && pt.curvature > maxUpcomingCurv) {
       maxUpcomingCurv = pt.curvature;
       upcomingSignedCurv = pt.signedCurvature;
     }
-
-    const vCornerCap = clamp(pt.baseSpeed * cornerSpeedScale, 12.5, maxStraightSpeed);
-    const brakeDistAvail = Math.max(0, distM - 5.0);
-    const vAllowed = Math.sqrt(vCornerCap * vCornerCap + 2.0 * effectiveBrakeDecel * brakeDistAvail);
-    if (vAllowed < targetSpeed) {
-      targetSpeed = vAllowed;
-    }
   }
 
-  // --- LAYER 2: Valutazione Traffico, Space-Leaving F1 & Cost Map su 7 Corsie ---
-  const raceElapsed =
-    race.mode === 'race'
-      ? Math.max(0, (worldState.elapsedTime ?? 0) - (race.raceStartElapsed ?? 0))
-      : 99.0;
-
-  if (botCar.preferredLaneOffset === null || botCar.preferredLaneOffset === undefined) {
-    botCar.preferredLaneOffset = clamp(query.lateralOffset, -laneLimit, laneLimit);
-    botCar.targetLaneOffset = botCar.preferredLaneOffset;
-    botCar.gridLaneOffset = botCar.preferredLaneOffset;
-  }
-
-  // Disciplina partenza Giro 1: mantiene la corsia di griglia nei primi 2.2s, poi fonde sulla Racing Line
-  const startIdealBlend = clamp((raceElapsed - 2.2) / 4.2, 0, 1);
-  const idealTargetNow = clamp(
-    rlNow.lateralOffset + (botCar.botMistakeOffset ?? 0),
-    -laneLimit,
-    laneLimit
-  );
-  const gridHoldLat = clamp(botCar.gridLaneOffset ?? query.lateralOffset, -laneLimit, laneLimit);
-  const desiredBaseLat = gridHoldLat + (idealTargetNow - gridHoldLat) * startIdealBlend;
-
-  botCar.laneHoldTimer = Math.max(0, (botCar.laneHoldTimer ?? 0) - DT);
-
-  // Scansione vetture vicine senza allocazioni
+  // Scansione 360° vetture vicine senza allocazioni (davanti, affiancate e inseguitori -12m..0m)
   let nearbyCount = 0;
   let nearestAheadIdx = -1;
   let nearestAheadDelta = Infinity;
+  let nearestBehindIdx = -1;
+  let nearestBehindDelta = -Infinity;
   let sideLeftBound = laneLimit;   // max lat consentito se c'è un'auto affiancata a sinistra (+lat)
   let sideRightBound = -laneLimit; // min lat consentito se c'è un'auto affiancata a destra (-lat)
   let hasSideBySide = false;
+  let pressureLevel = 0;
 
   const curLat = query.lateralOffset;
+  botCar.currentLateralOffset = curLat;
   const carsObj = worldState.cars;
   for (const otherId in carsObj) {
     const other = carsObj[otherId];
@@ -603,39 +594,200 @@ export function computeBotInput(botCar, worldState) {
     const otherQ = queryTrackSurface(trackSurface, other.x, other.z, other.trackSampleIndex);
     let forwardDelta = (otherQ.arcDistance - myDist + totalLength) % totalLength;
     if (forwardDelta > totalLength * 0.5) forwardDelta -= totalLength;
-    if (forwardDelta < -6.5 || forwardDelta > 38.0) continue;
+    if (forwardDelta < -14.0 || forwardDelta > 38.0) continue;
 
     const oLat = otherQ.lateralOffset;
     const oSpd = other.forwardSpeed ?? 0;
+    const absLatDiff = Math.abs(oLat - curLat);
 
     if (nearbyCount < MAX_NEARBY) {
       _nearbyDelta[nearbyCount] = forwardDelta;
       _nearbyLat[nearbyCount] = oLat;
       _nearbySpeed[nearbyCount] = oSpd;
 
+      // Vettura davanti nella stessa corsia
       if (
         forwardDelta > 0.5 &&
         forwardDelta < 32.0 &&
-        Math.abs(oLat - curLat) < 2.25 &&
+        absLatDiff < 2.25 &&
         forwardDelta < nearestAheadDelta
       ) {
         nearestAheadDelta = forwardDelta;
         nearestAheadIdx = nearbyCount;
       }
 
-      // Regola F1 "leave the space": se un'altra vettura è affiancata, garantisci >= 2.35 m
-      if (forwardDelta >= -5.6 && forwardDelta <= 6.0) {
+      // Radar posteriore (-12m..0m): inseguitore ravvicinato per logica difensiva e pressione
+      if (
+        forwardDelta >= -12.0 &&
+        forwardDelta < -0.5 &&
+        absLatDiff < 4.5 &&
+        forwardDelta > nearestBehindDelta
+      ) {
+        nearestBehindDelta = forwardDelta;
+        nearestBehindIdx = nearbyCount;
+      }
+
+      // Regola F1 "leave the space": se un'altra vettura è affiancata (lunghezza auto + margini), garantisci >= 2.45 m
+      if (forwardDelta >= -6.4 && forwardDelta <= 6.8) {
         hasSideBySide = true;
         if (oLat >= curLat) {
-          sideLeftBound = Math.min(sideLeftBound, oLat - 2.35);
+          sideLeftBound = Math.min(sideLeftBound, oLat - 2.45);
         } else {
-          sideRightBound = Math.max(sideRightBound, oLat + 2.35);
+          sideRightBound = Math.max(sideRightBound, oLat + 2.45);
         }
+        if (0.95 > pressureLevel) pressureLevel = 0.95;
+      } else if (forwardDelta >= -12.0 && forwardDelta < -0.5 && absLatDiff < 4.0) {
+        const rearProx = clamp((12.0 + forwardDelta) / 10.0, 0, 1);
+        const rearPress = rearProx * (oSpd >= currentSpeed - 1.5 ? 0.92 : 0.60);
+        if (rearPress > pressureLevel) pressureLevel = rearPress;
+      } else if (forwardDelta > 0.5 && forwardDelta < 10.5 && absLatDiff < 2.6) {
+        const frontPress = clamp((10.5 - forwardDelta) / 10.5, 0, 0.55);
+        if (frontPress > pressureLevel) pressureLevel = frontPress;
       }
 
       nearbyCount++;
     }
   }
+
+  // Aggiorna rari micro-errori realistici del pilota modulati da `consistency` e pressione
+  updateDriverMicroMistake(
+    botCar,
+    profile,
+    worldState,
+    isRain,
+    pressureLevel,
+    nearCurvature,
+    upcomingSignedCurv,
+    hasSideBySide
+  );
+
+  // --- LAYER 3 (preparazione): Ritmo personalizzato + Profilo Velocità ---
+  const rawSkill = botCar.skillFactor ?? 0.96;
+  const skillNorm = clamp((rawSkill - 0.91) / 0.08, 0, 1);
+  const teamDriverScale = 0.978 + 0.032 * skillNorm; // ~0.978 backmarker .. ~1.010 top team
+  const aiPaceCurve = 0.82 + 0.195 * clamp((botPace - 0.75) / 0.25, 0, 1.25); // 75%->0.82, 94%->0.968, 100%->1.015, 105%->1.054
+  const straightPace = 0.955 + 0.045 * clamp((botPace - 0.75) / 0.30, 0, 1);
+  const rainCornerScale = isRain ? 0.80 + 0.11 * profile.rainMastery : 1.0;
+  const rainBrakeScale = isRain ? 0.72 + 0.10 * profile.rainMastery : 1.0;
+  const rainStraightScale = isRain ? 0.93 + 0.04 * profile.rainMastery : 1.0;
+  const tireGrip = botCar.aeroTire?.tireGripFactor ?? 1.0;
+
+  // Piccola variabilità di passo giro su giro inversamente proporzionale a `consistency`
+  const lapNum = botCar.timing?.completedLaps ?? 0;
+  const lapConsistencyBias =
+    (deterministicHash01(botCar.driverId || botCar.id, lapNum * 53 + 11) - 0.5) *
+    0.010 *
+    (1.0 - consistency);
+
+  const paceScale = aiPaceCurve * teamDriverScale;
+  const maxStraightSpeed =
+    93.5 *
+    (0.988 + 0.012 * skillNorm) *
+    straightPace *
+    rainStraightScale *
+    (1.0 + lapConsistencyBias + (botCar.botMistakeSpeedBias ?? 0));
+
+  const cornerSpeedScale =
+    paceScale *
+    rainCornerScale *
+    Math.sqrt(clamp(tireGrip, 0.76, 1.05)) *
+    (0.992 + 0.020 * apexPrecision) *
+    (1.0 + lapConsistencyBias + (botCar.botMistakeSpeedBias ?? 0));
+
+  const effectiveBrakeDecel =
+    (isStreet ? 28.0 : 31.5) *
+    rainBrakeScale *
+    clamp(tireGrip, 0.76, 1.05) *
+    (0.94 + 0.08 * profile.brakingSkill) *
+    (0.93 + 0.07 * aiPaceCurve) *
+    (1.0 - (botCar.botMistakeBrakePenalty ?? 0));
+
+  // Profilo velocità ideale: integra la curva globale baseSpeed (1600 campioni) + 10 checkpoint dinamici
+  let targetSpeed = Math.min(maxStraightSpeed, rlNow.baseSpeed * cornerSpeedScale);
+  targetSpeed = Math.min(targetSpeed, rlClose.baseSpeed * cornerSpeedScale);
+
+  for (let c = 0; c < BRAKE_CHECK_DISTANCES.length; c++) {
+    const distM = BRAKE_CHECK_DISTANCES[c];
+    const pt = sampleRacingLineAtArcDistance(trackSurface, myDist + distM, _rlAhead);
+    const vCornerCap = clamp(pt.baseSpeed * cornerSpeedScale, 9.5, maxStraightSpeed);
+    const brakeDistAvail = Math.max(0, distM - 3.0);
+    const vAllowed = Math.sqrt(vCornerCap * vCornerCap + 2.0 * effectiveBrakeDecel * brakeDistAvail);
+    if (vAllowed < targetSpeed) {
+      targetSpeed = vAllowed;
+    }
+  }
+
+  // --- LAYER 2b: Partenza/Curva 1 vincolata dai sensori laterali, Space-Leaving & Cost Map 7 Corsie ---
+  const raceElapsed =
+    race.mode === 'race'
+      ? Math.max(0, (worldState.elapsedTime ?? 0) - (race.raceStartElapsed ?? 0))
+      : 99.0;
+
+  if (botCar.preferredLaneOffset === null || botCar.preferredLaneOffset === undefined) {
+    botCar.preferredLaneOffset = clamp(query.lateralOffset, -laneLimit, laneLimit);
+    botCar.targetLaneOffset = botCar.preferredLaneOffset;
+    botCar.gridLaneOffset = botCar.preferredLaneOffset;
+    botCar.tacticalShift = 0;
+    botCar.heldTacticalShift = 0;
+    botCar.startIdealBlend = race.mode === 'race' ? 0 : 1;
+  }
+
+  const idealTargetNow = clamp(
+    rlNow.lateralOffset + (hasSideBySide ? 0 : (botCar.botMistakeOffset ?? 0)),
+    -laneLimit,
+    laneLimit
+  );
+  const gridHoldLat = clamp(botCar.gridLaneOffset ?? query.lateralOffset, -laneLimit, laneLimit);
+
+  // Disciplina partenza & Curva 1: il blend dalla `gridLaneOffset` alla traiettoria ideale reale
+  // avanza SOLO quando i sensori laterali del radar 360° confermano la fascia di sicurezza libera
+  const hasStalledAhead =
+    nearestAheadIdx >= 0 &&
+    _nearbyDelta[nearestAheadIdx] < 18.0 &&
+    _nearbySpeed[nearestAheadIdx] < 4.0 &&
+    currentSpeed > 4.0;
+  let startIdealBlend = botCar.startIdealBlend ?? (race.mode === 'race' ? 0 : 1);
+  if (race.mode !== 'race') {
+    startIdealBlend = 1.0;
+  } else if (startIdealBlend < 1.0) {
+    if (raceElapsed >= 1.8 || hasStalledAhead) {
+      const shiftDiff = idealTargetNow - gridHoldLat;
+      const shiftDir = Math.sign(shiftDiff);
+      let startSideBlocked = hasSideBySide;
+      if (!startSideBlocked) {
+        for (let m = 0; m < nearbyCount; m++) {
+          const d = _nearbyDelta[m];
+          if (d < -7.5 || d > 11.0) continue;
+          const oLat = _nearbyLat[m];
+          const latDiff = oLat - curLat;
+          const absLat = Math.abs(latDiff);
+          // Vettura lateralmente affiancata nella fascia di sicurezza (lunghezza auto + margini)
+          if (d >= -6.4 && d <= 6.8 && absLat < 3.1) {
+            startSideBlocked = true;
+            break;
+          }
+          // Vettura diagonalmente presente nella corsia laterale verso cui si vuole convergere
+          if (Math.abs(shiftDiff) > 0.35 && latDiff * shiftDir > 0.45 && absLat < 3.6) {
+            startSideBlocked = true;
+            break;
+          }
+          // In staccata Curva 1 con traffico ravvicinato davanti, mantieni la corsia senza tagliare in traiettoria
+          if (maxUpcomingCurv > 0.012 && d > 0 && d < 11.0 && absLat < 3.2) {
+            startSideBlocked = true;
+            break;
+          }
+        }
+      }
+
+      if (!startSideBlocked) {
+        startIdealBlend = Math.min(1.0, startIdealBlend + DT / 3.2);
+      }
+    }
+  }
+  botCar.startIdealBlend = startIdealBlend;
+
+  const desiredBaseLat = gridHoldLat + (idealTargetNow - gridHoldLat) * startIdealBlend;
+  botCar.laneHoldTimer = Math.max(0, (botCar.laneHoldTimer ?? 0) - DT);
 
   // Margine sicuro se bloccato tra due vetture ai lati
   let safeMinLat = clamp(sideRightBound, -laneLimit, laneLimit);
@@ -646,11 +798,55 @@ export function computeBotInput(botCar, worldState) {
     safeMaxLat = mid;
   }
 
+  // Segno interno della prossima curva (cross < 0 = curva a sinistra = +lat)
+  const insideSign = upcomingSignedCurv < 0 ? 1 : -1;
+  const isApproachingCorner = maxUpcomingCurv > 0.0042;
+
+  // Valutazione difesa posteriore guidata da `defenseSkill` (radar -12m..0m)
+  let isUnderRearAttack = false;
+  let defendTargetLat = desiredBaseLat;
+  let attackerAlreadyInside = false;
+  if (
+    race.mode === 'race' &&
+    startIdealBlend > 0.55 &&
+    !hasSideBySide &&
+    nearestBehindIdx >= 0 &&
+    isApproachingCorner
+  ) {
+    const bDelta = _nearbyDelta[nearestBehindIdx];
+    const bLat = _nearbyLat[nearestBehindIdx];
+    const bSpd = _nearbySpeed[nearestBehindIdx];
+    if (bDelta >= -12.0 && (bSpd >= currentSpeed - 1.5 || bDelta >= -7.5)) {
+      isUnderRearAttack = true;
+      // Regola anti-chop: se l'attaccante è già spostato all'interno a < 8.5m, NON chiudergli la porta in faccia
+      if ((bLat - curLat) * insideSign > 1.35 && bDelta > -8.5) {
+        attackerAlreadyInside = true;
+      } else {
+        // Copre l'interno in base a `defenseSkill`, lasciando comunque ampio spazio (>= 2.35 m) all'esterno
+        const maxSafeDefend = Math.max(0.5, laneLimit - 0.15);
+        const insideShift = (1.55 + 1.55 * defenseSkill) * insideSign;
+        defendTargetLat = clamp(desiredBaseLat + insideShift, -maxSafeDefend, maxSafeDefend);
+        // Assicura che restino sempre >= 2.35 m sul lato esterno rispetto al bordo opposto
+        const outsideEdge = -insideSign * laneLimit;
+        if (Math.abs(defendTargetLat - outsideEdge) < 2.35) {
+          defendTargetLat = clamp(outsideEdge + insideSign * 2.35, safeMinLat, safeMaxLat);
+        }
+        defendTargetLat = clamp(defendTargetLat, safeMinLat, safeMaxLat);
+      }
+    }
+  }
+
   // Cost map 1D su 7 corsie attorno alla Racing Line ideale
   if (Math.abs(curLat) > localHalfWidth - 1.05) {
     // Rientro morbido se il bot è finito al limite pista
     botCar.preferredLaneOffset = clamp(curLat * 0.65, safeMinLat, safeMaxLat);
-  } else if (hasSideBySide || botCar.laneHoldTimer <= 0 || nearestAheadIdx >= 0) {
+    botCar.heldTacticalShift = botCar.preferredLaneOffset - desiredBaseLat;
+  } else if (
+    hasSideBySide ||
+    botCar.laneHoldTimer <= 0 ||
+    nearestAheadIdx >= 0 ||
+    (isUnderRearAttack && !attackerAlreadyInside)
+  ) {
     _candLanes[0] = clamp(desiredBaseLat, safeMinLat, safeMaxLat);
     _candLanes[1] = clamp(desiredBaseLat - 2.35, safeMinLat, safeMaxLat);
     _candLanes[2] = clamp(desiredBaseLat + 2.35, safeMinLat, safeMaxLat);
@@ -659,10 +855,8 @@ export function computeBotInput(botCar, worldState) {
     _candLanes[5] = clamp(-laneLimit * 0.88, safeMinLat, safeMaxLat);
     _candLanes[6] = clamp(laneLimit * 0.88, safeMinLat, safeMaxLat);
 
-    // Segno interno della prossima curva (cross < 0 = curva a sinistra = +lat)
-    const insideSign = upcomingSignedCurv < 0 ? 1 : -1;
-    const isApproachingCorner = maxUpcomingCurv > 0.0045;
-    const prevPref = botCar.preferredLaneOffset ?? desiredBaseLat;
+    const prevShift = botCar.tacticalShift ?? 0;
+    const prevPref = clamp(desiredBaseLat + prevShift, safeMinLat, safeMaxLat);
 
     let bestCand = _candLanes[0];
     let bestCost = Infinity;
@@ -670,7 +864,7 @@ export function computeBotInput(botCar, worldState) {
     for (let c = 0; c < 7; c++) {
       const cand = _candLanes[c];
       let cost =
-        Math.abs(cand - desiredBaseLat) * (0.48 + 0.34 * profile.corneringConsistency) +
+        Math.abs(cand - desiredBaseLat) * (0.48 + 0.34 * apexPrecision) +
         Math.abs(cand - prevPref) * (0.46 - 0.20 * profile.trafficManagement);
 
       for (let m = 0; m < nearbyCount; m++) {
@@ -699,6 +893,12 @@ export function computeBotInput(botCar, worldState) {
             // Leggero bonus scia (tow) su rettilineo lungo prima di uscire per il sorpasso
             cost -= 0.7;
           }
+        } else if (d < -0.5 && d >= -9.0) {
+          // Sicurezza radar posteriore: evita di tagliare bruscamente davanti a chi sopraggiunge molto più veloce
+          const rearClosing = oSpd - currentSpeed;
+          if (rearClosing > 1.8 && latGap < 2.35 && Math.abs(curLat - oLat) >= 1.8) {
+            cost += (18.0 + rearClosing * 3.5) * (1.0 - latGap / 2.5);
+          }
         }
       }
 
@@ -710,37 +910,72 @@ export function computeBotInput(botCar, worldState) {
         }
       }
 
+      // Bonus difesa dell'interno in staccata guidata da `defenseSkill` (mantenendo >= 2.35 m di spazio)
+      if (isUnderRearAttack && !attackerAlreadyInside && defenseSkill > 0.78) {
+        const distToDefend = Math.abs(cand - defendTargetLat);
+        if (distToDefend < 2.2) {
+          cost -= (defenseSkill - 0.78) * 20.0 * (1.0 - distToDefend / 2.4);
+        }
+      }
+
       if (cost < bestCost) {
         bestCost = cost;
         bestCand = cand;
       }
     }
 
-    const changeMag = Math.abs(bestCand - prevPref);
-    if (hasSideBySide || changeMag > 0.22) {
+    const newShift = bestCand - desiredBaseLat;
+    const shiftDelta = Math.abs(newShift - prevShift);
+    if (hasSideBySide || shiftDelta > 0.22 || Math.abs(newShift) < 0.15) {
       botCar.preferredLaneOffset = bestCand;
-      if (changeMag > 1.15 && !hasSideBySide) {
-        botCar.laneHoldTimer = 0.85 - profile.trafficManagement * 0.35;
+      botCar.heldTacticalShift = newShift;
+      if (shiftDelta > 1.05 && !hasSideBySide) {
+        // Regola F1 "una sola manovra difensiva": trattiene lo scarto tattico senza zig-zag
+        botCar.laneHoldTimer =
+          isUnderRearAttack
+            ? 0.90
+            : 0.85 - profile.trafficManagement * 0.35;
       }
+    } else {
+      botCar.preferredLaneOffset = clamp(desiredBaseLat + prevShift, safeMinLat, safeMaxLat);
     }
+  } else {
+    botCar.preferredLaneOffset = clamp(
+      desiredBaseLat + (botCar.heldTacticalShift ?? 0),
+      safeMinLat,
+      safeMaxLat
+    );
   }
 
-  // Adattamento velocità fluido dietro a traffico bloccante (evita tamponamenti a catena)
+  botCar.isOvertaking = Boolean(
+    hasSideBySide ||
+      (nearestAheadIdx >= 0 &&
+        Math.abs((botCar.preferredLaneOffset ?? 0) - rlNow.lateralOffset) > 0.9)
+  );
+
+  // Adattamento velocità fluido dietro a traffico bloccante (anti-tamponamento cinematico in partenza e staccata)
   if (nearestAheadIdx >= 0) {
     const aheadDelta = _nearbyDelta[nearestAheadIdx];
     const aheadLat = _nearbyLat[nearestAheadIdx];
     const aheadSpd = _nearbySpeed[nearestAheadIdx];
+    const isStartPack = race.mode === 'race' && raceElapsed < 18.0;
+    const detectRange = isStartPack ? 37.5 : 24.0;
+    const latBlockThresh = isStartPack ? 2.55 : 2.35;
     const blockedInLane =
-      Math.abs((botCar.preferredLaneOffset ?? curLat) - aheadLat) < 2.05 ||
-      Math.abs(curLat - aheadLat) < 1.95;
+      Math.abs((botCar.preferredLaneOffset ?? curLat) - aheadLat) < latBlockThresh ||
+      Math.abs(curLat - aheadLat) < latBlockThresh;
 
-    if (blockedInLane && aheadDelta < 20.0) {
-      const safeGap = 6.9 - profile.aggression * 1.1; // ~5.8..6.2 m centro-centro (> 5.10 m collision box)
+    if (blockedInLane && aheadDelta < detectRange) {
+      const baseGap = 7.1 - profile.aggression * 1.0; // ~6.1..6.4 m centro-centro (> 5.10 m collision box)
+      const safeGap = baseGap + (isStartPack ? 4.4 : 0);
       if (aheadDelta <= safeGap) {
-        targetSpeed = Math.min(targetSpeed, Math.max(2.0, aheadSpd - (safeGap - aheadDelta) * 2.4));
+        targetSpeed = Math.min(targetSpeed, Math.max(2.0, aheadSpd - (safeGap - aheadDelta) * 3.6));
       } else {
-        const followCap = aheadSpd + (aheadDelta - safeGap) * 1.15;
-        targetSpeed = Math.min(targetSpeed, Math.max(4.0, followCap));
+        const distAvail = aheadDelta - safeGap;
+        const brakeMargin = isStartPack ? 3.5 : 8.0;
+        const kinCap = aheadSpd + Math.sqrt(2.0 * brakeMargin * distAvail);
+        const linearCap = aheadSpd + distAvail * (isStartPack ? 0.58 : 1.15);
+        targetSpeed = Math.min(targetSpeed, Math.max(4.0, Math.min(kinCap, linearCap)));
       }
     }
   }
@@ -752,11 +987,14 @@ export function computeBotInput(botCar, worldState) {
     targetSpeed *= offLinePenalty;
   }
 
-  // Transizione laterale dolce con slew limit (più reattiva in caso di auto affiancata)
-  const prevLane = botCar.targetLaneOffset ?? botCar.preferredLaneOffset;
-  const maxLaneStep = (hasSideBySide ? 3.8 : 2.1 + profile.trafficManagement * 0.85) * DT;
-  const laneDelta = clamp(botCar.preferredLaneOffset - prevLane, -maxLaneStep, maxLaneStep);
-  botCar.targetLaneOffset = clamp(prevLane + laneDelta, safeMinLat, safeMaxLat);
+  // Transizione laterale dolce dello scarto tattico relativo alla racing line (zero lag sugli apex!)
+  const targetShift = clamp(botCar.preferredLaneOffset, safeMinLat, safeMaxLat) - desiredBaseLat;
+  const prevShift = botCar.tacticalShift ?? 0;
+  const maxShiftStep = (hasSideBySide ? 3.4 : 2.1 + profile.trafficManagement * 0.75) * DT;
+  const nextShift = prevShift + clamp(targetShift - prevShift, -maxShiftStep, maxShiftStep);
+  const clampedLatNow = clamp(desiredBaseLat + nextShift, safeMinLat, safeMaxLat);
+  botCar.tacticalShift = clampedLatNow - desiredBaseLat;
+  botCar.targetLaneOffset = clampedLatNow;
 
   // --- LAYER 3: Controllo Pure-Pursuit su Racing Line + Damping Imbardata + Frenata Modulata ---
   const curvLookScale = clamp(1.0 - nearCurvature * 26.0, 0.42, 1.0);
@@ -764,7 +1002,7 @@ export function computeBotInput(botCar, worldState) {
   const targetSample = sampleRacingLineAtArcDistance(trackSurface, myDist + lookaheadMeters, _rlLook);
 
   // Applica l'offset tattico relativo rispetto alla racing line locale sul punto di lookahead
-  const tacticalShift = botCar.targetLaneOffset - desiredBaseLat;
+  const tacticalShift = botCar.tacticalShift;
   const lookMaxLat = Math.max(1.15, Math.min(targetSample.maxLat, targetSample.halfWidth - (isStreet ? 1.55 : 1.48)));
   const targetIdealAtLook =
     startIdealBlend * targetSample.lateralOffset + (1.0 - startIdealBlend) * gridHoldLat;
@@ -799,7 +1037,7 @@ export function computeBotInput(botCar, worldState) {
 
   // Controllo acceleratore / freno analogico stile F1 (threshold + trail braking anti-lockup)
   const speedExcess = botCar.forwardSpeed - targetSpeed;
-  const brakeThreshold = 0.9 + (1.0 - profile.brakingSkill) * 0.75;
+  const brakeThreshold = 0.45 + (1.0 - profile.brakingSkill) * 0.45;
   const steerAbs = Math.abs(analogSteer);
 
   let analogBrake = 0;
@@ -807,18 +1045,18 @@ export function computeBotInput(botCar, worldState) {
   if (speedExcess > brakeThreshold) {
     // Trail braking: riduce pressione freno all'aumentare dell'angolo sterzo per evitare bloccaggi
     const maxSafeBrake = clamp(
-      (isRain ? 0.76 : 0.88) + (profile.brakingSkill - 0.85) * 0.25 - steerAbs * 0.34,
+      (isRain ? 0.76 : 0.90) + (profile.brakingSkill - 0.85) * 0.22 - steerAbs * 0.32,
       0.42,
       0.92
     );
-    const demand = clamp(0.32 + (speedExcess - brakeThreshold) * 0.14, 0.32, 1.0);
+    const demand = clamp(0.40 + (speedExcess - brakeThreshold) * 0.18, 0.40, 1.0);
     analogBrake = Math.min(demand, maxSafeBrake);
     if (botCar.aeroTire?.wheelLockup) {
       analogBrake *= 0.45;
     }
   } else if (botCar.forwardSpeed < targetSpeed + 0.25) {
     const deficit = targetSpeed - botCar.forwardSpeed;
-    analogThrottle = deficit > 2.2 ? 1.0 : clamp(0.35 + deficit * 0.30, 0.25, 1.0);
+    analogThrottle = deficit > 0.6 ? 1.0 : clamp(0.65 + deficit * 0.58, 0.45, 1.0);
     // Riduce leggermente il gas in uscita di curva molto stretta su bagnato
     if (isRain && steerAbs > 0.55 && currentSpeed < 35.0) {
       analogThrottle *= 0.78 + 0.18 * profile.rainMastery;

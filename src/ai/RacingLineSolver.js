@@ -13,29 +13,158 @@
  */
 
 import { CAR_PHYSICS_CONFIG } from '../config/constants.js';
+import { getRealRacelineData } from './data/realRacelines.js';
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
-/**
- * Calcola la traiettoria ideale e il profilo velocità base per una TrackSurface.
- * @param {object} trackSurface
- */
-export function computeTrackRacingLine(trackSurface) {
-  const { samples, sampleCount, totalLength, isStreet } = trackSurface;
-  const N = sampleCount;
-  const stepLen = totalLength / Math.max(1, N);
+function resamplePeriodicFloat32(src, targetN) {
+  const M = src.length;
+  const out = new Float32Array(targetN);
+  if (M === targetN) {
+    out.set(src);
+    return out;
+  }
+  for (let i = 0; i < targetN; i++) {
+    const fIdx = (i / targetN) * M;
+    const i0 = Math.floor(fIdx) % M;
+    const i1 = (i0 + 1) % M;
+    const alpha = fIdx - Math.floor(fIdx);
+    out[i] = src[i0] + (src[i1] - src[i0]) * alpha;
+  }
+  return out;
+}
 
-  // Margine laterale di sicurezza per tenere sempre tutte e 4 le ruote su asfalto
-  const edgeMargin = isStreet ? 1.55 : 1.48;
-  const maxLat = new Float32Array(N);
+/**
+ * Calcola coordinate mondo, tangenti, passi d'arco e curvatura a tripla corda
+ * a partire dagli offset laterali sulla TrackSurface 1:1.
+ */
+export function computeGeometryFromOffsets(samples, N, stepLen, lateralOffset) {
+  const x = new Float32Array(N);
+  const z = new Float32Array(N);
+  const tx = new Float32Array(N);
+  const tz = new Float32Array(N);
+  const ds = new Float32Array(N);
+  const curvature = new Float32Array(N);
+  const signedCurvature = new Float32Array(N);
+
   for (let i = 0; i < N; i++) {
-    const hw = samples[i].halfWidth ?? trackSurface.halfTrackWidth ?? 7.0;
-    maxLat[i] = Math.max(1.05, hw - edgeMargin);
+    const s = samples[i];
+    x[i] = s.x + s.nx * lateralOffset[i];
+    z[i] = s.z + s.nz * lateralOffset[i];
   }
 
-  // 1. Ottimizzazione coarse adattiva (~18 m/nodo, max 360 nodi) per cogliere sia tornanti stretti (La Source/Monaco) sia chicane
+  for (let i = 0; i < N; i++) {
+    const prev = (i - 1 + N) % N;
+    const next = (i + 1) % N;
+    const dx = x[next] - x[prev];
+    const dz = z[next] - z[prev];
+    const len = Math.max(1e-6, Math.hypot(dx, dz));
+    tx[i] = dx / len;
+    tz[i] = dz / len;
+    ds[i] = Math.max(0.25, Math.hypot(x[next] - x[i], z[next] - z[i]));
+  }
+
+  // Curvatura su tripla corda (±1, ±2 e ±5 campioni) per non lisciare mai tornanti stretti su piste lunghe
+  for (let i = 0; i < N; i++) {
+    const a1 = (i - 1 + N) % N;
+    const b1 = (i + 1) % N;
+    const k1 = Math.atan2(tx[a1] * tz[b1] - tz[a1] * tx[b1], tx[a1] * tx[b1] + tz[a1] * tz[b1]) / Math.max(1.0, 2 * stepLen);
+
+    const a2 = (i - 2 + N) % N;
+    const b2 = (i + 2) % N;
+    const k2 = Math.atan2(tx[a2] * tz[b2] - tz[a2] * tx[b2], tx[a2] * tx[b2] + tz[a2] * tz[b2]) / Math.max(1.0, 4 * stepLen);
+
+    const a5 = (i - 5 + N) % N;
+    const b5 = (i + 5) % N;
+    const k5 = Math.atan2(tx[a5] * tz[b5] - tz[a5] * tx[b5], tx[a5] * tx[b5] + tz[a5] * tz[b5]) / Math.max(1.0, 10 * stepLen);
+
+    let dominant = k2;
+    if (Math.abs(k1) > Math.abs(dominant)) dominant = k1;
+    if (Math.abs(k5) > Math.abs(dominant)) dominant = k5;
+    signedCurvature[i] = dominant;
+    curvature[i] = Math.max(Math.abs(k1), Math.abs(k2), Math.abs(k5));
+  }
+
+  return { x, z, tx, tz, ds, curvature, signedCurvature };
+}
+
+/**
+ * Calcola il limite di velocità istantanea in curva coerente con aero e sterzo di CAR_PHYSICS_CONFIG.
+ */
+export function computeCornerSpeedCaps(N, curvature, isStreet = false) {
+  const cornerSpeed = new Float32Array(N);
+  const maxTopSpeed = 93.5; // ~336.6 km/h (gearTopSpeeds[8])
+  const maxEffSteer = CAR_PHYSICS_CONFIG.maxSteerAngle * 0.92;
+  const wheelbase = CAR_PHYSICS_CONFIG.wheelbase;
+  const steerScale = CAR_PHYSICS_CONFIG.highSpeedSteerScale;
+  const steerExp = CAR_PHYSICS_CONFIG.highSpeedSteerExponent;
+
+  const baseLatAccel = isStreet ? 32.0 : 36.2;
+  for (let i = 0; i < N; i++) {
+    const k = curvature[i];
+    if (k < 0.0007) {
+      cornerSpeed[i] = maxTopSpeed;
+      continue;
+    }
+
+    const v0 = Math.sqrt(baseLatAccel / k);
+    const v0Ratio = clamp(v0 / 93.5, 0, 1);
+    const aeroLatAccel = baseLatAccel * (1.0 + 0.48 * v0Ratio * v0Ratio);
+    const vGrip = Math.sqrt(aeroLatAccel / k);
+
+    const reqSteer = Math.atan(k * wheelbase) * 1.18;
+    let vSteer = maxTopSpeed;
+    if (reqSteer >= maxEffSteer) {
+      vSteer = 9.5;
+    } else if (reqSteer > 0.001) {
+      vSteer = steerScale * Math.pow(maxEffSteer / reqSteer - 1, 1 / steerExp);
+    }
+
+    cornerSpeed[i] = clamp(Math.min(vGrip, vSteer), 9.5, maxTopSpeed);
+  }
+  return cornerSpeed;
+}
+
+/**
+ * Profilo velocità ideale a 2 passate (Lateral/Steer Limit -> Backward Braking -> Forward Accel).
+ */
+export function computeSpeedProfileFromCurvature(N, curvature, ds, isStreet) {
+  const cornerSpeed = computeCornerSpeedCaps(N, curvature, isStreet);
+  const baseSpeed = new Float32Array(cornerSpeed);
+  const maxTopSpeed = 93.5;
+
+  const refBrakeDecel = isStreet ? 28.5 : 32.0;
+  for (let lap = 0; lap < 2; lap++) {
+    for (let i = N - 1; i >= 0; i--) {
+      const next = (i + 1) % N;
+      const vNext = baseSpeed[next];
+      const vMaxBefore = Math.sqrt(vNext * vNext + 2 * refBrakeDecel * ds[i]);
+      if (vMaxBefore < baseSpeed[i]) {
+        baseSpeed[i] = vMaxBefore;
+      }
+    }
+  }
+
+  for (let lap = 0; lap < 2; lap++) {
+    for (let i = 0; i < N; i++) {
+      const next = (i + 1) % N;
+      const vCur = baseSpeed[i];
+      const ratio = clamp(vCur / maxTopSpeed, 0, 1);
+      const aAccel = 4.8 + 18.2 * (1.0 - 0.56 * ratio * ratio);
+      const vNextMax = Math.sqrt(vCur * vCur + 2 * aAccel * ds[i]);
+      if (vNextMax < baseSpeed[next]) {
+        baseSpeed[next] = vNextMax;
+      }
+    }
+  }
+
+  return { cornerSpeed, baseSpeed };
+}
+
+function computeSolverLateralOffsets(samples, N, totalLength, maxLat) {
+  // 1. Ottimizzazione coarse adattiva (~18 m/nodo, max 360 nodi)
   const M = Math.min(360, Math.max(140, Math.round(totalLength / 18)));
   const stride = N / M;
   const cX = new Float32Array(M);
@@ -56,7 +185,6 @@ export function computeTrackRacingLine(trackSurface) {
     cAlpha[k] = 0;
   }
 
-  // 90 iterazioni Gauss-Seidel (minimizzazione energia elastica / curvatura quadratica ∫k² ds)
   const coarseIters = 90;
   const omega = 0.86;
   for (let iter = 0; iter < coarseIters; iter++) {
@@ -114,126 +242,93 @@ export function computeTrackRacingLine(trackSurface) {
     }
     lateralOffset.set(tmpOffset);
   }
+  return lateralOffset;
+}
 
-  // 3. Coordinate mondo, tangenti, lunghezza d'arco e curvatura della traiettoria ideale
-  const x = new Float32Array(N);
-  const z = new Float32Array(N);
-  const tx = new Float32Array(N);
-  const tz = new Float32Array(N);
-  const ds = new Float32Array(N);
-  const curvature = new Float32Array(N);
-  const signedCurvature = new Float32Array(N);
+/**
+ * Calcola la traiettoria ideale e il profilo velocità base per una TrackSurface.
+ * Usa i dati reali normalizzati quando disponibili (TUMFTM/OpenF1), con fallback
+ * matematico trasparente al solver Gauss-Seidel se assenti.
+ * @param {object} trackSurface
+ * @param {object | false | null} [realRacelineData]
+ */
+export function computeTrackRacingLine(trackSurface, realRacelineData = undefined) {
+  const { samples, sampleCount, totalLength, isStreet } = trackSurface;
+  const N = sampleCount;
+  const stepLen = totalLength / Math.max(1, N);
 
+  const edgeMargin = isStreet ? 1.55 : 1.48;
+  const maxLat = new Float32Array(N);
   for (let i = 0; i < N; i++) {
-    const s = samples[i];
-    x[i] = s.x + s.nx * lateralOffset[i];
-    z[i] = s.z + s.nz * lateralOffset[i];
+    const hw = samples[i].halfWidth ?? trackSurface.halfTrackWidth ?? 7.0;
+    maxLat[i] = Math.max(1.05, hw - edgeMargin);
   }
 
-  for (let i = 0; i < N; i++) {
-    const prev = (i - 1 + N) % N;
-    const next = (i + 1) % N;
-    const dx = x[next] - x[prev];
-    const dz = z[next] - z[prev];
-    const len = Math.max(1e-6, Math.hypot(dx, dz));
-    tx[i] = dx / len;
-    tz[i] = dz / len;
-    ds[i] = Math.max(0.25, Math.hypot(x[next] - x[i], z[next] - z[i]));
-  }
+  const resolvedReal =
+    realRacelineData === false
+      ? null
+      : (realRacelineData ?? getRealRacelineData(trackSurface?.id));
 
-  // Curvatura su tripla corda (±1, ±2 e ±5 campioni) per non lisciare mai tornanti stretti su piste lunghe (es. La Source a Spa)
-  for (let i = 0; i < N; i++) {
-    const a1 = (i - 1 + N) % N;
-    const b1 = (i + 1) % N;
-    const cross1 = tx[a1] * tz[b1] - tz[a1] * tx[b1];
-    const dot1 = tx[a1] * tx[b1] + tz[a1] * tz[b1];
-    const k1 = Math.atan2(cross1, dot1) / Math.max(1.0, 2 * stepLen);
+  const hasValidReal =
+    resolvedReal &&
+    resolvedReal.lateralOffset?.length > 0 &&
+    resolvedReal.vTarget?.length > 0;
 
-    const a2 = (i - 2 + N) % N;
-    const b2 = (i + 2) % N;
-    const cross2 = tx[a2] * tz[b2] - tz[a2] * tx[b2];
-    const dot2 = tx[a2] * tx[b2] + tz[a2] * tz[b2];
-    const k2 = Math.atan2(cross2, dot2) / Math.max(1.0, 4 * stepLen);
+  let lateralOffset;
+  const leftWidth = new Float32Array(N);
+  const rightWidth = new Float32Array(N);
 
-    const a5 = (i - 5 + N) % N;
-    const b5 = (i + 5) % N;
-    const cross5 = tx[a5] * tz[b5] - tz[a5] * tx[b5];
-    const dot5 = tx[a5] * tx[b5] + tz[a5] * tz[b5];
-    const k5 = Math.atan2(cross5, dot5) / Math.max(1.0, 10 * stepLen);
-
-    let dominant = k2;
-    if (Math.abs(k1) > Math.abs(dominant)) dominant = k1;
-    if (Math.abs(k5) > Math.abs(dominant)) dominant = k5;
-    signedCurvature[i] = dominant;
-    curvature[i] = Math.max(Math.abs(k1), Math.abs(k2), Math.abs(k5));
-  }
-
-  // 4. Profilo velocità ideale a 2 passate (Lateral/Steer Limit -> Backward Braking -> Forward Accel)
-  const cornerSpeed = new Float32Array(N);
-  const baseSpeed = new Float32Array(N);
-  const maxTopSpeed = 93.2; // ~335 km/h
-  const maxEffSteer = CAR_PHYSICS_CONFIG.maxSteerAngle * 0.83;
-  const wheelbase = CAR_PHYSICS_CONFIG.wheelbase;
-  const steerScale = CAR_PHYSICS_CONFIG.highSpeedSteerScale;
-  const steerExp = CAR_PHYSICS_CONFIG.highSpeedSteerExponent;
-
-  for (let i = 0; i < N; i++) {
-    const k = curvature[i];
-    if (k < 0.0007) {
-      cornerSpeed[i] = maxTopSpeed;
-      baseSpeed[i] = maxTopSpeed;
-      continue;
+  if (hasValidReal) {
+    lateralOffset = resamplePeriodicFloat32(resolvedReal.lateralOffset, N);
+    if (resolvedReal.leftWidth?.length > 0) {
+      leftWidth.set(resamplePeriodicFloat32(resolvedReal.leftWidth, N));
+    } else {
+      for (let i = 0; i < N; i++) leftWidth[i] = samples[i].halfWidth ?? trackSurface.halfTrackWidth ?? 7.0;
     }
-
-    // Stima grip laterale prudenziale coerente con carico aerodinamico v² (margine anti-uscita chicane)
-    const v0 = Math.sqrt(30.5 / k);
-    const v0Ratio = clamp(v0 / 93.5, 0, 1);
-    const aeroLatAccel = 30.5 * (1.0 + 0.50 * v0Ratio * v0Ratio);
-    const vGrip = Math.sqrt(aeroLatAccel / k);
-
-    // Limite geometrico da attenuazione sterzo ad alta velocità (impedisce di arrivare larghi)
-    const reqSteer = Math.atan(k * wheelbase) * 1.32;
-    let vSteer = maxTopSpeed;
-    if (reqSteer >= maxEffSteer) {
-      vSteer = steerScale * 0.88;
-    } else if (reqSteer > 0.001) {
-      vSteer =
-        steerScale * Math.pow(maxEffSteer / reqSteer - 1, 1 / steerExp) * 0.95;
+    if (resolvedReal.rightWidth?.length > 0) {
+      rightWidth.set(resamplePeriodicFloat32(resolvedReal.rightWidth, N));
+    } else {
+      for (let i = 0; i < N; i++) rightWidth[i] = samples[i].halfWidth ?? trackSurface.halfTrackWidth ?? 7.0;
     }
-
-    const vCap = clamp(Math.min(vGrip, vSteer), 13.5, maxTopSpeed);
-    cornerSpeed[i] = vCap;
-    baseSpeed[i] = vCap;
-  }
-
-  // Passata retrograda (2 giri completi sull'anello chiuso per chiudere la staccata di Curva 1)
-  const refBrakeDecel = isStreet ? 20.5 : 22.5;
-  for (let lap = 0; lap < 2; lap++) {
-    for (let i = N - 1; i >= 0; i--) {
-      const next = (i + 1) % N;
-      const vNext = baseSpeed[next];
-      const vMaxBefore = Math.sqrt(vNext * vNext + 2 * refBrakeDecel * ds[i]);
-      if (vMaxBefore < baseSpeed[i]) {
-        baseSpeed[i] = vMaxBefore;
-      }
-    }
-  }
-
-  // Passata in avanti (accelerazione progressiva motore F1)
-  for (let lap = 0; lap < 2; lap++) {
     for (let i = 0; i < N; i++) {
-      const next = (i + 1) % N;
-      const vCur = baseSpeed[i];
-      const ratio = clamp(vCur / maxTopSpeed, 0, 1);
-      const aAccel = 2.8 + 15.5 * (1.0 - 0.65 * ratio * ratio);
-      const vNextMax = Math.sqrt(vCur * vCur + 2 * aAccel * ds[i]);
-      if (vNextMax < baseSpeed[next]) {
-        baseSpeed[next] = vNextMax;
-      }
+      const minBound = -Math.min(maxLat[i], Math.max(1.05, rightWidth[i]));
+      const maxBound = Math.min(maxLat[i], Math.max(1.05, leftWidth[i]));
+      lateralOffset[i] = clamp(lateralOffset[i], minBound, maxBound);
+    }
+  } else {
+    lateralOffset = computeSolverLateralOffsets(samples, N, totalLength, maxLat);
+    for (let i = 0; i < N; i++) {
+      const hw = samples[i].halfWidth ?? trackSurface.halfTrackWidth ?? 7.0;
+      leftWidth[i] = hw;
+      rightWidth[i] = hw;
     }
   }
 
-  // Diagnostica apples-to-apples (±3 campioni come TrackSurface.js): riduzione energia curvatura ∫k² ds
+  const { x, z, tx, tz, ds, curvature, signedCurvature } = computeGeometryFromOffsets(
+    samples,
+    N,
+    stepLen,
+    lateralOffset
+  );
+
+  let cornerSpeed;
+  let baseSpeed;
+  const physProfile = computeSpeedProfileFromCurvature(N, curvature, ds, isStreet);
+  if (hasValidReal) {
+    cornerSpeed = physProfile.cornerSpeed;
+    const realV = resamplePeriodicFloat32(resolvedReal.vTarget, N);
+    baseSpeed = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      const rv = clamp(realV[i], 9.5, 93.5);
+      const pv = physProfile.baseSpeed[i];
+      const lifted = Math.max(rv, pv * 0.96);
+      baseSpeed[i] = clamp(Math.min(pv, lifted), 9.5, 93.5);
+    }
+  } else {
+    cornerSpeed = physProfile.cornerSpeed;
+    baseSpeed = physProfile.baseSpeed;
+  }
+
   let sumCenterK = 0;
   let sumIdealK = 0;
   let sumCenterKSq = 0;
@@ -255,7 +350,10 @@ export function computeTrackRacingLine(trackSurface) {
     sampleCount: N,
     stepLen,
     edgeMargin,
+    source: hasValidReal ? resolvedReal.source || 'real' : 'solver',
     maxLat,
+    leftWidth,
+    rightWidth,
     lateralOffset,
     x,
     z,
@@ -321,6 +419,12 @@ export function sampleRacingLineAtArcDistance(trackSurface, arcDist, out = {}) {
     out.cornerSpeed = rl.cornerSpeed[i0] + (rl.cornerSpeed[i1] - rl.cornerSpeed[i0]) * alpha;
     out.baseSpeed = rl.baseSpeed[i0] + (rl.baseSpeed[i1] - rl.baseSpeed[i0]) * alpha;
     out.maxLat = rl.maxLat[i0] + (rl.maxLat[i1] - rl.maxLat[i0]) * alpha;
+    out.leftWidth = rl.leftWidth
+      ? rl.leftWidth[i0] + (rl.leftWidth[i1] - rl.leftWidth[i0]) * alpha
+      : out.halfWidth;
+    out.rightWidth = rl.rightWidth
+      ? rl.rightWidth[i0] + (rl.rightWidth[i1] - rl.rightWidth[i0]) * alpha
+      : out.halfWidth;
   } else {
     out.lateralOffset = 0;
     out.x = cx;
@@ -330,6 +434,8 @@ export function sampleRacingLineAtArcDistance(trackSurface, arcDist, out = {}) {
     out.cornerSpeed = 93.0;
     out.baseSpeed = 93.0;
     out.maxLat = Math.max(1.2, out.halfWidth - 1.55);
+    out.leftWidth = out.halfWidth;
+    out.rightWidth = out.halfWidth;
   }
   return out;
 }

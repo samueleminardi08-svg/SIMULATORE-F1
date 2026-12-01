@@ -188,6 +188,7 @@ export class WorldState {
       ? createSessionTimingState(this.trackSurface, trackData?.startTransform)
       : null;
     this.raceState = null;
+    this._resetBotTelemetry();
     this.qualifyingState = null;
     this.pitLaneState = createInitialPitLaneState();
     this.pitGuideActive = false;
@@ -196,6 +197,17 @@ export class WorldState {
     this.lastCareerReward = null;
     /** @type {Record<string, ReturnType<typeof createInitialCarState>>} */
     this.cars = {};
+  }
+
+  _resetBotTelemetry() {
+    this.botTelemetry = {
+      botCollisions: 0,
+      botOffTrack: 0,
+      activeOvertakes: 0,
+      avgLateralSpread: 0,
+    };
+    this._botCollisionCooldowns = new Map();
+    this._botOffTrackPrev = new Set();
   }
 
   _resolveDefaultAutoSky(trackData = this.trackData) {
@@ -519,6 +531,7 @@ export class WorldState {
     // Prove Libere in solitaria (1 sola vettura al via, nessuna attesa semaforo)
     this.tick = 0;
     this.elapsedTime = 0;
+    this._resetBotTelemetry();
     this.cars = {};
     this.pitLaneState = createInitialPitLaneState();
     this.pitGuideActive = false;
@@ -594,6 +607,7 @@ export class WorldState {
 
     this.tick = 0;
     this.elapsedTime = 0;
+    this._resetBotTelemetry();
     this.cars = {};
     this.pitLaneState = createInitialPitLaneState();
     this.pitGuideActive = false;
@@ -1343,9 +1357,28 @@ export class WorldState {
     }
 
     // Collisioni vettura-vettura tra tutte le monoposto attive (auto nei box escluse)
-    resolveCarToCarCollisions(this.cars);
+    resolveCarToCarCollisions(this.cars, (carA, carB, details) => {
+      if (!carA.isBot && !carB.isBot) return;
+      // Separa sfregamenti laterali lievi dagli urti veri e propri
+      const isLightSideBrush =
+        details &&
+        details.impactSpeed < 1.6 &&
+        details.overlapDepth < 0.14 &&
+        Math.abs(details.colLocalLeft) > Math.abs(details.colLocalFwd);
+      if (isLightSideBrush) return;
+
+      const key = carA.id < carB.id ? `${carA.id}|${carB.id}` : `${carB.id}|${carA.id}`;
+      const lastTs = this._botCollisionCooldowns.get(key) ?? -Infinity;
+      if (this.elapsedTime - lastTs >= 0.5) {
+        this._botCollisionCooldowns.set(key, this.elapsedTime);
+        this.botTelemetry.botCollisions += 1;
+      }
+    });
 
     const sessionMode = this.raceState?.mode ?? 'race';
+    let activeOvertakes = 0;
+    let latSum = 0;
+    let latCount = 0;
     for (const [carId, carState] of Object.entries(this.cars)) {
       if (!pitHandledCars.has(carId) && !carState.trackRecoveryAnim) {
         resolveTrackBarrierCollision(carState, this.trackSurface);
@@ -1362,6 +1395,42 @@ export class WorldState {
         this.raceState?.status ?? 'racing',
         sessionMode
       );
+
+      if (carState.isBot) {
+        if (carState.isOvertaking) {
+          activeOvertakes += 1;
+        }
+        if (Number.isFinite(carState.currentLateralOffset)) {
+          latSum += carState.currentLateralOffset;
+          latCount += 1;
+        }
+        const isOff = Boolean(carState.timing?.inTrackLimitsViolation);
+        if (isOff && !this._botOffTrackPrev.has(carId)) {
+          this._botOffTrackPrev.add(carId);
+          this.botTelemetry.botOffTrack += 1;
+        } else if (!isOff && this._botOffTrackPrev.has(carId)) {
+          this._botOffTrackPrev.delete(carId);
+        }
+      }
+    }
+
+    this.botTelemetry.activeOvertakes = activeOvertakes;
+    if (latCount > 1) {
+      const meanLat = latSum / latCount;
+      let absDevSum = 0;
+      for (const carState of Object.values(this.cars)) {
+        if (
+          carState.isBot &&
+          carState.pitState !== 'IN_GARAGE' &&
+          carState.pitState !== 'PARKED_STAGE_END' &&
+          Number.isFinite(carState.currentLateralOffset)
+        ) {
+          absDevSum += Math.abs(carState.currentLateralOffset - meanLat);
+        }
+      }
+      this.botTelemetry.avgLateralSpread = Number((absDevSum / latCount).toFixed(3));
+    } else {
+      this.botTelemetry.avgLateralSpread = 0;
     }
 
     if (this.qualifyingState && sessionMode === 'qualifying') {

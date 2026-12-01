@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-22T01:56:31.638Z",
+  "generatedAt": "2026-12-01T22:15:04.910Z",
   "dracoDecoderPath": "draco/",
   "textures": {
     "asphalt_pit_lane": {
@@ -66,22 +66,46 @@
         "sizeBytes": 178556,
         "draco": true
       },
+      "fir_tree_01": {
+        "path": "assets/3d/models/nature/fir_tree_01.glb",
+        "format": "glb",
+        "sizeBytes": 444112,
+        "draco": true
+      },
       "grass_medium_01": {
         "path": "assets/3d/models/nature/grass_medium_01.glb",
         "format": "glb",
         "sizeBytes": 667304,
         "draco": true
       },
+      "island_tree_01": {
+        "path": "assets/3d/models/nature/island_tree_01.glb",
+        "format": "glb",
+        "sizeBytes": 355992,
+        "draco": true
+      },
       "namaqualand_boulder_02": {
         "path": "assets/3d/models/nature/namaqualand_boulder_02.glb",
         "format": "glb",
-        "sizeBytes": 988192,
+        "sizeBytes": 175492,
+        "draco": true
+      },
+      "pine_tree_01": {
+        "path": "assets/3d/models/nature/pine_tree_01.glb",
+        "format": "glb",
+        "sizeBytes": 411572,
         "draco": true
       },
       "rock_moss_set_01": {
         "path": "assets/3d/models/nature/rock_moss_set_01.glb",
         "format": "glb",
         "sizeBytes": 548544,
+        "draco": true
+      },
+      "tree_small_02": {
+        "path": "assets/3d/models/nature/tree_small_02.glb",
+        "format": "glb",
+        "sizeBytes": 244424,
         "draco": true
       }
     },
@@ -101,7 +125,7 @@
       "street_lamp_01": {
         "path": "assets/3d/models/track/street_lamp_01.glb",
         "format": "glb",
-        "sizeBytes": 258380,
+        "sizeBytes": 71032,
         "draco": true
       }
     },
@@ -138,10 +162,10 @@
       }
     },
     "trophies": {
-      "fia_wdc": {
-        "path": "assets/3d/models/trophies/fia_wdc_trophy.glb",
+      "dhl_fastest_lap": {
+        "path": "assets/3d/models/trophies/dhl_fastest_lap_award.glb",
         "format": "glb",
-        "sizeBytes": 720144,
+        "sizeBytes": 314296,
         "draco": false
       },
       "fia_wcc": {
@@ -150,16 +174,16 @@
         "sizeBytes": 346192,
         "draco": false
       },
-      "pirelli_pole": {
-        "path": "assets/3d/models/trophies/pirelli_pole_award.glb",
+      "fia_wdc": {
+        "path": "assets/3d/models/trophies/fia_wdc_trophy.glb",
         "format": "glb",
-        "sizeBytes": 114588,
+        "sizeBytes": 720144,
         "draco": false
       },
-      "dhl_fastest_lap": {
-        "path": "assets/3d/models/trophies/dhl_fastest_lap_award.glb",
+      "gp_chalice": {
+        "path": "assets/3d/models/trophies/gp_trophy_chalice.glb",
         "format": "glb",
-        "sizeBytes": 314296,
+        "sizeBytes": 45984,
         "draco": false
       },
       "gp_classic": {
@@ -168,31 +192,98 @@
         "sizeBytes": 74164,
         "draco": false
       },
-      "gp_monaco": {
-        "path": "assets/3d/models/trophies/gp_trophy_monaco.glb",
-        "format": "glb",
-        "sizeBytes": 159704,
-        "draco": false
-      },
       "gp_modern": {
         "path": "assets/3d/models/trophies/gp_trophy_modern.glb",
         "format": "glb",
         "sizeBytes": 397096,
         "draco": false
       },
-      "gp_chalice": {
-        "path": "assets/3d/models/trophies/gp_trophy_chalice.glb",
+      "gp_monaco": {
+        "path": "assets/3d/models/trophies/gp_trophy_monaco.glb",
         "format": "glb",
-        "sizeBytes": 45984,
+        "sizeBytes": 159704,
+        "draco": false
+      },
+      "pirelli_pole": {
+        "path": "assets/3d/models/trophies/pirelli_pole_award.glb",
+        "format": "glb",
+        "sizeBytes": 114588,
         "draco": false
       }
     },
-    "optional": {}
+    "optional": {
+      "palm_tree": {
+        "path": "assets/3d/models/optional/palm_tree.glb",
+        "format": "glb",
+        "sizeBytes": 412684,
+        "draco": true
+      }
+    }
   },
   "cars": {
+    "alpine": {
+      "path": "assets/3d/cars/alpine.glb",
+      "sizeBytes": 13914532,
+      "draco": true,
+      "source": "abuhossain844"
+    },
+    "aston_martin": {
+      "path": "assets/3d/cars/aston_martin.glb",
+      "sizeBytes": 4185060,
+      "draco": true,
+      "source": "Tyler_Dave"
+    },
+    "audi": {
+      "path": "assets/3d/cars/audi.glb",
+      "sizeBytes": 4563560,
+      "draco": true,
+      "source": "Tyler_Dave"
+    },
+    "cadillac": {
+      "path": "assets/3d/cars/cadillac.glb",
+      "sizeBytes": 4553176,
+      "draco": true,
+      "source": "Tyler_Dave"
+    },
     "ferrari": {
       "path": "assets/3d/cars/ferrari.glb",
-      "sizeBytes": 4131208,
+      "sizeBytes": 20858184,
+      "draco": false,
+      "source": "Tyler_Dave"
+    },
+    "haas": {
+      "path": "assets/3d/cars/haas.glb",
+      "sizeBytes": 10490608,
+      "draco": true,
+      "source": "Tyler_Dave"
+    },
+    "mclaren": {
+      "path": "assets/3d/cars/mclaren.glb",
+      "sizeBytes": 4739968,
+      "draco": true,
+      "source": "Tyler_Dave"
+    },
+    "mercedes": {
+      "path": "assets/3d/cars/mercedes.glb",
+      "sizeBytes": 4476468,
+      "draco": true,
+      "source": "Tyler_Dave"
+    },
+    "racing_bulls": {
+      "path": "assets/3d/cars/racing_bulls.glb",
+      "sizeBytes": 4178216,
+      "draco": true,
+      "source": "bachlamanh406"
+    },
+    "red_bull": {
+      "path": "assets/3d/cars/red_bull.glb",
+      "sizeBytes": 4637748,
+      "draco": true,
+      "source": "Tyler_Dave"
+    },
+    "williams": {
+      "path": "assets/3d/cars/williams.glb",
+      "sizeBytes": 10797904,
       "draco": true,
       "source": "Tyler_Dave"
     }

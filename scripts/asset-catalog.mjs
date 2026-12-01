@@ -170,12 +170,12 @@ export const SKETCHFAB_SLOTS = [
     slot: 'racing_bulls',
     bucket: 'cars',
     filename: 'racing_bulls.glb',
-    title: 'VCARB 02 (2025)',
-    author: 'MattDoesBlender',
-    url: 'https://sketchfab.com/3d-models/none-caf594de23d541b091b2e814cd6a0d74',
-    triangles: '459.029',
-    license: 'CC-BY-NC-SA',
-    notes: 'VCARB 03 completo non disponibile gratis; fallback scocca 2026 pulita livrea VCARB',
+    title: 'Visa Cash App Red Bull Racing VCARB01',
+    author: 'bachlamanh406',
+    url: 'https://sketchfab.com/3d-models/visa-cash-app-red-bull-racing-vcarb01-b9fd0d3d26e349cebfceed712b577f97',
+    triangles: '839.300',
+    license: 'CC-BY',
+    notes: 'Livrea ufficiale Racing Bulls texturizzata (VCARB 02/03 gratuiti risultavano senza texture su Sketchfab)',
   },
   // Piloti 3D
   {
@@ -438,10 +438,27 @@ export function rebuildManifestAndCredits(projectRoot) {
 
   // 3. Modelli 3D per categoria
   const modelsDir = path.join(assetsRoot, 'models');
+  const rawTrophies = scanModelBucket(publicRoot, path.join(modelsDir, 'trophies'));
+  const TROPHY_KEY_ALIASES = {
+    fia_wdc_trophy: 'fia_wdc',
+    fia_wcc_trophy: 'fia_wcc',
+    pirelli_pole_award: 'pirelli_pole',
+    dhl_fastest_lap_award: 'dhl_fastest_lap',
+    gp_trophy_classic: 'gp_classic',
+    gp_trophy_monaco: 'gp_monaco',
+    gp_trophy_modern: 'gp_modern',
+    gp_trophy_chalice: 'gp_chalice',
+  };
+  const trophies = {};
+  for (const [rawKey, val] of Object.entries(rawTrophies)) {
+    trophies[TROPHY_KEY_ALIASES[rawKey] || rawKey] = val;
+  }
+
   const models = {
     nature: scanModelBucket(publicRoot, path.join(modelsDir, 'nature')),
     track: scanModelBucket(publicRoot, path.join(modelsDir, 'track')),
     garage: scanModelBucket(publicRoot, path.join(modelsDir, 'garage')),
+    trophies,
     optional: scanModelBucket(publicRoot, path.join(modelsDir, 'optional')),
   };
 

@@ -1,7 +1,9 @@
 /**
  * Costruttore 3D della monoposto di Formula 1 in Three.js.
- * Carica in singleton il modello ufficiale 2026 Ferrari SF-26 (`2026_ferrari_sf-26.glb`)
- * separando carrozzeria, 4 ruote (sterzo anteriore + rotolamento), pinze freno e volante abitacolo,
+ * Gestisce un registry multi-team `Map<teamId, CarTemplate>` che carica automaticamente
+ * il GLB dedicato di ogni scuderia registrata in `public/assets/3d/manifest.json`
+ * (normalizzando passo 3.40 m, larghezza 1.90 m, 4 ruote e volante) e usa la scocca
+ * F1 2026 pulita senza decal Ferrari + decal 3D numeri pilota (`#1..#87`) per gli altri team,
  * mantenendo un fallback procedurale immediato durante il caricamento o nei test headless Node.
  *
  * Orientamento locale: musetto verso +Z, alettone posteriore verso -Z,
@@ -12,6 +14,19 @@ import * as THREE from 'three';
 import { CAR_PHYSICS_CONFIG, TIRE_COMPOUNDS } from '../config/constants.js';
 import { assetManager3D } from '../rendering/AssetManager3D.js';
 import { queryTrackSurface } from '../tracks/TrackSurface.js';
+import {
+  FERRARI_NUMBER_MATERIALS,
+  FERRARI_SPONSOR_MATERIALS,
+  createDriverNumberDecalsAssembly,
+  extractConformalNumberGeometries,
+  getFerrariNumbersAtlasTexture,
+  getTeamLiveryProfile,
+  isFerrariRedColor,
+  normalizeDriverNumber,
+  resolveCanonicalTeamId,
+  resolveDriverInfo,
+  shouldHideFerrariFallbackDecals,
+} from './CarLiveryAndNumbers.js';
 
 const WHEEL_KEYS = ['fl', 'fr', 'rl', 'rr'];
 
@@ -277,10 +292,419 @@ export function computeWheelAxleVector(refParts) {
   return axle;
 }
 
+export const TARGET_F1_WIDTH_M = 1.90;
+export const TARGET_F1_WHEELBASE_M = 3.40;
+export const TARGET_F1_LENGTH_M = 5.32;
+const BASE_FALLBACK_TEAM_ID = 'ferrari';
+
+/** @type {Map<string, object>} Registry multi-team `Map<teamId, CarTemplate>` */
+const CAR_TEMPLATE_REGISTRY = new Map();
+/** @type {Map<string, Promise<object | null>>} */
+const CAR_TEMPLATE_PROMISES = new Map();
+/** @type {Map<string, Set<Function>>} */
+const TEAM_UPGRADE_LISTENERS = new Map();
+const FALLBACK_UPGRADE_LISTENERS = new Set();
+
 let glbTemplate = null;
-let glbLoadPromise = null;
-const pendingUpgrades = new Set();
 let sharedContactShadowTexture = null;
+
+/**
+ * Filtra mesh accessorie non appartenenti alla monoposto presenti in alcuni GLB Sketchfab
+ * (es. meccanici in griglia, ombrello, laptop, cerchioni motion-blur duplicati su Alpine/VCARB).
+ */
+function isIgnoredExtraMesh(matName, nodeName = '') {
+  const m = String(matName || '').toLowerCase();
+  const n = String(nodeName || '').toLowerCase();
+  if (
+    /^(rt_driversuit|rt_gloves|rt_driver_face|gadgets_meccanico|umbrella_|laptop_|wind$|wind_in$|rim_blurred$)/.test(m)
+  ) {
+    return true;
+  }
+  if (/^(meca|mecanic|rim_blur_)/.test(n)) {
+    return true;
+  }
+  return false;
+}
+
+function isAiSkipBodyRole(matName) {
+  if (AI_SKIP_BODY_MATERIALS.has(matName)) return true;
+  const m = String(matName || '').toLowerCase();
+  return /^(gp21_cinture|cockpit_|rtt_cinture|rtt_cockpit|headrest_pads|glass)/.test(m) || /_mirror/.test(m);
+}
+
+function isWheelSpinRole(matName, nodeName = '') {
+  if (WHEEL_SPIN_MATERIALS.has(matName)) return true;
+  const m = String(matName || '').toLowerCase();
+  const n = String(nodeName || '').toLowerCase();
+  if (
+    m.includes('wheel_hub') ||
+    m === 'force_india_wheel' ||
+    m === 'hub_nut' ||
+    m === 'tyre_tread' ||
+    m === 'tyre_sides' ||
+    m.startsWith('tread_medium') ||
+    m.startsWith('sidewall') ||
+    m.startsWith('tire_tread') ||
+    m.startsWith('tire_sides') ||
+    m.startsWith('rtt_tire')
+  ) {
+    return true;
+  }
+  if (/(tyre|tire|wheel|rim|pirelli|rubber)/.test(m) && !/(steering|sw_|brake|disc|caliper|wing|body|paint)/.test(m)) {
+    return true;
+  }
+  if (/^(rim|tyre|tire)_(lf|rf|lr|rr|fl|fr|rl|rb)/i.test(n)) {
+    return true;
+  }
+  if (/(^|[_ -])(wheel|tyre|tire|rim)([_ -]|$)/.test(n) && !/(steering|sw|cockpit)/.test(n)) {
+    return true;
+  }
+  return false;
+}
+
+function isWheelBrakeRole(matName, nodeName = '') {
+  if (WHEEL_BRAKE_MATERIALS.has(matName)) return true;
+  const m = String(matName || '').toLowerCase();
+  const n = String(nodeName || '').toLowerCase();
+  return /^(discs|brake_disc|brake_caliper|brakedisc|caliper)/.test(m) || /(brake_disc|caliper)/.test(n);
+}
+
+function isSteeringWheelRole(matName, nodeName = '') {
+  if (STEERING_WHEEL_MATERIALS.has(matName)) return true;
+  const m = String(matName || '').toLowerCase();
+  const n = String(nodeName || '').toLowerCase();
+  if (
+    /(^|_)(sw|sw_carbon|sw_decals|sw_handles|sw_buttons|sw_chrome|sw_qr|sw_white|sw_plastic|lcd)($|_|\.)/.test(m) ||
+    /^(clearled|clared|kers_|indicator|rev_lights|vehicle_revs|tag_drs_on|whitelight|gp21_lcd|generic_lcd|generics_lcd|lcd_)/.test(m)
+  ) {
+    return true;
+  }
+  if (/(steering|volante|cockpit_wheel)/.test(m) || /(steering_wheel|steeringwheel|volante)/.test(n)) {
+    return true;
+  }
+  return false;
+}
+
+function isTireTreadRole(matName) {
+  const m = String(matName || '').toLowerCase();
+  return (
+    m === 'tyre_tread' ||
+    m.startsWith('tread_medium') ||
+    m.startsWith('tire_tread') ||
+    m.startsWith('rtt_tire_tread') ||
+    (m.includes('tread') && (m.includes('tyre') || m.includes('tire')))
+  );
+}
+
+function isTireSidewallRole(matName) {
+  const m = String(matName || '').toLowerCase();
+  return (
+    m === 'tyre_sides' ||
+    m.startsWith('sidewall') ||
+    m.startsWith('tire_sides') ||
+    m === 'rtt_tire' ||
+    (m.includes('side') && (m.includes('tyre') || m.includes('tire')))
+  );
+}
+
+function isNumbersMaterialRole(matName) {
+  const m = String(matName || '').toLowerCase();
+  return (
+    FERRARI_NUMBER_MATERIALS.has(matName) ||
+    m === 'numbers' ||
+    m.endsWith('_numbers') ||
+    /_number_\d+/i.test(m)
+  );
+}
+
+function extractNativeCarNumber(matName) {
+  const match = String(matName || '').match(/_number_(\d+)/i);
+  if (match) return match[1];
+  if (String(matName || '').toLowerCase() === 'numbers') return '44';
+  return null;
+}
+
+function isTransparentDecalRole(matName) {
+  if (TRANSPARENT_DECAL_MATERIALS.has(matName)) return true;
+  const m = String(matName || '').toLowerCase();
+  if (m === 'decals_noalpha') return false;
+  return (
+    /(^|_)decals?(\.|$|_)/.test(m) ||
+    isNumbersMaterialRole(matName) ||
+    /^glass(\.|$)/.test(m)
+  );
+}
+
+function isPrimaryPaintRole(matName) {
+  const m = String(matName || '').toLowerCase();
+  return (
+    m === 'sf25_paints' ||
+    /_paints?(\.\d+)?$/.test(m) ||
+    m === 'car_chassis' ||
+    m.startsWith('chasis')
+  );
+}
+
+function isTylerDaveCarScene(gltfScene) {
+  let hasTylerMat = false;
+  let hasSf25Mat = false;
+  gltfScene.traverse((child) => {
+    if (!child.isMesh) return;
+    const mat = Array.isArray(child.material) ? child.material[0] : child.material;
+    const name = String(mat?.name || '');
+    if (name === 'sf25_paints' || name === 'sf25_decals' || name === 'sf25_wheel_hub') {
+      hasSf25Mat = true;
+      hasTylerMat = true;
+    } else if (
+      name === 'tyre_tread' ||
+      name === 'tyre_sides' ||
+      /^discs(\.\d+)?$/i.test(name) ||
+      /_paints?(\.\d+)?$/i.test(name) ||
+      /_wheel_hub(\.\d+)?$/i.test(name) ||
+      /^tread_medium/i.test(name)
+    ) {
+      hasTylerMat = true;
+    }
+  });
+  return { hasTylerMat, hasSf25Mat };
+}
+
+/**
+ * Calcola la matrice di normalizzazione nello spazio vettura FIA 2026
+ * (`+Z` muso, `-Z` retrotreno, `+Y` alto con appoggio gomme a `Y = 0`, larghezza `1.90 m`,
+ * passo `3.40 m`) sia per la famiglia `Tyler_Dave` sia per GLB generici di terze parti.
+ */
+function computeNormalizationMatrix(gltfScene, { hasTylerMat, hasSf25Mat }) {
+  gltfScene.updateMatrixWorld(true);
+
+  if (hasSf25Mat) {
+    // Calibrazione esatta sub-millimetrica verificata della Ferrari SF-26 (passo 3.40 m, larghezza 1.90 m)
+    return {
+      isTylerDaveFamily: true,
+      useMeshMatrixWorld: false,
+      toCarSpace: new THREE.Matrix4()
+        .makeTranslation(0, 0.0257, 0)
+        .multiply(new THREE.Matrix4().makeScale(GLB_SCALE_X, GLB_SCALE_YZ, GLB_SCALE_YZ))
+        .multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2)),
+    };
+  }
+
+  // Analizza il bounding box grezzo di tutte le mesh vettura (escludendo meccanici/ombrello/blur)
+  const rawBox = new THREE.Box3();
+  const tmpBox = new THREE.Box3();
+  const meshCountRef = { count: 0 };
+
+  gltfScene.traverse((child) => {
+    if (!child.isMesh || !child.geometry) return;
+    const mat = Array.isArray(child.material) ? child.material[0] : child.material;
+    if (isIgnoredExtraMesh(mat?.name || '', child.name || '')) return;
+    child.geometry.computeBoundingBox();
+    if (!child.geometry.boundingBox) return;
+    tmpBox.copy(child.geometry.boundingBox).applyMatrix4(child.matrixWorld);
+    rawBox.union(tmpBox);
+    meshCountRef.count++;
+  });
+
+  if (rawBox.isEmpty() || meshCountRef.count === 0) {
+    return {
+      isTylerDaveFamily: Boolean(hasTylerMat),
+      useMeshMatrixWorld: true,
+      toCarSpace: new THREE.Matrix4(),
+    };
+  }
+
+  const rawSize = new THREE.Vector3();
+  rawBox.getSize(rawSize);
+
+  // 1. Determina la rotazione d'asse per portare lunghezza su Z, altezza su Y e larghezza su X
+  const rotMat = new THREE.Matrix4();
+  const isZUpBlender = hasTylerMat && rawSize.y > rawSize.z * 1.45 && rawSize.y > rawSize.x * 1.45;
+  if (isZUpBlender) {
+    rotMat.makeRotationX(Math.PI / 2);
+  } else {
+    const dims = [
+      { axis: 'x', size: rawSize.x },
+      { axis: 'y', size: rawSize.y },
+      { axis: 'z', size: rawSize.z },
+    ].sort((a, b) => b.size - a.size);
+    const lengthAxis = dims[0].axis;
+    const heightAxis = dims[2].axis;
+
+    if (lengthAxis === 'x' && heightAxis === 'y') {
+      rotMat.makeRotationY(-Math.PI / 2);
+    } else if (lengthAxis === 'y' && heightAxis === 'z') {
+      rotMat.makeRotationX(Math.PI / 2);
+    } else if (lengthAxis === 'x' && heightAxis === 'z') {
+      rotMat
+        .makeRotationX(Math.PI / 2)
+        .multiply(new THREE.Matrix4().makeRotationZ(-Math.PI / 2));
+    }
+  }
+
+  // 1b. Verifica polarità muso (+Z avanti vs -Z indietro): su qualsiasi F1 la parte alta
+  //     (airbox + alettone posteriore, Y > 65% dell'altezza) si trova sempre nella metà posteriore (-Z).
+  let highZSum = 0;
+  let highZCount = 0;
+  const preCheckBox = new THREE.Box3();
+  gltfScene.traverse((child) => {
+    if (!child.isMesh || !child.geometry) return;
+    const mat = Array.isArray(child.material) ? child.material[0] : child.material;
+    if (isIgnoredExtraMesh(mat?.name || '', child.name || '')) return;
+    const m = new THREE.Matrix4().multiplyMatrices(rotMat, child.matrixWorld);
+    tmpBox.copy(child.geometry.boundingBox).applyMatrix4(m);
+    preCheckBox.union(tmpBox);
+  });
+  if (!preCheckBox.isEmpty()) {
+    const preSize = new THREE.Vector3();
+    const preCenter = new THREE.Vector3();
+    preCheckBox.getSize(preSize);
+    preCheckBox.getCenter(preCenter);
+    const highYThresh = preCheckBox.min.y + preSize.y * 0.68;
+    const vTmp = new THREE.Vector3();
+    gltfScene.traverse((child) => {
+      if (!child.isMesh || !child.geometry) return;
+      const mat = Array.isArray(child.material) ? child.material[0] : child.material;
+      if (isIgnoredExtraMesh(mat?.name || '', child.name || '')) return;
+      const pos = child.geometry.getAttribute('position');
+      if (!pos) return;
+      const m = new THREE.Matrix4().multiplyMatrices(rotMat, child.matrixWorld);
+      const step = Math.max(1, Math.floor(pos.count / 250));
+      for (let i = 0; i < pos.count; i += step) {
+        vTmp.fromBufferAttribute(pos, i).applyMatrix4(m);
+        if (vTmp.y >= highYThresh) {
+          highZSum += vTmp.z;
+          highZCount++;
+        }
+      }
+    });
+    if (highZCount > 10 && highZSum / highZCount > preCenter.z + preSize.z * 0.04) {
+      rotMat.premultiply(new THREE.Matrix4().makeRotationY(Math.PI));
+    }
+  }
+
+  // 2. Valuta il bounding box orientato per calcolare scala X (1.90 m) e scala YZ (passo 3.40 m)
+  const orientedBox = new THREE.Box3();
+  const orientedWheelPoints = [];
+  const orientedMeshBoxes = [];
+
+  gltfScene.traverse((child) => {
+    if (!child.isMesh || !child.geometry) return;
+    const mat = Array.isArray(child.material) ? child.material[0] : child.material;
+    if (isIgnoredExtraMesh(mat?.name || '', child.name || '')) return;
+    const isWheel = isWheelSpinRole(mat?.name || '', child.name || '');
+    const m = new THREE.Matrix4().multiplyMatrices(rotMat, child.matrixWorld);
+    tmpBox.copy(child.geometry.boundingBox).applyMatrix4(m);
+    orientedBox.union(tmpBox);
+    orientedMeshBoxes.push({ child, box: tmpBox.clone(), isWheel });
+    if (isWheel) {
+      const c = new THREE.Vector3();
+      tmpBox.getCenter(c);
+      orientedWheelPoints.push({ box: tmpBox.clone(), center: c });
+    }
+  });
+
+  const orientedSize = new THREE.Vector3();
+  const orientedCenter = new THREE.Vector3();
+  orientedBox.getSize(orientedSize);
+  orientedBox.getCenter(orientedCenter);
+
+  // Fallback geometrico per GLB con nomi materiale generici (es. `Material.003` su VCARB01):
+  // rileva la mesh ruote che poggia a terra (`minY` sul suolo, altezza ~60% auto, larghezza >85% auto)
+  const geometricWheelMeshes = new Set();
+  if (orientedWheelPoints.length === 0 && orientedSize.y > 1e-4 && orientedSize.x > 1e-4) {
+    for (const entry of orientedMeshBoxes) {
+      const b = entry.box;
+      const bSpanX = b.max.x - b.min.x;
+      const bSpanY = b.max.y - b.min.y;
+      const touchesGround = b.min.y <= orientedBox.min.y + orientedSize.y * 0.06;
+      const isTireHeight = bSpanY > orientedSize.y * 0.42 && bSpanY < orientedSize.y * 0.72;
+      const isFullTrackWidth = bSpanX > orientedSize.x * 0.85;
+      if (touchesGround && isTireHeight && isFullTrackWidth) {
+        geometricWheelMeshes.add(entry.child);
+        const c = new THREE.Vector3();
+        b.getCenter(c);
+        orientedWheelPoints.push({ box: b, center: c });
+      }
+    }
+  }
+
+  // Stima passo grezzo dai centri delle ruote (split anteriore/posteriore attorno a orientedCenter.z)
+  let frontWheelZSum = 0;
+  let frontWheelCount = 0;
+  let rearWheelZSum = 0;
+  let rearWheelCount = 0;
+  let wheelOuterWidth = 0;
+
+  if (orientedWheelPoints.length > 0) {
+    let wMinX = Infinity;
+    let wMaxX = -Infinity;
+    for (const wp of orientedWheelPoints) {
+      if (wp.box.min.x < wMinX) wMinX = wp.box.min.x;
+      if (wp.box.max.x > wMaxX) wMaxX = wp.box.max.x;
+    }
+    wheelOuterWidth = Math.max(0, wMaxX - wMinX);
+
+    gltfScene.traverse((child) => {
+      if (!child.isMesh || !child.geometry) return;
+      const mat = Array.isArray(child.material) ? child.material[0] : child.material;
+      if (isIgnoredExtraMesh(mat?.name || '', child.name || '')) return;
+      if (!isWheelSpinRole(mat?.name || '', child.name || '') && !geometricWheelMeshes.has(child)) return;
+      const pos = child.geometry.getAttribute('position');
+      if (!pos) return;
+      const m = new THREE.Matrix4().multiplyMatrices(rotMat, child.matrixWorld);
+      const v = new THREE.Vector3();
+      const step = Math.max(1, Math.floor(pos.count / 400));
+      for (let i = 0; i < pos.count; i += step) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(m);
+        if (v.z >= orientedCenter.z) {
+          frontWheelZSum += v.z;
+          frontWheelCount++;
+        } else {
+          rearWheelZSum += v.z;
+          rearWheelCount++;
+        }
+      }
+    });
+  }
+
+  const rawWidth = wheelOuterWidth > orientedSize.x * 0.65 ? wheelOuterWidth : orientedSize.x;
+  const scaleX = rawWidth > 1e-4 ? TARGET_F1_WIDTH_M / rawWidth : 1.0;
+
+  let rawWheelbase = 0;
+  let rawWheelMidZ = orientedCenter.z;
+  if (frontWheelCount > 8 && rearWheelCount > 8) {
+    const fz = frontWheelZSum / frontWheelCount;
+    const rz = rearWheelZSum / rearWheelCount;
+    rawWheelbase = Math.abs(fz - rz);
+    rawWheelMidZ = (fz + rz) * 0.5;
+  }
+
+  let scaleYZ =
+    rawWheelbase > orientedSize.z * 0.4 && rawWheelbase < orientedSize.z * 0.9
+      ? TARGET_F1_WHEELBASE_M / rawWheelbase
+      : orientedSize.z > 1e-4
+        ? TARGET_F1_LENGTH_M / orientedSize.z
+        : scaleX;
+
+  if (!Number.isFinite(scaleYZ) || scaleYZ <= 0) scaleYZ = scaleX;
+
+  const targetMidZ = -0.235;
+  const transX = -orientedCenter.x * scaleX;
+  const transY = -orientedBox.min.y * scaleYZ;
+  const transZ = targetMidZ - rawWheelMidZ * scaleYZ;
+
+  const toCarSpace = new THREE.Matrix4()
+    .makeTranslation(transX, transY, transZ)
+    .multiply(new THREE.Matrix4().makeScale(scaleX, scaleYZ, scaleYZ))
+    .multiply(rotMat);
+
+  return {
+    isTylerDaveFamily: Boolean(hasTylerMat),
+    useMeshMatrixWorld: true,
+    geometricWheelMeshes,
+    toCarSpace,
+  };
+}
 
 export const CAR_VISUAL_CONFIG = {
   contactShadowY: 0.024,
@@ -383,29 +807,30 @@ function calibrateCarPbrMaterial(material) {
   }
 
   const matName = material.name || '';
+  const matLower = matName.toLowerCase();
   if (!material.userData?._carCockpitCalibrated) {
     material.userData = { ...(material.userData || {}), _carCockpitCalibrated: true };
-    if (matName === 'sf25_lcd') {
+    if (matName === 'sf25_lcd' || matLower.includes('lcd')) {
       material.emissive = new THREE.Color(0xd8f1ff);
       if (material.map) material.emissiveMap = material.map;
       material.emissiveIntensity = 0.95;
       material.roughness = 0.16;
       material.metalness = 0.05;
-    } else if (matName === 'CLEARLED.004' || matName === 'CLARED') {
+    } else if (matLower.startsWith('clearled') || matName === 'CLARED') {
       material.emissive = new THREE.Color(0xffffff);
       if (material.map) material.emissiveMap = material.map;
       material.emissiveIntensity = 0.85;
       material.roughness = 0.25;
-    } else if (matName === 'kers_green.004') {
+    } else if (matLower.startsWith('kers_green')) {
       material.emissive = new THREE.Color(0x22c55e);
       material.emissiveIntensity = 0.65;
-    } else if (matName === 'kers_red.004') {
+    } else if (matLower.startsWith('kers_red')) {
       material.emissive = new THREE.Color(0xef4444);
       material.emissiveIntensity = 0.65;
-    } else if (matName === 'kers_blue') {
+    } else if (matLower.startsWith('kers_blue')) {
       material.emissive = new THREE.Color(0x38bdf8);
       material.emissiveIntensity = 0.65;
-    } else if (matName === 'sf25_paints') {
+    } else if (isPrimaryPaintRole(matName)) {
       material.roughness = 0.26;
       material.metalness = 0.14;
       if ('clearcoat' in material) {
@@ -415,11 +840,11 @@ function calibrateCarPbrMaterial(material) {
       if ('envMapIntensity' in material) {
         material.envMapIntensity = 1.05;
       }
-    } else if (matName === 'sf25_decals' || matName === 'sf25_decals2' || matName === 'numbers') {
-      // Zero Z-fighting e aloni trasparenti preservando doubleSided originale del GLB SF-26
+    } else if (isTransparentDecalRole(matName) && !matLower.startsWith('glass')) {
+      // Zero Z-fighting e aloni trasparenti preservando doubleSided originale su tutti gli 11 GLB
       material.polygonOffset = true;
-      material.polygonOffsetFactor = matName === 'numbers' ? -3 : -2;
-      material.polygonOffsetUnits = matName === 'numbers' ? -3 : -2;
+      material.polygonOffsetFactor = isNumbersMaterialRole(matName) ? -3 : -2;
+      material.polygonOffsetUnits = isNumbersMaterialRole(matName) ? -3 : -2;
       material.alphaTest = 0.04;
       material.side = THREE.DoubleSide;
       material.roughness = 0.26;
@@ -431,7 +856,7 @@ function calibrateCarPbrMaterial(material) {
       if ('envMapIntensity' in material) {
         material.envMapIntensity = 1.0;
       }
-    } else if (matName === 'sf25_carbon1' || matName === 'sf25_carbon2') {
+    } else if (matLower.includes('carbon') && !matLower.includes('white')) {
       material.roughness = 0.28;
       material.metalness = 0.12;
       if ('clearcoat' in material) {
@@ -451,7 +876,7 @@ function calibrateCarPbrMaterial(material) {
       if ('envMapIntensity' in material) {
         material.envMapIntensity = 0.92;
       }
-    } else if (matName === 'tyre_sides') {
+    } else if (isTireSidewallRole(matName)) {
       material.roughness = 0.54;
       material.metalness = 0.04;
       if ('clearcoat' in material) {
@@ -461,13 +886,13 @@ function calibrateCarPbrMaterial(material) {
       if ('envMapIntensity' in material) {
         material.envMapIntensity = 0.82;
       }
-    } else if (matName === 'tyre_tread') {
+    } else if (isTireTreadRole(matName)) {
       material.roughness = 0.62;
       material.metalness = 0.04;
       if ('envMapIntensity' in material) {
         material.envMapIntensity = 0.72;
       }
-    } else if (matName === 'sf25_wheel_hub') {
+    } else if (matLower.includes('wheel_hub') || matName === 'force_india_wheel') {
       material.roughness = 0.26;
       material.metalness = 0.45;
       if ('clearcoat' in material) {
@@ -477,7 +902,7 @@ function calibrateCarPbrMaterial(material) {
       if ('envMapIntensity' in material) {
         material.envMapIntensity = 0.95;
       }
-    } else if (matName === 'chrome.005') {
+    } else if (matLower.startsWith('chrome')) {
       material.roughness = 0.12;
       material.metalness = 1.0;
       if ('envMapIntensity' in material) {
@@ -944,16 +1369,16 @@ function splitGeometryByWheelQuadrant(geometry) {
 }
 
 /**
- * Estrae geometrie e materiali condivisi dal GLB caricato in singleton,
- * centrando ciascuna delle 4 ruote sul vero centro bounding-box `(min + max) / 2`
- * del battistrada (`tyre_tread`) per garantire 0.0 mm di eccentricità in rotazione.
+ * Estrae geometrie e materiali condivisi dal GLB caricato nel registry multi-team,
+ * normalizzando passo (3.40 m), larghezza (1.90 m), 4 ruote (con centratura bounding-box
+ * e asse PCA su `tyre_tread` per 0.0 mm di eccentricità) e volante abitacolo.
  * @param {THREE.Group} gltfScene
+ * @param {{ teamId?: string }} [options]
  */
-export function buildTemplateFromGltfScene(gltfScene) {
-  const toCarSpace = new THREE.Matrix4()
-    .makeTranslation(0, 0.0257, 0)
-    .multiply(new THREE.Matrix4().makeScale(GLB_SCALE_X, GLB_SCALE_YZ, GLB_SCALE_YZ))
-    .multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
+export function buildTemplateFromGltfScene(gltfScene, options = {}) {
+  const familyInfo = isTylerDaveCarScene(gltfScene);
+  const norm = computeNormalizationMatrix(gltfScene, familyInfo);
+  const toCarSpace = norm.toCarSpace;
 
   const rawWheelParts = {
     fl: { spin: [], brake: [] },
@@ -961,10 +1386,17 @@ export function buildTemplateFromGltfScene(gltfScene) {
     rl: { spin: [], brake: [] },
     rr: { spin: [], brake: [] },
   };
+  const rawSteeringParts = [];
+  const fullCarBounds = new THREE.Box3();
+  const tmpMatrix = new THREE.Matrix4();
 
   const template = {
+    teamId: options.teamId || BASE_FALLBACK_TEAM_ID,
+    isTylerDaveFamily: norm.isTylerDaveFamily,
+    hasSf25Materials: familyInfo.hasSf25Mat,
     bodyParts: [],
     steeringParts: [],
+    steeringPivot: [...STEERING_PIVOT],
     wheelCenters: {
       fl: [...WHEEL_CENTERS.fl],
       fr: [...WHEEL_CENTERS.fr],
@@ -983,43 +1415,75 @@ export function buildTemplateFromGltfScene(gltfScene) {
       rl: { spin: [], brake: [] },
       rr: { spin: [], brake: [] },
     },
+    numberDecalGeometries: null,
+    nativeDriverNumber: null,
+    numberDecalAnchors: {
+      nose: { y: 0.688, z: 1.40, pitch: -Math.PI / 2 + 0.19 },
+      fin: { x: 0.022, y: 0.84, z: -1.56 },
+    },
     rearLightZ: -2.58,
     rearWingZ: -2.52,
     rearWingHalfX: 0.585,
     frontNoseZ: 2.38,
+    wheelbaseM: TARGET_F1_WHEELBASE_M,
+    widthM: TARGET_F1_WIDTH_M,
+    lengthM: TARGET_F1_LENGTH_M,
   };
 
   gltfScene.traverse((child) => {
     if (!child.isMesh || !child.geometry) return;
 
-    const material = calibrateCarPbrMaterial(
-      Array.isArray(child.material) ? child.material[0] : child.material
-    );
+    const rawMat = Array.isArray(child.material) ? child.material[0] : child.material;
+    const rawMatName = rawMat?.name || '';
+    const nodeName = child.name || '';
+    if (isIgnoredExtraMesh(rawMatName, nodeName)) return;
+
+    const material = calibrateCarPbrMaterial(rawMat);
     if (!material) return;
 
     const matName = material.name || '';
     const isTransparent =
-      Boolean(material.transparent) || TRANSPARENT_DECAL_MATERIALS.has(matName);
-    const castShadow = !isTransparent && SHADOW_CASTING_BODY_MATERIALS.has(matName);
+      Boolean(material.transparent) ||
+      isTransparentDecalRole(matName);
+    const castShadow =
+      !isTransparent &&
+      (SHADOW_CASTING_BODY_MATERIALS.has(matName) || !familyInfo.hasSf25Mat);
 
     const geo = child.geometry.clone();
-    geo.applyMatrix4(toCarSpace);
+    if (norm.useMeshMatrixWorld) {
+      tmpMatrix.multiplyMatrices(toCarSpace, child.matrixWorld);
+      geo.applyMatrix4(tmpMatrix);
+    } else {
+      geo.applyMatrix4(toCarSpace);
+    }
+    geo.computeBoundingBox();
+    if (geo.boundingBox) {
+      fullCarBounds.union(geo.boundingBox);
+    }
 
-    if (WHEEL_SPIN_MATERIALS.has(matName)) {
+    if (isWheelSpinRole(matName, nodeName) || norm.geometricWheelMeshes?.has(child)) {
       const quads = splitGeometryByWheelQuadrant(geo);
       geo.dispose();
+      const canonicalWheelMat = isTireTreadRole(matName)
+        ? 'tyre_tread'
+        : isTireSidewallRole(matName)
+          ? 'tyre_sides'
+          : matName;
       for (const [qKey, subGeo] of Object.entries(quads)) {
         rawWheelParts[qKey].spin.push({
           geometry: subGeo,
           material,
-          matName,
-          castShadow: matName === 'tyre_tread' || matName === 'tyre_sides',
+          matName: canonicalWheelMat,
+          castShadow:
+            canonicalWheelMat === 'tyre_tread' ||
+            canonicalWheelMat === 'tyre_sides' ||
+            !familyInfo.hasSf25Mat,
         });
       }
       return;
     }
 
-    if (WHEEL_BRAKE_MATERIALS.has(matName)) {
+    if (isWheelBrakeRole(matName, nodeName)) {
       const quads = splitGeometryByWheelQuadrant(geo);
       geo.dispose();
       for (const [qKey, subGeo] of Object.entries(quads)) {
@@ -1033,11 +1497,27 @@ export function buildTemplateFromGltfScene(gltfScene) {
       return;
     }
 
-    if (STEERING_WHEEL_MATERIALS.has(matName)) {
-      geo.translate(-STEERING_PIVOT[0], -STEERING_PIVOT[1], -STEERING_PIVOT[2]);
-      geo.computeBoundingBox();
-      geo.computeBoundingSphere();
-      template.steeringParts.push({
+    const isGeometricSteeringWheel = (() => {
+      if (!geo.boundingBox || familyInfo.hasSf25Mat) return false;
+      const b = geo.boundingBox;
+      const sx = b.max.x - b.min.x;
+      const sy = b.max.y - b.min.y;
+      const sz = b.max.z - b.min.z;
+      const cx = (b.min.x + b.max.x) * 0.5;
+      const cy = (b.min.y + b.max.y) * 0.5;
+      const cz = (b.min.z + b.max.z) * 0.5;
+      return (
+        Math.abs(cx) < 0.06 &&
+        sx > 0.14 && sx < 0.34 &&
+        sy > 0.04 && sy < 0.24 &&
+        sz < 0.18 &&
+        cy > 0.44 && cy < 0.80 &&
+        cz > 0.05 && cz < 0.85
+      );
+    })();
+
+    if (isSteeringWheelRole(matName, nodeName) || isGeometricSteeringWheel) {
+      rawSteeringParts.push({
         geometry: geo,
         material,
         matName,
@@ -1045,7 +1525,19 @@ export function buildTemplateFromGltfScene(gltfScene) {
       return;
     }
 
-    geo.computeBoundingBox();
+    if (isNumbersMaterialRole(matName)) {
+      const nativeNum = extractNativeCarNumber(matName);
+      if (nativeNum && !template.nativeDriverNumber) {
+        template.nativeDriverNumber = nativeNum;
+      }
+      if (!template.numberDecalGeometries) {
+        const extracted = extractConformalNumberGeometries(geo);
+        if (extracted) {
+          template.numberDecalGeometries = extracted;
+        }
+      }
+    }
+
     geo.computeBoundingSphere();
     if (geo.boundingBox) {
       if (geo.boundingBox.min.z < template.rearLightZ) {
@@ -1062,6 +1554,30 @@ export function buildTemplateFromGltfScene(gltfScene) {
       castShadow,
     });
   });
+
+  // Centratura volante sul pivot esatto (fisso per SF-26, auto-calcolato per altri GLB)
+  if (rawSteeringParts.length > 0) {
+    let pivot = [...STEERING_PIVOT];
+    if (!familyInfo.hasSf25Mat) {
+      const swBox = new THREE.Box3();
+      for (const part of rawSteeringParts) {
+        if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
+        if (part.geometry.boundingBox) swBox.union(part.geometry.boundingBox);
+      }
+      if (!swBox.isEmpty()) {
+        const swCenter = new THREE.Vector3();
+        swBox.getCenter(swCenter);
+        pivot = [swCenter.x, swCenter.y, swCenter.z];
+      }
+    }
+    template.steeringPivot = pivot;
+    for (const part of rawSteeringParts) {
+      part.geometry.translate(-pivot[0], -pivot[1], -pivot[2]);
+      part.geometry.computeBoundingBox();
+      part.geometry.computeBoundingSphere();
+      template.steeringParts.push(part);
+    }
+  }
 
   // Seconda passata: calcola centro geometrico esatto e vero asse 3D (camber/toe) via PCA su `tyre_tread`.
   // Allinea le mesh rotanti sull'asse locale +X (zero precessione laterale / wobble), ri-centra nel frame
@@ -1150,45 +1666,172 @@ export function buildTemplateFromGltfScene(gltfScene) {
     }
   }
 
+  // Metriche dimensionali normalizzate e ancoraggi decal universali
+  const frontZAvg = (template.wheelCenters.fl[2] + template.wheelCenters.fr[2]) * 0.5;
+  const rearZAvg = (template.wheelCenters.rl[2] + template.wheelCenters.rr[2]) * 0.5;
+  template.wheelbaseM = Math.abs(frontZAvg - rearZAvg);
+  if (!fullCarBounds.isEmpty()) {
+    const size = new THREE.Vector3();
+    fullCarBounds.getSize(size);
+    template.widthM = size.x;
+    template.lengthM = size.z;
+    const maxY = fullCarBounds.max.y;
+    template.numberDecalAnchors = {
+      nose: {
+        y: Math.max(0.48, Math.min(0.76, maxY * 0.60)),
+        z: frontZAvg - 0.08,
+        pitch: -Math.PI / 2 + 0.19,
+      },
+      fin: {
+        x: 0.024,
+        y: Math.max(0.72, Math.min(0.95, maxY * 0.76)),
+        z: rearZAvg + 0.34,
+      },
+    };
+  }
+
   // Posizionamento accurato delle luci posteriori sul bordo di uscita del modello GLB
   template.rearWingZ = template.rearLightZ + 0.04;
   return template;
 }
 
-/**
- * Avvia in singleton il caricamento della Ferrari SF-26 4K (`assets/3d/cars/ferrari.glb`,
- * texture WebP alta fedeltà senza quantizzazione Draco) tramite AssetManager3D.
- */
-function ensureGlbTemplateLoaded() {
-  if (glbTemplate) return Promise.resolve(glbTemplate);
-  if (typeof window === 'undefined') return Promise.resolve(null);
-  if (glbLoadPromise) return glbLoadPromise;
+function notifyTeamUpgradeListeners(teamId, template) {
+  const listeners = TEAM_UPGRADE_LISTENERS.get(teamId);
+  if (listeners && listeners.size > 0) {
+    for (const fn of [...listeners]) {
+      fn(template, { isDedicatedTeamModel: true, sourceTeamId: teamId });
+    }
+  }
+  if (teamId === BASE_FALLBACK_TEAM_ID && FALLBACK_UPGRADE_LISTENERS.size > 0) {
+    for (const fn of [...FALLBACK_UPGRADE_LISTENERS]) {
+      fn(template, { isDedicatedTeamModel: false, sourceTeamId: BASE_FALLBACK_TEAM_ID });
+    }
+  }
+}
 
-  glbLoadPromise = assetManager3D
-    .loadGLTF('assets/3d/cars/ferrari.glb')
+/**
+ * Restituisce il registry multi-team `Map<teamId, CarTemplate>` per diagnostica e test.
+ */
+export function getCarTemplateRegistry() {
+  return CAR_TEMPLATE_REGISTRY;
+}
+
+/**
+ * Registra manualmente un `CarTemplate` nel registry (usato dai test headless Node).
+ * @param {string} teamId
+ * @param {object | null} template
+ */
+export function registerCarTemplateForTest(teamId, template) {
+  const canonicalId = resolveCanonicalTeamId({ teamId });
+  if (!template) {
+    CAR_TEMPLATE_REGISTRY.delete(canonicalId);
+    if (canonicalId === BASE_FALLBACK_TEAM_ID) glbTemplate = null;
+    return;
+  }
+  CAR_TEMPLATE_REGISTRY.set(canonicalId, template);
+  if (canonicalId === BASE_FALLBACK_TEAM_ID) {
+    glbTemplate = template;
+  }
+  notifyTeamUpgradeListeners(canonicalId, template);
+}
+
+/**
+ * Risolve sincronicamente il miglior template attualmente disponibile in cache per `teamId`:
+ * - se esiste un GLB dedicato in `CAR_TEMPLATE_REGISTRY.get(teamId)`, lo restituisce (`isDedicatedTeamModel: true`)
+ * - altrimenti restituisce la scocca F1 2026 base (`ferrari`) come fallback pulito (`isDedicatedTeamModel: false`).
+ */
+export function getResolvedCarTemplate(teamId) {
+  const canonicalId = resolveCanonicalTeamId({ teamId });
+  if (CAR_TEMPLATE_REGISTRY.has(canonicalId)) {
+    return {
+      template: CAR_TEMPLATE_REGISTRY.get(canonicalId),
+      isDedicatedTeamModel: true,
+      sourceTeamId: canonicalId,
+    };
+  }
+  const fallback = CAR_TEMPLATE_REGISTRY.get(BASE_FALLBACK_TEAM_ID) || glbTemplate;
+  if (fallback) {
+    return {
+      template: fallback,
+      isDedicatedTeamModel: canonicalId === BASE_FALLBACK_TEAM_ID,
+      sourceTeamId: BASE_FALLBACK_TEAM_ID,
+    };
+  }
+  return {
+    template: null,
+    isDedicatedTeamModel: false,
+    sourceTeamId: null,
+  };
+}
+
+/**
+ * Carica e normalizza in singleton il GLB dedicato di una scuderia dal `manifest.json`
+ * (zero richieste 404 se lo slot non è ancora stato importato) con fallback alla scocca base 2026.
+ */
+export async function preloadTeamCarModel(teamId = BASE_FALLBACK_TEAM_ID) {
+  const canonicalId = resolveCanonicalTeamId({ teamId });
+  if (CAR_TEMPLATE_REGISTRY.has(canonicalId)) {
+    return CAR_TEMPLATE_REGISTRY.get(canonicalId);
+  }
+  if (typeof window === 'undefined') return null;
+
+  const manifest = await assetManager3D.loadManifest();
+  const hasDedicated = Boolean(manifest?.cars?.[canonicalId]?.path);
+  const targetTeamId = hasDedicated ? canonicalId : BASE_FALLBACK_TEAM_ID;
+
+  if (CAR_TEMPLATE_REGISTRY.has(targetTeamId)) {
+    return CAR_TEMPLATE_REGISTRY.get(targetTeamId);
+  }
+  if (CAR_TEMPLATE_PROMISES.has(targetTeamId)) {
+    return CAR_TEMPLATE_PROMISES.get(targetTeamId);
+  }
+
+  const relPath =
+    manifest?.cars?.[targetTeamId]?.path ||
+    (targetTeamId === BASE_FALLBACK_TEAM_ID ? 'assets/3d/cars/ferrari.glb' : null);
+  if (!relPath) return null;
+
+  const loadPromise = assetManager3D
+    .loadGLTF(relPath)
     .then((gltf) => {
       if (!gltf?.scene) {
-        glbLoadPromise = null;
+        CAR_TEMPLATE_PROMISES.delete(targetTeamId);
         return null;
       }
-      glbTemplate = buildTemplateFromGltfScene(gltf.scene);
-      for (const upgradeFn of pendingUpgrades) {
-        upgradeFn(glbTemplate);
+      const built = buildTemplateFromGltfScene(gltf.scene, { teamId: targetTeamId });
+      CAR_TEMPLATE_REGISTRY.set(targetTeamId, built);
+      if (targetTeamId === BASE_FALLBACK_TEAM_ID) {
+        glbTemplate = built;
       }
-      pendingUpgrades.clear();
-      return glbTemplate;
+      notifyTeamUpgradeListeners(targetTeamId, built);
+      return built;
     })
     .catch((err) => {
-      console.warn('[CarModel3D] Errore caricamento GLB SF-26:', err);
-      glbLoadPromise = null;
+      console.warn(`[CarModel3D] Errore caricamento GLB scuderia (${targetTeamId}):`, err);
+      CAR_TEMPLATE_PROMISES.delete(targetTeamId);
       return null;
     });
 
-  return glbLoadPromise;
+  CAR_TEMPLATE_PROMISES.set(targetTeamId, loadPromise);
+  return loadPromise;
 }
 
-export function preloadF1CarModel() {
-  return ensureGlbTemplateLoaded();
+/**
+ * Avvia il caricamento della scocca base F1 2026 (`ferrari`) e di tutti i modelli
+ * dedicati delle scuderie presenti in `public/assets/3d/manifest.json`.
+ */
+export async function preloadAllManifestCarModels() {
+  if (typeof window === 'undefined') return [];
+  const manifest = await assetManager3D.loadManifest();
+  const carIds = new Set([BASE_FALLBACK_TEAM_ID, ...Object.keys(manifest?.cars || {})]);
+  return Promise.all([...carIds].map((id) => preloadTeamCarModel(id)));
+}
+
+export function preloadF1CarModel(teamId = BASE_FALLBACK_TEAM_ID) {
+  // Caricamento lazy per scuderia: all'avvio carica solo il team richiesto/base (~4-19 MB)
+  // invece di scaricare tutti gli 11 GLB contemporaneamente; le altre scuderie vengono
+  // caricate on-demand dal manifest quando selezionate nello showroom o spawnate in gara.
+  return preloadTeamCarModel(teamId);
 }
 
 const TIRE_TREAD_TEXTURE_SET_CACHE = new Map();
@@ -2039,19 +2682,40 @@ function createWheelAssembly(radius = 0.36, width = 0.34, isFront = true) {
 }
 
 export function createF1CarMesh(options = {}) {
-  const primaryColor = options.primaryColor ?? 0xdc0000;   // Colore scuderia
-  const accentColor = options.accentColor ?? 0x111318;     // Carbonio / secondario
-  const wingColor = options.wingColor ?? 0xf8fafc;         // Dettaglio ali
+  const initialTeamId = resolveCanonicalTeamId({
+    teamId: options.teamId,
+    primaryColor: options.primaryColor,
+    driverNumber: options.driverNumber,
+  });
+  const initialProfile = getTeamLiveryProfile(initialTeamId, {
+    primaryColor: options.primaryColor,
+    secondaryColor: options.accentColor ?? options.secondaryColor,
+    wingColor: options.wingColor,
+    driverNumber: options.driverNumber,
+  });
+  const initialDriver = resolveDriverInfo({
+    driverNumber: options.driverNumber,
+    driverName: options.driverName,
+    driverCode: options.driverCode,
+    teamId: initialTeamId,
+  });
+
+  const primaryColor = options.primaryColor ?? initialProfile.primaryColor ?? 0xdc0000;   // Colore scuderia
+  const accentColor = options.accentColor ?? options.secondaryColor ?? initialProfile.secondaryColor ?? 0x111318;     // Carbonio / secondario
+  const wingColor = options.wingColor ?? initialProfile.wingColor ?? 0xf8fafc;         // Dettaglio ali
   const helmetColor = options.helmetColor ?? 0xfacc15;     // Casco pilota
-  const driverNumber = options.driverNumber ?? '';
+  const driverNumber = initialDriver.number;
   const detailedCar = options.isPlayerCar !== false;
 
   const appearanceState = {
+    teamId: initialTeamId,
     primaryColor,
     secondaryColor: accentColor,
     wingColor,
     helmetColor,
     driverNumber,
+    driverName: initialDriver.name,
+    driverCode: initialDriver.code,
     roughness: null,
     metalness: null,
   };
@@ -2060,6 +2724,12 @@ export function createF1CarMesh(options = {}) {
   const distantDetailMeshes = [];
   let lodIsClose = true;
   let lodAllowShadows = true;
+  let activeTemplate = null;
+  let activeTemplateIsDedicated = false;
+  let activeTemplateSourceTeamId = null;
+  let driverNumberDecals = null;
+  let subscribedTeamId = null;
+  let isDisposed = false;
 
   const root = new THREE.Group();
   root.name = 'F1CarRoot';
@@ -2379,6 +3049,9 @@ export function createF1CarMesh(options = {}) {
     rwRight.position.set(-0.56, 0.76, -2.05);
     bodyGroup.add(rwLeft, rwRight);
 
+    driverNumberDecals = createDriverNumberDecalsAssembly({ isProcedural: true });
+    bodyGroup.add(driverNumberDecals.group);
+    applyAppearanceState();
     attachNightLightsToBody();
   };
 
@@ -2474,14 +3147,35 @@ export function createF1CarMesh(options = {}) {
 
   const applyAppearanceState = () => {
     const {
+      teamId: currentTeamId,
       primaryColor: nextPrimary,
       secondaryColor: nextSecondary,
       wingColor: nextWing,
       helmetColor: nextHelmet,
       driverNumber: nextNumber,
+      driverName: nextDriverName,
+      driverCode: nextDriverCode,
       roughness,
       metalness,
     } = appearanceState;
+
+    const canonicalTeamId = resolveCanonicalTeamId({
+      teamId: currentTeamId,
+      primaryColor: nextPrimary,
+      driverNumber: nextNumber,
+    });
+    const liveryProfile = getTeamLiveryProfile(canonicalTeamId, {
+      primaryColor: nextPrimary,
+      secondaryColor: nextSecondary,
+      wingColor: nextWing,
+      driverNumber: nextNumber,
+    });
+    const driverInfo = resolveDriverInfo({
+      driverNumber: nextNumber,
+      driverName: nextDriverName,
+      driverCode: nextDriverCode,
+      teamId: canonicalTeamId,
+    });
 
     if (nextPrimary !== undefined) {
       primaryMat.color.set(nextPrimary);
@@ -2491,7 +3185,7 @@ export function createF1CarMesh(options = {}) {
     if (nextWing !== undefined) whiteAccentMat.color.set(nextWing);
     if (nextHelmet !== undefined) helmetMat.color.set(nextHelmet);
 
-    const nextHelmetTex = getHelmetLiveryTexture(nextHelmet, nextPrimary, nextNumber);
+    const nextHelmetTex = getHelmetLiveryTexture(nextHelmet, nextPrimary, driverInfo.number);
     if (driverHelmetMat.map !== nextHelmetTex) {
       driverHelmetMat.map = nextHelmetTex;
       driverHelmetMat.needsUpdate = true;
@@ -2503,16 +3197,33 @@ export function createF1CarMesh(options = {}) {
     }
     if (typeof roughness === 'number' && Number.isFinite(roughness)) {
       primaryMat.roughness = Math.max(0.04, Math.min(0.95, roughness));
+    } else {
+      primaryMat.roughness = liveryProfile.roughness;
     }
     if (typeof metalness === 'number' && Number.isFinite(metalness)) {
       primaryMat.metalness = Math.max(0, Math.min(1, metalness));
+    } else {
+      primaryMat.metalness = liveryProfile.metalness;
     }
 
-    if (!glbMaterials) return;
+    if (!glbMaterials) {
+      if (driverNumberDecals) {
+        driverNumberDecals.update({
+          teamId: canonicalTeamId,
+          driverNumber: driverInfo.number,
+          driverCode: driverInfo.code,
+          primaryColor: nextPrimary ?? liveryProfile.primaryColor,
+          wingColor: nextWing ?? liveryProfile.wingColor,
+          visible: true,
+        });
+      }
+      return;
+    }
 
     const {
       paintMat,
       originalPaintMap,
+      originalPaintColorHex,
       wingWhiteMat,
       originalWingMap,
       driverColorMat,
@@ -2520,11 +3231,30 @@ export function createF1CarMesh(options = {}) {
       originalDriverColorHex,
       ferrariSponsorMeshes,
       ferrariNumberMeshes,
+      ferrariNumbersMat,
+      originalNumbersMap,
     } = glbMaterials;
-    const isFerrariRed = isDefaultFerrariRed(nextPrimary);
+
+    const isDedicatedNonFerrari =
+      activeTemplateIsDedicated && canonicalTeamId !== BASE_FALLBACK_TEAM_ID;
+    const hideFerrariDecals = shouldHideFerrariFallbackDecals({
+      teamId: canonicalTeamId,
+      primaryColor: nextPrimary,
+      isDedicatedTeamModel: activeTemplateIsDedicated,
+    });
+    const keepOriginalFerrariLivery =
+      canonicalTeamId === BASE_FALLBACK_TEAM_ID &&
+      !hideFerrariDecals &&
+      isFerrariRedColor(nextPrimary);
 
     if (paintMat) {
-      if (isFerrariRed && originalPaintMap) {
+      if (isDedicatedNonFerrari) {
+        if (originalPaintMap && paintMat.map !== originalPaintMap) {
+          paintMat.map = originalPaintMap;
+          paintMat.needsUpdate = true;
+        }
+        paintMat.color.setHex(originalPaintColorHex ?? 0xffffff);
+      } else if (keepOriginalFerrariLivery && originalPaintMap) {
         if (paintMat.map !== originalPaintMap) {
           paintMat.map = originalPaintMap;
           paintMat.needsUpdate = true;
@@ -2538,32 +3268,87 @@ export function createF1CarMesh(options = {}) {
         paintMat.color.set(nextPrimary);
       }
 
-      if (typeof roughness === 'number' && Number.isFinite(roughness)) {
-        paintMat.roughness = Math.max(0.04, Math.min(0.95, roughness));
-      }
-      if (typeof metalness === 'number' && Number.isFinite(metalness)) {
-        paintMat.metalness = Math.max(0, Math.min(1, metalness));
-      }
+      const effectiveRoughness =
+        typeof roughness === 'number' && Number.isFinite(roughness)
+          ? Math.max(0.04, Math.min(0.95, roughness))
+          : liveryProfile.roughness;
+      const effectiveMetalness =
+        typeof metalness === 'number' && Number.isFinite(metalness)
+          ? Math.max(0, Math.min(1, metalness))
+          : liveryProfile.metalness;
+
+      paintMat.roughness = effectiveRoughness;
+      paintMat.metalness = effectiveMetalness;
       if ('clearcoat' in paintMat) {
-        paintMat.clearcoat = 0.92;
-        paintMat.clearcoatRoughness = 0.08;
+        paintMat.clearcoat = liveryProfile.clearcoat;
+        paintMat.clearcoatRoughness = liveryProfile.clearcoatRoughness;
       }
     }
 
+    // Nasconde rigorosamente le decal Ferrari (`sf25_decals`, `sf25_decals2`) sulle scuderie non-Ferrari in fallback
     if (Array.isArray(ferrariSponsorMeshes)) {
+      const showFerrariSponsors = keepOriginalFerrariLivery;
       for (const mesh of ferrariSponsorMeshes) {
-        mesh.visible = isFerrariRed;
+        mesh.visible = showFerrariSponsors;
       }
     }
+
+    // Gestione numeri pilota:
+    // - Ferrari ufficiale: usa la mesh `numbers` SF-26 (originale per #44 Hamilton, atlante dinamico per #16 Leclerc)
+    // - GLB dedicato di scuderia con mesh `*_number_XX` (Red Bull #3, Mercedes #63, McLaren #1, Aston #14, Audi #27, Cadillac #11):
+    //   mantiene il numero nativo autentico quando il pilota coincide, e usa le decal 3D conformali per il compagno di squadra!
+    // - Tutte le altre scuderie (fallback pulito o GLB senza mesh numero dedicata): decal 3D dinamiche `#1..#87`.
+    const hasNativeNumberMeshes =
+      Array.isArray(ferrariNumberMeshes) && ferrariNumberMeshes.length > 0;
+    const useFerrariNativeAtlas = keepOriginalFerrariLivery && hasNativeNumberMeshes;
+    const useDedicatedNativeNumber =
+      isDedicatedNonFerrari &&
+      hasNativeNumberMeshes &&
+      Boolean(activeTemplate?.nativeDriverNumber) &&
+      driverInfo.number === activeTemplate.nativeDriverNumber;
+    const showNativeNumberMesh = useFerrariNativeAtlas || useDedicatedNativeNumber;
 
     if (Array.isArray(ferrariNumberMeshes)) {
       for (const mesh of ferrariNumberMeshes) {
-        mesh.visible = isFerrariRed;
+        mesh.visible = showNativeNumberMesh;
       }
     }
 
+    if (useFerrariNativeAtlas && ferrariNumbersMat) {
+      const isDefaultHamilton44 =
+        driverInfo.number === '44' &&
+        (!driverInfo.name || driverInfo.name.toLowerCase().includes('hamilton'));
+      if (isDefaultHamilton44 && originalNumbersMap) {
+        if (ferrariNumbersMat.map !== originalNumbersMap) {
+          ferrariNumbersMat.map = originalNumbersMap;
+          ferrariNumbersMat.needsUpdate = true;
+        }
+      } else {
+        const dynamicAtlas = getFerrariNumbersAtlasTexture({
+          driverNumber: driverInfo.number,
+          driverName: driverInfo.name || 'Charles Leclerc',
+          originalNumbersMap,
+        });
+        if (dynamicAtlas && ferrariNumbersMat.map !== dynamicAtlas) {
+          ferrariNumbersMat.map = dynamicAtlas;
+          ferrariNumbersMat.needsUpdate = true;
+        }
+      }
+    }
+
+    if (driverNumberDecals) {
+      driverNumberDecals.update({
+        teamId: canonicalTeamId,
+        driverNumber: driverInfo.number,
+        driverCode: driverInfo.code,
+        primaryColor: nextPrimary ?? liveryProfile.primaryColor,
+        wingColor: nextWing ?? liveryProfile.wingColor,
+        visible: !showNativeNumberMesh,
+      });
+    }
+
     if (wingWhiteMat) {
-      if (isFerrariRed && originalWingMap) {
+      if ((keepOriginalFerrariLivery || isDedicatedNonFerrari) && originalWingMap) {
         if (wingWhiteMat.map !== originalWingMap) {
           wingWhiteMat.map = originalWingMap;
           wingWhiteMat.needsUpdate = true;
@@ -2579,7 +3364,7 @@ export function createF1CarMesh(options = {}) {
     }
 
     if (driverColorMat) {
-      if (isFerrariRed) {
+      if (keepOriginalFerrariLivery || isDedicatedNonFerrari) {
         if (driverColorMat.map !== originalDriverColorMap) {
           driverColorMat.map = originalDriverColorMap ?? null;
           driverColorMat.needsUpdate = true;
@@ -2595,8 +3380,12 @@ export function createF1CarMesh(options = {}) {
     }
   };
 
-  const applyGlbTemplate = (template) => {
-    if (!template) return;
+  const applyGlbTemplate = (template, meta = {}) => {
+    if (!template || isDisposed) return;
+
+    activeTemplate = template;
+    activeTemplateIsDedicated = Boolean(meta.isDedicatedTeamModel);
+    activeTemplateSourceTeamId = meta.sourceTeamId || template.teamId || BASE_FALLBACK_TEAM_ID;
 
     if (contactShadowMesh) {
       contactShadowMesh.visible = true;
@@ -2611,21 +3400,26 @@ export function createF1CarMesh(options = {}) {
     lastTireVisualKey = '';
     lastSidewallCompound = '';
     helmetMesh = null;
+    driverNumberDecals = null;
 
     let paintMat = null;
     let originalPaintMap = null;
+    let originalPaintColorHex = 0xffffff;
     let wingWhiteMat = null;
     let originalWingMap = null;
     let driverColorMat = null;
     let originalDriverColorMap = null;
     let originalDriverColorHex = 0xffffff;
+    let ferrariNumbersMat = null;
+    let originalNumbersMap = null;
     const ferrariSponsorMeshes = [];
     const ferrariNumberMeshes = [];
 
     const resolveMaterial = (part) => {
-      if (part.matName === 'sf25_paints') {
+      if (part.matName === 'sf25_paints' || /_paints?(\.\d+)?$/i.test(part.matName)) {
         if (!paintMat) {
           originalPaintMap = part.material.map ?? null;
+          originalPaintColorHex = part.material.color ? part.material.color.getHex() : 0xffffff;
           paintMat = part.material.clone();
         }
         return paintMat;
@@ -2645,39 +3439,52 @@ export function createF1CarMesh(options = {}) {
         }
         return driverColorMat;
       }
+      if (isNumbersMaterialRole(part.matName)) {
+        if (!ferrariNumbersMat) {
+          originalNumbersMap = part.material.map ?? null;
+          ferrariNumbersMat = part.material.clone();
+        }
+        return ferrariNumbersMat;
+      }
       return part.material;
     };
 
     for (const part of template.bodyParts) {
-      if (!detailedCar && AI_SKIP_BODY_MATERIALS.has(part.matName)) continue;
+      if (!detailedCar && isAiSkipBodyRole(part.matName)) continue;
       const mesh = new THREE.Mesh(part.geometry, resolveMaterial(part));
       mesh.castShadow = part.castShadow && lodAllowShadows;
       mesh.receiveShadow = detailedCar && part.castShadow;
-      if (part.matName === 'sf25_decals' || part.matName === 'sf25_decals2') {
+      if (FERRARI_SPONSOR_MATERIALS.has(part.matName)) {
         mesh.renderOrder = 2;
         ferrariSponsorMeshes.push(mesh);
-      } else if (part.matName === 'numbers') {
+      } else if (isNumbersMaterialRole(part.matName)) {
         mesh.renderOrder = 3;
         ferrariNumberMeshes.push(mesh);
       }
       if (part.castShadow) {
         shadowCastingMeshes.push(mesh);
       }
-      if (!detailedCar && AI_DISTANT_HIDE_MATERIALS.has(part.matName)) {
+      // Non aggiunge `numbers` a distantDetailMeshes per non ri-mostrare mai la decal Ferrari su scuderie non-Ferrari
+      if (
+        !detailedCar &&
+        AI_DISTANT_HIDE_MATERIALS.has(part.matName) &&
+        !isNumbersMaterialRole(part.matName)
+      ) {
         mesh.visible = lodIsClose;
         distantDetailMeshes.push(mesh);
       }
       bodyGroup.add(mesh);
     }
 
+    const templatePivot = template.steeringPivot || STEERING_PIVOT;
     steeringWheelGroup = new THREE.Group();
     if (isCockpitView && detailedCar) {
       steeringWheelGroup.position.set(0, 0.670, 0.326);
     } else {
       steeringWheelGroup.position.set(
-        STEERING_PIVOT[0],
-        STEERING_PIVOT[1],
-        STEERING_PIVOT[2]
+        templatePivot[0],
+        templatePivot[1],
+        templatePivot[2]
       );
     }
     cockpitWheelOverlay = null;
@@ -2743,6 +3550,7 @@ export function createF1CarMesh(options = {}) {
     glbMaterials = {
       paintMat,
       originalPaintMap,
+      originalPaintColorHex,
       wingWhiteMat,
       originalWingMap,
       driverColorMat,
@@ -2750,6 +3558,8 @@ export function createF1CarMesh(options = {}) {
       originalDriverColorHex,
       ferrariSponsorMeshes,
       ferrariNumberMeshes,
+      ferrariNumbersMat,
+      originalNumbersMap,
     };
 
     if (paintMat) {
@@ -2770,10 +3580,92 @@ export function createF1CarMesh(options = {}) {
     bodyGroup.add(driverGroup);
     helmetMesh = driverGroup;
 
+    // Decal 3D numero pilota:
+    // - Sui GLB dedicati Sketchfab (`activeTemplateIsDedicated`) usa SOLO geometrie conformali
+    //   estratte dal modello (zero piani fluttuanti sopra pinne inclinate o numeri già stampati in texture).
+    // - Sulla scocca fallback pulita usa tutte e 3 le geometrie conformali muso+pinna L/R.
+    driverNumberDecals = createDriverNumberDecalsAssembly({
+      conformalGeometries: template.numberDecalGeometries || null,
+      anchors: template.numberDecalAnchors || null,
+      isProcedural: false,
+      conformalOnly: activeTemplateIsDedicated,
+    });
+    bodyGroup.add(driverNumberDecals.group);
+
     applyAppearanceState();
     attachNightLightsToBody(template);
     if (helmetMesh) {
       helmetMesh.visible = !isCockpitView;
+    }
+  };
+
+  const handleTemplateUpgrade = (template, meta = {}) => {
+    if (isDisposed || !template) return;
+    const currentTeamId = resolveCanonicalTeamId({
+      teamId: appearanceState.teamId,
+      primaryColor: appearanceState.primaryColor,
+      driverNumber: appearanceState.driverNumber,
+    });
+    // Non sovrascrive mai un modello dedicato già applicato con il fallback base
+    if (activeTemplateIsDedicated && !meta.isDedicatedTeamModel) return;
+    const isDedicated = Boolean(meta.isDedicatedTeamModel) && meta.sourceTeamId === currentTeamId;
+    applyGlbTemplate(template, {
+      isDedicatedTeamModel: isDedicated || currentTeamId === BASE_FALLBACK_TEAM_ID,
+      sourceTeamId: meta.sourceTeamId || template.teamId || BASE_FALLBACK_TEAM_ID,
+    });
+  };
+
+  const unregisterUpgradeListeners = () => {
+    FALLBACK_UPGRADE_LISTENERS.delete(handleTemplateUpgrade);
+    if (subscribedTeamId && TEAM_UPGRADE_LISTENERS.has(subscribedTeamId)) {
+      TEAM_UPGRADE_LISTENERS.get(subscribedTeamId).delete(handleTemplateUpgrade);
+    }
+    subscribedTeamId = null;
+  };
+
+  const bindTeamTemplate = (targetTeamId) => {
+    if (isDisposed) return;
+    const canonicalId = resolveCanonicalTeamId({
+      teamId: targetTeamId,
+      primaryColor: appearanceState.primaryColor,
+      driverNumber: appearanceState.driverNumber,
+    });
+
+    unregisterUpgradeListeners();
+    subscribedTeamId = canonicalId;
+    if (!TEAM_UPGRADE_LISTENERS.has(canonicalId)) {
+      TEAM_UPGRADE_LISTENERS.set(canonicalId, new Set());
+    }
+    TEAM_UPGRADE_LISTENERS.get(canonicalId).add(handleTemplateUpgrade);
+    if (canonicalId !== BASE_FALLBACK_TEAM_ID) {
+      FALLBACK_UPGRADE_LISTENERS.add(handleTemplateUpgrade);
+    }
+
+    const resolved = getResolvedCarTemplate(canonicalId);
+    if (resolved.template) {
+      const needsTemplateSwap =
+        activeTemplate !== resolved.template ||
+        activeTemplateIsDedicated !== resolved.isDedicatedTeamModel ||
+        activeTemplateSourceTeamId !== resolved.sourceTeamId;
+      if (needsTemplateSwap) {
+        applyGlbTemplate(resolved.template, resolved);
+      } else {
+        applyAppearanceState();
+      }
+      // Se stiamo usando il fallback, avvia comunque un check lazy per eventuale GLB dedicato nel manifest
+      if (!resolved.isDedicatedTeamModel && typeof window !== 'undefined') {
+        preloadTeamCarModel(canonicalId);
+      }
+    } else if (typeof window !== 'undefined') {
+      if (contactShadowMesh) {
+        contactShadowMesh.visible = false;
+      }
+      preloadTeamCarModel(canonicalId);
+      if (canonicalId !== BASE_FALLBACK_TEAM_ID) {
+        preloadTeamCarModel(BASE_FALLBACK_TEAM_ID);
+      }
+    } else {
+      buildProceduralBody();
     }
   };
 
@@ -2784,17 +3676,7 @@ export function createF1CarMesh(options = {}) {
     helmetMat,
   };
 
-  if (glbTemplate) {
-    applyGlbTemplate(glbTemplate);
-  } else if (typeof window !== 'undefined') {
-    if (contactShadowMesh) {
-      contactShadowMesh.visible = false;
-    }
-    pendingUpgrades.add(applyGlbTemplate);
-    ensureGlbTemplateLoaded();
-  } else {
-    buildProceduralBody();
-  }
+  bindTeamTemplate(initialTeamId);
 
   return {
     root,
@@ -2803,26 +3685,90 @@ export function createF1CarMesh(options = {}) {
     materials,
     wheels,
     setAppearance({
+      teamId: nextTeamId,
       primaryColor: nextPrimary,
       secondaryColor: nextSecondary,
       wingColor: nextWing,
       helmetColor: nextHelmet,
       driverNumber: nextNumber,
+      driverName: nextDriverName,
+      driverCode: nextDriverCode,
       roughness,
       metalness,
     } = {}) {
+      const prevTeamId = appearanceState.teamId;
       if (nextPrimary !== undefined) appearanceState.primaryColor = nextPrimary;
       if (nextSecondary !== undefined) appearanceState.secondaryColor = nextSecondary;
       if (nextWing !== undefined) appearanceState.wingColor = nextWing;
       if (nextHelmet !== undefined) appearanceState.helmetColor = nextHelmet;
-      if (nextNumber !== undefined) appearanceState.driverNumber = nextNumber;
+      if (nextNumber !== undefined) {
+        appearanceState.driverNumber = normalizeDriverNumber(
+          nextNumber,
+          nextTeamId || appearanceState.teamId
+        );
+      }
+      if (nextDriverName !== undefined) appearanceState.driverName = nextDriverName;
+      if (nextDriverCode !== undefined) appearanceState.driverCode = nextDriverCode;
       if (typeof roughness === 'number' && Number.isFinite(roughness)) {
         appearanceState.roughness = roughness;
       }
       if (typeof metalness === 'number' && Number.isFinite(metalness)) {
         appearanceState.metalness = metalness;
       }
-      applyAppearanceState();
+
+      const resolvedNextTeam = resolveCanonicalTeamId({
+        teamId: nextTeamId ?? appearanceState.teamId,
+        primaryColor: appearanceState.primaryColor,
+        driverNumber: appearanceState.driverNumber,
+      });
+      appearanceState.teamId = resolvedNextTeam;
+
+      if (resolvedNextTeam !== prevTeamId) {
+        bindTeamTemplate(resolvedNextTeam);
+      } else {
+        applyAppearanceState();
+      }
+    },
+    /**
+     * Restituisce metadati di livrea, template multi-team e decal numeri pilota (diagnostica / test).
+     */
+    getLiveryMetadata() {
+      const canonicalTeamId = resolveCanonicalTeamId({
+        teamId: appearanceState.teamId,
+        primaryColor: appearanceState.primaryColor,
+        driverNumber: appearanceState.driverNumber,
+      });
+      const driverInfo = resolveDriverInfo({
+        driverNumber: appearanceState.driverNumber,
+        driverName: appearanceState.driverName,
+        driverCode: appearanceState.driverCode,
+        teamId: canonicalTeamId,
+      });
+      const sponsorMeshes = glbMaterials?.ferrariSponsorMeshes || [];
+      const numberMeshes = glbMaterials?.ferrariNumberMeshes || [];
+      return {
+        teamId: canonicalTeamId,
+        driverNumber: driverInfo.number,
+        driverCode: driverInfo.code,
+        isDedicatedTeamModel: activeTemplateIsDedicated,
+        templateSourceTeamId: activeTemplateSourceTeamId,
+        usesGlbTemplate: Boolean(activeTemplate),
+        usesCleanFallbackLivery:
+          Boolean(activeTemplate) &&
+          !activeTemplateIsDedicated &&
+          canonicalTeamId !== BASE_FALLBACK_TEAM_ID,
+        ferrariSponsorsVisible: sponsorMeshes.some((m) => m.visible),
+        ferrariNativeNumbersVisible: numberMeshes.some((m) => m.visible),
+        dynamicNumberDecalsVisible: Boolean(driverNumberDecals?.group?.visible),
+        usesConformalNumberDecals: Boolean(driverNumberDecals?.usesConformalGeometry),
+      };
+    },
+    /**
+     * Deregistra i listener di upgrade asincrono quando la vettura viene rimossa dalla scena.
+     */
+    dispose() {
+      isDisposed = true;
+      unregisterUpgradeListeners();
     },
     /**
      * Nasconde il casco in visuale prima persona e mostra i guanti pilota sul volante.
@@ -2836,14 +3782,11 @@ export function createF1CarMesh(options = {}) {
         cockpitWheelOverlay.setVisibleInCockpit(isCockpitView);
       }
       if (cockpitWheelOverlay && detailedCar && steeringWheelGroup) {
+        const pivot = activeTemplate?.steeringPivot || STEERING_PIVOT;
         if (isCockpitView) {
           steeringWheelGroup.position.set(0, 0.670, 0.326);
         } else {
-          steeringWheelGroup.position.set(
-            STEERING_PIVOT[0],
-            STEERING_PIVOT[1],
-            STEERING_PIVOT[2]
-          );
+          steeringWheelGroup.position.set(pivot[0], pivot[1], pivot[2]);
         }
       }
     },

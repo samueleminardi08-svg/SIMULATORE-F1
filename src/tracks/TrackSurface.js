@@ -9,6 +9,7 @@
 
 import { buildPitLaneData, queryPitLane } from './PitLaneGeometry.js';
 import { computeTrackRacingLine } from '../ai/RacingLineSolver.js';
+import { getRealRacelineData } from '../ai/data/realRacelines.js';
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -295,7 +296,7 @@ export function createTrackSurface(trackData, sampleCount = 1600) {
   };
 
   surfaceObj.pitLane = buildPitLaneData(surfaceObj, trackData);
-  surfaceObj.racingLine = computeTrackRacingLine(surfaceObj);
+  surfaceObj.racingLine = computeTrackRacingLine(surfaceObj, getRealRacelineData(trackData?.id));
   return surfaceObj;
 }
 

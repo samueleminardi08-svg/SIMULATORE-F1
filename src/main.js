@@ -26,6 +26,7 @@ import { SceneManager } from './rendering/SceneManager.js';
 import { preloadF1CarModel } from './cars/CarModel3D.js';
 import { initGraphicsDebugPane } from './rendering/GraphicsDebugPane.js';
 import { loadDefaultCameraMode } from './rendering/CameraController.js';
+import { loadDynamicRacingLineMode } from './rendering/DynamicRacingLine.js';
 import {
   getNightQualityConfig,
   loadSavedNightQuality,
@@ -100,10 +101,12 @@ function initGame() {
   const initialNightQuality = loadSavedNightQuality();
   const initialSkyPreset = loadSavedSkyPresetOption();
   const initialCameraMode = loadDefaultCameraMode();
+  const initialRacingLineMode = loadDynamicRacingLineMode();
   const sceneManager = new SceneManager(canvas, activeTrack, {
     nightQuality: initialNightQuality,
     skyPreset: initialSkyPreset,
     defaultCameraMode: initialCameraMode,
+    racingLineMode: initialRacingLineMode,
     onNightQualityAutoFallback: (nextQuality, info = {}) => {
       // Il fallback automatico vale per la sessione corrente senza sovrascrivere la preferenza salvata dall'utente
       const label = getNightQualityConfig(nextQuality).label;
@@ -585,6 +588,7 @@ function initGame() {
     skyPreset: initialSkyPreset,
     physicsSettings: initialPhysicsSettings,
     defaultCameraMode: initialCameraMode,
+    racingLineMode: initialRacingLineMode,
     keybindings: initialKeybindings,
     onKeybindingsChange: (nextBindings) => {
       inputManager.setKeybindings(nextBindings);
@@ -597,6 +601,9 @@ function initGame() {
     onDefaultCameraChange: (nextCamId) => {
       const mode = sceneManager.setCameraMode(nextCamId);
       hudOverlay?.setCameraMode(mode);
+    },
+    onRacingLineModeChange: (nextMode) => {
+      sceneManager.setRacingLineMode(nextMode);
     },
     onPhysicsSettingsChange: (nextPhysics) => {
       if (!roomManager.isClient()) {
@@ -884,6 +891,19 @@ function initGame() {
   let perfWindowStart = 0;
   let perfSamples = [];
 
+  const debugTelemetryEnabled = Boolean(import.meta.env?.DEV) && typeof window !== 'undefined';
+  let debugFpsFrames = 0;
+  let debugFpsWindowStart = 0;
+  if (debugTelemetryEnabled) {
+    window.__F1_DEBUG__ = {
+      fps: 0,
+      botCollisions: 0,
+      botOffTrack: 0,
+      activeOvertakes: 0,
+      avgLateralSpread: 0,
+    };
+  }
+
   let wasMenuOpen = menuManager.isOpen;
   const gameLoop = new GameLoop({
     onSimulationStep: (dt) => {
@@ -1046,6 +1066,27 @@ function initGame() {
           pitLaneMapHud.render(worldState, activePlayerId);
         }
         hudOverlay.render(worldState, activePlayerId);
+      }
+
+      if (debugTelemetryEnabled && window.__F1_DEBUG__) {
+        const now = performance.now();
+        if (debugFpsWindowStart === 0) {
+          debugFpsWindowStart = now;
+        }
+        debugFpsFrames += 1;
+        const elapsedMs = now - debugFpsWindowStart;
+        if (elapsedMs >= 500) {
+          window.__F1_DEBUG__.fps = Number(((debugFpsFrames * 1000) / elapsedMs).toFixed(1));
+          debugFpsFrames = 0;
+          debugFpsWindowStart = now;
+        }
+        const bt = worldState.botTelemetry;
+        if (bt) {
+          window.__F1_DEBUG__.botCollisions = bt.botCollisions;
+          window.__F1_DEBUG__.botOffTrack = bt.botOffTrack;
+          window.__F1_DEBUG__.activeOvertakes = bt.activeOvertakes;
+          window.__F1_DEBUG__.avgLateralSpread = bt.avgLateralSpread;
+        }
       }
 
       if (perfLogEnabled) {

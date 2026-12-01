@@ -526,10 +526,14 @@ export class GarageScene3D {
 
   _buildShowcaseCar() {
     this.mainCar = createF1CarMesh({
+      teamId: 'ferrari',
       primaryColor: '#dc0000',
       accentColor: '#111318',
       wingColor: '#f8fafc',
-      helmetColor: '#18181b',
+      helmetColor: '#ef4444',
+      driverNumber: 16,
+      driverName: 'Charles Leclerc',
+      driverCode: 'LEC',
     });
     this.mainCar.root.position.set(0, 0.012, 0);
     this.mainCar.root.rotation.y = -0.58;
@@ -539,7 +543,18 @@ export class GarageScene3D {
 
   updateAppearance(appearance = {}) {
     if (this.mainCar) {
-      this.mainCar.setAppearance(appearance);
+      this.mainCar.setAppearance({
+        teamId: appearance.teamId,
+        primaryColor: appearance.primaryColor,
+        secondaryColor: appearance.secondaryColor,
+        wingColor: appearance.wingColor,
+        helmetColor: appearance.helmetColor,
+        driverNumber: appearance.driverNumber,
+        driverName: appearance.driverName,
+        driverCode: appearance.driverCode,
+        roughness: appearance.roughness,
+        metalness: appearance.metalness,
+      });
     }
     const accentHex = appearance?.primaryColor || '#dc0000';
     if (this.teamAccentSpot) {

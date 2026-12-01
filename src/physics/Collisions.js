@@ -208,8 +208,9 @@ function updateCarLocalVelocityFromWorld(car) {
 /**
  * Risolve le collisioni elastiche/anelastiche tra tutte le monoposto in pista (Step 6).
  * @param {Record<string, object>} carsMap
+ * @param {(carA: object, carB: object, details: { overlapDepth: number, impactSpeed: number, colLocalLeft: number, colLocalFwd: number }) => void} [onCollision]
  */
-export function resolveCarToCarCollisions(carsMap) {
+export function resolveCarToCarCollisions(carsMap, onCollision = null) {
   const cars = Object.values(carsMap);
   const count = cars.length;
   if (count < 2) return;
@@ -276,13 +277,21 @@ export function resolveCarToCarCollisions(carsMap) {
       carB.x += colNx * halfPush;
       carB.z += colNz * halfPush;
 
-      // FIA Art. 33.3 "justifiable reason": registra contatto recente per esentare chi viene spinto fuori pista
-      carA.recentCarContactTimer = 1.8;
-      carB.recentCarContactTimer = 1.8;
-
       const relVx = carB.vx - carA.vx;
       const relVz = carB.vz - carA.vz;
       const velAlongNormal = relVx * colNx + relVz * colNz;
+
+      // FIA Art. 33.3 "justifiable reason": registra contatto recente per esentare chi viene spinto fuori pista
+      carA.recentCarContactTimer = 1.8;
+      carB.recentCarContactTimer = 1.8;
+      if (onCollision) {
+        onCollision(carA, carB, {
+          overlapDepth,
+          impactSpeed: Math.max(0, -velAlongNormal),
+          colLocalLeft,
+          colLocalFwd,
+        });
+      }
 
       if (velAlongNormal < 0) {
         const impulse = -(1 + restitution) * velAlongNormal * 0.5;
