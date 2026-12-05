@@ -36,8 +36,21 @@ for (const track of CALENDAR_2026_TRACKS) {
   if (!grandstandsGroup) {
     throw new Error(`Track ${track.id}: gruppo TrackGrandstands mancante!`);
   }
+  const brakingBoardsGroup = propsGroup.getObjectByName('TrackBrakingBoards');
+  if (!brakingBoardsGroup || brakingBoardsGroup.children.length === 0) {
+    throw new Error(`Track ${track.id}: gruppo TrackBrakingBoards mancante o vuoto!`);
+  }
 
   const layout = computeTrackPropsLayout(trackSurface, resolvedBiome, track);
+  if (layout.grandstands.length !== 0) {
+    throw new Error(`Track ${track.id}: attesi 0 spalti (grandstands), trovati ${layout.grandstands.length}`);
+  }
+  if (!resolvedBiome.isNight && layout.streetLamps.length !== 0) {
+    throw new Error(`Track ${track.id}: pista non notturna deve avere 0 lampioni, trovati ${layout.streetLamps.length}`);
+  }
+  if (resolvedBiome.isNight && layout.streetLamps.length === 0) {
+    throw new Error(`Track ${track.id}: pista notturna deve avere lampioni (> 0)`);
+  }
   const buckets = [
     ['grandstands', layout.grandstands, 1.5],
     ['catchFences', layout.catchFences, 0.3],
@@ -72,11 +85,33 @@ for (const track of CALENDAR_2026_TRACKS) {
     }
   }
 
+  for (const board of layout.brakingBoards || []) {
+    totalInstances++;
+    const check = queryTrackSurface(trackSurface, board.x, board.z);
+    const inPit = isInsidePitFootprint(trackSurface.pitLane, board.x, board.z, 2.5);
+    const safeBar = check.barrierHalfWidth ?? trackSurface.barrierHalfWidth;
+    const badRunoff =
+      board.mountMode === 'runoff' &&
+      (check.surface !== 'grass' ||
+        check.absOffset < check.halfTrackWidth + 0.5 ||
+        check.absOffset > safeBar - 0.65);
+    const badBarrier =
+      board.mountMode === 'barrier' && check.absOffset < safeBar + 0.04;
+    if (check.surface === 'asphalt' || check.surface === 'kerb' || check.inPitLane || inPit || badRunoff || badBarrier) {
+      trackCollisions++;
+      totalCollisions++;
+      console.error(
+        `[COLLISIONE] ${track.id} (brakingBoards ${board.distanceMeters}m ${board.mountMode}): surface=${check.surface}, inPit=${check.inPitLane || inPit}, absOffset=${check.absOffset.toFixed(2)}, safeBar=${safeBar.toFixed(2)}`
+      );
+    }
+  }
+
   built.disposePbr?.();
 
   console.log(
     `${track.id.padEnd(20)} | ${resolvedBiome.biomeId.padEnd(16)} | veg=${resolvedBiome.vegetationProfile.padEnd(8)} | ` +
       `GS=${String(layout.grandstands.length).padStart(1)} CF=${String(layout.catchFences.length).padStart(3)} ` +
+      `BB=${String((layout.brakingBoards || []).length).padStart(2)} ` +
       `LP=${String(layout.streetLamps.length).padStart(2)} TR=${String(layout.trees.length).padStart(3)} ` +
       `FN=${String(layout.ferns.length).padStart(3)} GR=${String(layout.grass.length).padStart(3)} ` +
       `RK=${String(layout.rocks.length).padStart(2)} | coll=${trackCollisions}`

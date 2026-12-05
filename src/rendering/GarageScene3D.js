@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { createF1CarMesh } from '../cars/CarModel3D.js';
+import { createDriverHelmetAssembly } from '../cars/DriverModel3D.js';
 
 function hash2D(ix, iy) {
   let h = ix * 374761393 + iy * 668265263;
@@ -195,6 +196,7 @@ export class GarageScene3D {
 
     this._buildEnvironment();
     this._buildShowcaseCar();
+    this._buildHelmetPedestal();
   }
 
   _buildEnvironment() {
@@ -530,15 +532,107 @@ export class GarageScene3D {
       primaryColor: '#dc0000',
       accentColor: '#111318',
       wingColor: '#f8fafc',
-      helmetColor: '#ef4444',
       driverNumber: 16,
       driverName: 'Charles Leclerc',
       driverCode: 'LEC',
     });
     this.mainCar.root.position.set(0, 0.012, 0);
     this.mainCar.root.rotation.y = -0.58;
-    this.mainCar.setCockpitView(true);
+    this.mainCar.setCockpitView(false);
+    this.mainCar.setDriverVisible(false);
     this.group.add(this.mainCar.root);
+  }
+
+  _buildHelmetPedestal() {
+    const pedestalGroup = new THREE.Group();
+    pedestalGroup.name = 'GarageHelmetDisplayPedestal';
+    pedestalGroup.position.set(1.68, 0.008, 1.56);
+
+    const baseCarbonMat = new THREE.MeshStandardMaterial({
+      color: 0x0e121a,
+      roughness: 0.32,
+      metalness: 0.58,
+    });
+    const brushedMetalMat = new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      roughness: 0.24,
+      metalness: 0.85,
+    });
+    this.helmetPedestalLedMat = new THREE.MeshStandardMaterial({
+      color: 0xdc0000,
+      emissive: 0xdc0000,
+      emissiveIntensity: 0.9,
+      roughness: 0.25,
+      metalness: 0.4,
+    });
+
+    // Plinto inferiore + anello LED scuderia
+    const plinth = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.27, 0.045, 32),
+      baseCarbonMat
+    );
+    plinth.position.y = 0.0225;
+    plinth.castShadow = true;
+    plinth.receiveShadow = true;
+    pedestalGroup.add(plinth);
+
+    const ledRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.245, 0.008, 10, 48),
+      this.helmetPedestalLedMat
+    );
+    ledRing.rotation.x = Math.PI / 2;
+    ledRing.position.y = 0.046;
+    pedestalGroup.add(ledRing);
+
+    // Colonna rastremata carbonio + collare superiore metallico
+    const column = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055, 0.095, 0.90, 24),
+      baseCarbonMat
+    );
+    column.position.y = 0.49;
+    column.castShadow = true;
+    pedestalGroup.add(column);
+
+    const collar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.115, 0.070, 0.045, 24),
+      brushedMetalMat
+    );
+    collar.position.y = 0.955;
+    pedestalGroup.add(collar);
+
+    const upperLed = new THREE.Mesh(
+      new THREE.TorusGeometry(0.115, 0.005, 8, 36),
+      this.helmetPedestalLedMat
+    );
+    upperLed.rotation.x = Math.PI / 2;
+    upperLed.position.y = 0.978;
+    pedestalGroup.add(upperLed);
+
+    // Supporto inclinato + Casco F1 standard neutro (carbonio/bianco lucido con visiera scura)
+    const pedestalTopY = 0.985;
+    const pedestalScale = 1.24;
+    this.helmetPedestalAssembly = createDriverHelmetAssembly({
+      detailed: true,
+      forPedestal: true,
+      onLayoutChange: ({ bottomOffsetY }) => {
+        if (this.helmetPedestalAssembly?.group) {
+          this.helmetPedestalAssembly.group.position.y =
+            pedestalTopY + (bottomOffsetY ?? 0.135) * pedestalScale;
+        }
+      },
+    });
+    this.helmetPedestalAssembly.group.position.set(0, pedestalTopY + 0.135 * pedestalScale, 0);
+    this.helmetPedestalAssembly.group.scale.setScalar(pedestalScale);
+    this.helmetPedestalAssembly.group.rotation.set(-0.06, 0.56, 0);
+    pedestalGroup.add(this.helmetPedestalAssembly.group);
+
+    // Luce dedicata per esaltare visiera iridium e livrea del casco in Garage
+    const helmetSpot = new THREE.PointLight(0xffffff, 2.2, 4.5, 1.6);
+    helmetSpot.position.set(0.45, 1.85, 0.65);
+    pedestalGroup.add(helmetSpot);
+
+    this.helmetPedestalGroup = pedestalGroup;
+    this.group.add(pedestalGroup);
   }
 
   updateAppearance(appearance = {}) {
@@ -548,7 +642,6 @@ export class GarageScene3D {
         primaryColor: appearance.primaryColor,
         secondaryColor: appearance.secondaryColor,
         wingColor: appearance.wingColor,
-        helmetColor: appearance.helmetColor,
         driverNumber: appearance.driverNumber,
         driverName: appearance.driverName,
         driverCode: appearance.driverCode,
@@ -556,7 +649,19 @@ export class GarageScene3D {
         metalness: appearance.metalness,
       });
     }
+    if (this.helmetPedestalAssembly) {
+      this.helmetPedestalAssembly.update({
+        teamId: appearance.teamId,
+        driverNumber: appearance.driverNumber,
+        driverName: appearance.driverName,
+        driverCode: appearance.driverCode,
+      });
+    }
     const accentHex = appearance?.primaryColor || '#dc0000';
+    if (this.helmetPedestalLedMat) {
+      this.helmetPedestalLedMat.color.set(accentHex);
+      this.helmetPedestalLedMat.emissive.set(accentHex);
+    }
     if (this.teamAccentSpot) {
       this.teamAccentSpot.color.set(accentHex);
     }

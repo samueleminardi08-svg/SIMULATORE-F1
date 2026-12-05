@@ -13,7 +13,7 @@ import {
 } from '../config/constants.js';
 import { getDifficultyConfig } from '../config/difficulty.js';
 import { queryTrackSurface } from '../tracks/TrackSurface.js';
-import { createInitialAeroTireState, updateAeroAndTires } from './AeroAndTires.js';
+import { createInitialAeroTireState, resetWheelLockupState, updateAeroAndTires } from './AeroAndTires.js';
 import { createInitialSuspensionState, updateSuspension } from './Suspension.js';
 import { stepVirtualInput } from '../input/VirtualInputFilter.js';
 
@@ -72,8 +72,7 @@ function handleAutoPitBoxControl(car, input, dt, trackSurface, pitQuery) {
     car.steerInput = 0;
     car.surface = 'pitlane';
     if (car.aeroTire) {
-      car.aeroTire.wheelLockup = false;
-      car.aeroTire.highSpeedBraking = false;
+      resetWheelLockupState(car.aeroTire);
     }
 
     const prevX = car.x;
@@ -185,8 +184,7 @@ function handleAutoPitBoxControl(car, input, dt, trackSurface, pitQuery) {
     car.gearLabel = 'N';
     car.rpm += (cfg.idleRpm - car.rpm) * Math.min(1, 10 * dt);
     if (car.aeroTire) {
-      car.aeroTire.wheelLockup = false;
-      car.aeroTire.highSpeedBraking = false;
+      resetWheelLockupState(car.aeroTire);
     }
     updateSuspension(car, 0, 0, dt);
     return true;
@@ -330,6 +328,13 @@ export function createInitialCarState(
     brakeInput: 0,
     steerInput: 0,
     surface: 'asphalt',                   // 'asphalt' | 'pitlane' | 'kerb' | 'grass'
+    smoothedSurfaceGrip: 1.0,             // transizione continua grip superficie (asfalto <-> cordolo <-> erba)
+    smoothedTractionMult: 1.0,            // transizione continua trazione superficie
+    smoothedBrakeMult: 1.0,               // transizione continua attrito frenante superficie
+    wheelSpinSlip: 0,                     // inerzia slittamento trazione posteriore (0..1)
+    lastLongAccel: 0,                     // accelerazione longitudinale ultimo tick (m/s^2)
+    lastLatAccel: 0,                      // accelerazione laterale ultimo tick (m/s^2)
+    effectiveGripFactor: 1.0,             // fattore grip combinato effettivo del tick corrente
     pitState: 'ON_TRACK',                 // stato pit lane / auto-posizionamento box
     pitLimiterActive: false,              // limitatore automatico 60/80 km/h attivo in pit lane
     pitLimitKmh: 80,                      // limite pit lane FIA 2026 del circuito corrente
@@ -475,12 +480,41 @@ export function stepCarPhysics(
   const rainPhysEnabled = difficultyProps?.rainPhysicsEnabled !== false;
   const aeroEnabled = difficultyProps?.aerodynamicsEnabled !== false;
 
-  const effectiveSurfaceGrip =
+  const targetSurfaceGrip =
     car.surface === 'grass'
       ? Math.max(surfaceProps.gripMultiplier, difficultyProps.minGrassGrip)
       : car.surface === 'kerb' && !offTrackEnabled
         ? 1.0
         : surfaceProps.gripMultiplier;
+  const targetTractionMult =
+    car.surface === 'grass'
+      ? Math.max(surfaceProps.tractionMultiplier, difficultyProps.minGrassGrip)
+      : car.surface === 'kerb' && !offTrackEnabled
+        ? 1.0
+        : surfaceProps.tractionMultiplier;
+  const targetBrakeMult =
+    car.surface === 'grass'
+      ? Math.max(surfaceProps.brakeMultiplier, difficultyProps.minGrassGrip)
+      : car.surface === 'kerb' && !offTrackEnabled
+        ? 1.0
+        : surfaceProps.brakeMultiplier;
+
+  // Transizione continua della superficie (asfalto <-> cordolo <-> erba senza scatti istantanei)
+  if (!Number.isFinite(car.smoothedSurfaceGrip)) car.smoothedSurfaceGrip = targetSurfaceGrip;
+  if (!Number.isFinite(car.smoothedTractionMult)) car.smoothedTractionMult = targetTractionMult;
+  if (!Number.isFinite(car.smoothedBrakeMult)) car.smoothedBrakeMult = targetBrakeMult;
+  if (!Number.isFinite(car.wheelSpinSlip)) car.wheelSpinSlip = 0;
+
+  const gainRate = adv.surfaceTransitionGainRate ?? 5.5;
+  const lossRate = adv.surfaceTransitionLossRate ?? 13.0;
+  const surfGripAlpha = 1 - Math.exp(-(targetSurfaceGrip > car.smoothedSurfaceGrip ? gainRate : lossRate) * dt);
+  const surfTracAlpha = 1 - Math.exp(-(targetTractionMult > car.smoothedTractionMult ? gainRate : lossRate) * dt);
+  const surfBrakeAlpha = 1 - Math.exp(-(targetBrakeMult > car.smoothedBrakeMult ? gainRate : lossRate) * dt);
+  car.smoothedSurfaceGrip += (targetSurfaceGrip - car.smoothedSurfaceGrip) * surfGripAlpha;
+  car.smoothedTractionMult += (targetTractionMult - car.smoothedTractionMult) * surfTracAlpha;
+  car.smoothedBrakeMult += (targetBrakeMult - car.smoothedBrakeMult) * surfBrakeAlpha;
+
+  const effectiveSurfaceGrip = car.smoothedSurfaceGrip;
   const effectiveExtraRollingDrag =
     car.surface === 'grass'
       ? surfaceProps.extraRollingDrag * difficultyProps.grassDragMultiplier
@@ -498,7 +532,7 @@ export function stepCarPhysics(
   let lateralSpeed = car.vx * leftOldX + car.vz * leftOldZ;
   const prevForwardSpeed = forwardSpeed;
 
-  // 2. Aerodinamica, mescole reali, graining/blistering, bloccaggio e frenata brusca
+  // 2. Aerodinamica, mescole reali, carico per-ruota, contaminazione off-track e bloccaggio con isteresi
   updateAeroAndTires(car, input, dt, surfaceProps, weatherProps, difficultyProps);
 
   const rawWeatherGrip =
@@ -508,6 +542,9 @@ export function stepCarPhysics(
     : 1.0;
   const tireFactor = car.aeroTire.tireGripFactor;
   const aeroBonus = car.aeroTire.aeroGripBonus;
+  const contaminationGrip = car.aeroTire.contaminationGripFactor ?? 1.0;
+  const contaminationTraction = car.aeroTire.contaminationTractionFactor ?? 1.0;
+  const contamLevel = car.aeroTire.contaminationLevel ?? 0;
 
   // 3. Aggiornamento cambio automatico e giri motore (RPM)
   updateAutomaticGearbox(
@@ -527,8 +564,55 @@ export function stepCarPhysics(
   const steerRate = isHumanKeyboard ? baseSteerRate * 2.1 : baseSteerRate;
   car.steerAngle += (targetSteerAngle - car.steerAngle) * Math.min(1, steerRate * dt);
 
-  // 5. Forze longitudinali (trazione motore, frenata con effetto pioggia/bloccaggio, drag aero)
+  // 5. Cerchio d'aderenza combinato (longitudinale/laterale) + inerzia slittamento trazione
   const absFwd = Math.abs(forwardSpeed);
+  const slipAngleRad = Math.atan2(Math.abs(lateralSpeed), Math.max(2.0, absFwd));
+  const baseMaxLatEstimate = Math.max(
+    10.0,
+    cfg.maxLateralAccel * effectiveSurfaceGrip * weatherGrip * tireFactor * contaminationGrip * aeroBonus
+  );
+  const latAccelUtil = clamp(Math.abs(car.lastLatAccel ?? 0) / baseMaxLatEstimate, 0, 1.05);
+  const slideUtil = clamp(Math.max(latAccelUtil * 0.82, slipAngleRad / 0.42), 0, 0.96);
+  // Quota di trazione longitudinale residua sul cerchio d'aderenza quando la vettura sta scivolando
+  const longCircleFactor = Math.sqrt(Math.max(0.18, 1.0 - slideUtil * slideUtil * 0.86));
+
+  // Inerzia di wheelspin posteriore: se si rientra dall'erba scivolando o su gomme sporche a gas aperto,
+  // le posteriori continuano a pattinare invece di aggrapparsi istantaneamente
+  const tcAssistLevel = clamp(difficultyProps?.tractionControl ?? 0, 0, 1);
+  const tcOff = Boolean(difficultyProps?.tractionControlOff) && !car.isBot;
+  if (throttleAmount > 0.12 && forwardSpeed >= -0.2 && car.gear >= 1) {
+    const gearMultNow = cfg.gearAccelMultipliers[car.gear] ?? 1.0;
+    const rearTractionBudget =
+      car.smoothedTractionMult * weatherGrip * tireFactor * contaminationTraction * longCircleFactor;
+    const demandScale = 0.72 + 0.45 * clamp(slipAngleRad / 0.35, 0, 1);
+    const rearDemand = throttleAmount * clamp(gearMultNow, 0.65, 1.35) * demandScale;
+    const tcMargin = 1.0 + tcAssistLevel * 0.32;
+    const lowGripOrSlide =
+      car.surface === 'grass' ||
+      contamLevel > 0.12 ||
+      slipAngleRad > 0.14 ||
+      (tcOff && Math.abs(car.steerAngle) > 0.08 && forwardSpeed < 54.0);
+
+    if (lowGripOrSlide && rearDemand > rearTractionBudget * tcMargin) {
+      const targetSpin = clamp(
+        (rearDemand - rearTractionBudget * tcMargin) * (tcOff ? 1.55 : 1.15) +
+          (car.surface === 'grass' ? 0.25 : 0) +
+          contamLevel * 0.22,
+        0,
+        1
+      );
+      const spinBuildRate = targetSpin > car.wheelSpinSlip ? 5.2 : 2.6;
+      car.wheelSpinSlip += (targetSpin - car.wheelSpinSlip) * Math.min(1, spinBuildRate * dt);
+    } else {
+      // Decadimento inerziale dello slip (più lento se si tiene giù il gas su gomme sporche)
+      const spinDecayRate = throttleAmount > 0.5 && contamLevel > 0.15 ? 2.1 : 5.4;
+      car.wheelSpinSlip = Math.max(0, car.wheelSpinSlip - spinDecayRate * dt);
+    }
+  } else {
+    car.wheelSpinSlip = Math.max(0, car.wheelSpinSlip - 6.8 * dt);
+  }
+
+  // Forze longitudinali (trazione motore, frenata per-ruota mu_peak/mu_slide, drag aero)
   const effectiveDragCoeff =
     (aeroEnabled ? cfg.aeroDragCoeff : cfg.aeroDragCoeff * 0.65) +
     (rainPhysEnabled ? weatherProps.extraDrag * difficultyProps.rainGripPenaltyMultiplier : 0);
@@ -545,39 +629,50 @@ export function stepCarPhysics(
       driveAccel =
         cfg.maxBrakeDecel *
         Math.pow(throttleAmount, 0.85) *
-        surfaceProps.brakeMultiplier *
+        car.smoothedBrakeMult *
         weatherGrip *
-        tireFactor;
+        tireFactor *
+        contaminationGrip;
     } else if (car.gear >= 1) {
       const gearMult = cfg.gearAccelMultipliers[car.gear];
       const gearTop = cfg.gearTopSpeeds[car.gear];
       const speedRatio = clamp(forwardSpeed / gearTop, 0, 1);
       const torqueCurve = speedRatio < 0.92 ? 0.85 + 0.25 * Math.sin(speedRatio * Math.PI) : Math.max(0, (1 - speedRatio) * 10);
+      const spinTractionDrop = 1.0 - 0.44 * car.wheelSpinSlip;
       driveAccel =
         cfg.baseEngineAccel *
         throttleAmount *
         gearMult *
         torqueCurve *
-        surfaceProps.tractionMultiplier *
+        car.smoothedTractionMult *
         weatherGrip *
         tireFactor *
+        contaminationTraction *
+        longCircleFactor *
+        spinTractionDrop *
         (car.accelMultiplier ?? 1.0);
     }
   } else if (brakeAmount > 0.01 && throttleAmount <= 0.01) {
     if (forwardSpeed > 0.25) {
-      const lockPenalty = car.aeroTire.wheelLockup ? adv.lockupBrakePenalty : 1.0;
+      const lockBrakeRatio =
+        car.aeroTire.lockedBrakeFrictionRatio ??
+        (car.aeroTire.wheelLockup ? adv.lockupBrakePenalty : 1.0);
+      const brakeCircle = Math.sqrt(Math.max(0.68, 1.0 - slideUtil * slideUtil * 0.34));
       const aeroBrakeBoost = 0.88 + 0.14 * (aeroBonus - 1.0);
       const progressiveBrake = Math.pow(brakeAmount, 0.85);
       driveAccel =
         -cfg.maxBrakeDecel *
         progressiveBrake *
-        surfaceProps.brakeMultiplier *
+        car.smoothedBrakeMult *
         weatherGrip *
         tireFactor *
+        contaminationGrip *
         aeroBrakeBoost *
-        lockPenalty;
+        brakeCircle *
+        lockBrakeRatio;
     } else if (forwardSpeed > -cfg.maxReverseSpeed && backward) {
-      driveAccel = -cfg.reverseAccel * brakeAmount * surfaceProps.tractionMultiplier * weatherGrip;
+      driveAccel =
+        -cfg.reverseAccel * brakeAmount * car.smoothedTractionMult * weatherGrip * contaminationTraction;
     }
   }
 
@@ -589,8 +684,7 @@ export function stepCarPhysics(
       const autoLimiterBrake = 52.0 * dt;
       forwardSpeed = Math.max(pitLimitMs, forwardSpeed - autoLimiterBrake);
       if (car.aeroTire) {
-        car.aeroTire.wheelLockup = false;
-        car.aeroTire.highSpeedBraking = false;
+        resetWheelLockupState(car.aeroTire);
       }
     } else if (forwardSpeed > pitLimitMs) {
       forwardSpeed = pitLimitMs;
@@ -610,8 +704,7 @@ export function stepCarPhysics(
       forwardSpeed = Math.max(car.pitExitGateMaxSpeedMs, forwardSpeed - gateBrake);
     }
     if (car.aeroTire) {
-      car.aeroTire.wheelLockup = false;
-      car.aeroTire.highSpeedBraking = false;
+      resetWheelLockupState(car.aeroTire);
     }
   }
 
@@ -625,17 +718,41 @@ export function stepCarPhysics(
     : maxTopSpeed;
   forwardSpeed = clamp(forwardSpeed, -cfg.maxReverseSpeed, effectiveMaxSpeed);
   const longitudinalAccel = (forwardSpeed - prevForwardSpeed) / dt;
+  car.lastLongAccel = longitudinalAccel;
 
-  // 6. Dinamica di sterzata + sottosterzo da bloccaggio + instabilità frenate brusche & erba
+  // 6. Dinamica di sterzata + sottosterzo bloccaggio anteriore + sovrasterzo bloccaggio posteriore + contaminazione
   const speedForSteer = Math.abs(forwardSpeed);
-  const combinedLateralGrip = effectiveSurfaceGrip * weatherGrip * tireFactor * aeroBonus;
+  const frontLocks = car.aeroTire.frontLockCount ?? (car.aeroTire.wheelLockup ? 2 : 0);
+  const rearLocks = car.aeroTire.rearLockCount ?? 0;
+  const lockIntensity = car.aeroTire.lockupIntensity ?? 0;
+  const wheelSpinLatFactor = 1.0 - 0.42 * car.wheelSpinSlip;
+  const lockLatFactor = clamp(
+    1.0 - (frontLocks * 0.16 + rearLocks * 0.24) * clamp(lockIntensity, 0.3, 1.0),
+    0.42,
+    1.0
+  );
+  const combinedLateralGrip =
+    effectiveSurfaceGrip *
+    weatherGrip *
+    tireFactor *
+    contaminationGrip *
+    aeroBonus *
+    wheelSpinLatFactor *
+    lockLatFactor;
+  car.effectiveGripFactor = clamp(
+    effectiveSurfaceGrip * weatherGrip * tireFactor * contaminationGrip * wheelSpinLatFactor,
+    0.15,
+    1.45
+  );
   const effectiveMaxLateralAccel = cfg.maxLateralAccel * combinedLateralGrip;
   const effectiveLateralGripCoeff = cfg.lateralGripCoeff * combinedLateralGrip;
 
   if (speedForSteer > 0.1) {
     const highSpeedAttenuation =
       1 / (1 + Math.pow(speedForSteer / cfg.highSpeedSteerScale, cfg.highSpeedSteerExponent));
-    const lockSteerFactor = car.aeroTire.wheelLockup ? adv.lockupUndersteerFactor : 1.0;
+    const lockSteerFactor =
+      car.aeroTire.frontSteerAuthorityFactor ??
+      (car.aeroTire.wheelLockup ? adv.lockupUndersteerFactor : 1.0);
     const effectiveSteer = car.steerAngle * highSpeedAttenuation * lockSteerFactor;
     const rawYawRate = (forwardSpeed / cfg.wheelbase) * Math.tan(effectiveSteer);
 
@@ -645,6 +762,50 @@ export function stepCarPhysics(
       car.yawRate = clamp(rawYawRate, -maxYawByGrip, maxYawByGrip);
     } else {
       car.yawRate = rawYawRate;
+    }
+
+    // Coppia di sottosterzo asimmetrica quando una sola anteriore è bloccata (la ruota esterna che frena di più tira il muso verso l'esterno)
+    if (
+      frontLocks === 1 &&
+      speedForSteer > 7.0 &&
+      brakeAmount > 0.1 &&
+      Number.isFinite(car.aeroTire.asymmetricBrakeYawBias)
+    ) {
+      car.yawRate += car.aeroTire.asymmetricBrakeYawBias * clamp(speedForSteer / 38.0, 0.35, 1.25);
+    }
+
+    // Sovrasterzo / instabilità di imbardata indotto da bloccaggio delle ruote posteriori
+    if (rearLocks > 0 && speedForSteer > 6.5) {
+      const rearInstabScale = difficultyProps.absAssist
+        ? 0
+        : difficultyProps.id === 'intermediate'
+          ? 0.72
+          : 1.0;
+      const slipRearRL = car.aeroTire.wheelSlipRatio?.rl ?? 0;
+      const slipRearRR = car.aeroTire.wheelSlipRatio?.rr ?? 0;
+      const maxRearSlip = Math.max(slipRearRL, slipRearRR);
+      let rearDir = 0;
+      if (Math.abs(car.steerAngle) > 0.03) {
+        rearDir = Math.sign(car.steerAngle);
+      } else if (Math.abs(lateralSpeed) > 0.45) {
+        rearDir = -Math.sign(lateralSpeed);
+      } else if (Math.abs(car.yawRate) > 0.04) {
+        rearDir = Math.sign(car.yawRate);
+      } else if (rearLocks === 1) {
+        // Asimmetria pura: RL bloccata -> RR frena di più -> coppia verso destra (-1)
+        rearDir = car.aeroTire.wheelLocked?.rl ? -1 : 1;
+      }
+      if (rearDir !== 0 && rearInstabScale > 0) {
+        const rearCountMult = rearLocks === 2 ? 1.0 : 0.62;
+        const speedNorm = clamp(speedForSteer / 36.0, 0.25, 1.35);
+        car.yawRate +=
+          rearDir *
+          (adv.lockupRearYawTorque ?? 0.62) *
+          rearCountMult *
+          clamp(maxRearSlip, 0.4, 1.0) *
+          speedNorm *
+          rearInstabScale;
+      }
     }
 
     // Instabilità in frenata brusca ad alta velocità (attenuata in Principiante/Intermedio)
@@ -660,23 +821,28 @@ export function stepCarPhysics(
       car.yawRate += instabDir * adv.highSpeedBrakeYawTorque * brakeInstabMult * speedScale * steerLoad;
     }
 
-    // Controllo Trazione OFF (sovrasterzo di potenza reale in uscita curva con gas alto)
-    const tcOff = Boolean(difficultyProps?.tractionControlOff) && !car.isBot;
+    // Controllo Trazione OFF (sovrasterzo di potenza reale in uscita curva con gas alto o gomme sporche)
     if (
       tcOff &&
-      throttleAmount > 0.72 &&
+      throttleAmount > 0.65 &&
       forwardSpeed > 6.0 &&
-      forwardSpeed < 52.0 &&
-      Math.abs(car.steerAngle) > 0.08
+      forwardSpeed < 54.0 &&
+      (Math.abs(car.steerAngle) > 0.08 || car.wheelSpinSlip > 0.22)
     ) {
-      const steerLoad = clamp(Math.abs(car.steerAngle) / cfg.maxSteerAngle, 0, 1);
-      const lowGripBoost = clamp(1.35 - weatherGrip * clamp(tireFactor, 0.55, 1.05), 0.25, 1.45);
+      const steerLoad = clamp(Math.abs(car.steerAngle) / cfg.maxSteerAngle, 0.15, 1);
+      const lowGripBoost = clamp(
+        1.35 - weatherGrip * clamp(tireFactor * contaminationTraction, 0.42, 1.05),
+        0.25,
+        1.55
+      );
+      const oversteerDir =
+        Math.abs(car.steerAngle) > 0.05 ? Math.sign(car.steerAngle) : -Math.sign(lateralSpeed || 1);
       const powerOversteer =
-        Math.sign(car.steerAngle) *
-        (throttleAmount - 0.68) *
+        oversteerDir *
+        (throttleAmount - 0.62) *
         steerLoad *
         lowGripBoost *
-        0.58;
+        (0.58 + 0.45 * car.wheelSpinSlip);
       car.yawRate += powerOversteer;
     }
 
@@ -697,12 +863,42 @@ export function stepCarPhysics(
       car.yawRate += instabilityYaw;
     }
 
+    // Instabilità residua da gomme sporche al rientro sull'asfalto mentre si spinge o si sta ancora scivolando
+    if (
+      car.surface !== 'grass' &&
+      contamLevel > 0.18 &&
+      speedForSteer > 6.0 &&
+      (slipAngleRad > 0.08 || car.wheelSpinSlip > 0.15 || throttleAmount > 0.65)
+    ) {
+      const dirtyDir =
+        Math.abs(lateralSpeed) > 0.5
+          ? -Math.sign(lateralSpeed)
+          : car.steerInput !== 0
+            ? Math.sign(car.steerInput)
+            : 0;
+      if (dirtyDir !== 0) {
+        const pushFactor = clamp(
+          throttleAmount * 0.65 + car.wheelSpinSlip * 0.85 + clamp(slipAngleRad / 0.35, 0, 0.9),
+          0,
+          1.4
+        );
+        const dirtyYaw =
+          dirtyDir *
+          contamLevel *
+          0.26 *
+          pushFactor *
+          difficultyProps.grassInstabilityMultiplier *
+          clamp(speedForSteer / 35, 0.25, 1.25);
+        car.yawRate += dirtyYaw;
+      }
+    }
+
     car.heading += car.yawRate * dt;
   } else {
     car.yawRate = 0;
   }
 
-  // 7. Proiezione inerziale + aderenza laterale gomme
+  // 7. Proiezione inerziale + aderenza laterale gomme con cerchio d'aderenza combinato
   const vxPreRot = fwdOldX * forwardSpeed + leftOldX * lateralSpeed;
   const vzPreRot = fwdOldZ * forwardSpeed + leftOldZ * lateralSpeed;
 
@@ -714,37 +910,55 @@ export function stepCarPhysics(
   let newForwardSpeed = vxPreRot * fwdNewX + vzPreRot * fwdNewZ;
   let newLateralSpeed = vxPreRot * leftNewX + vzPreRot * leftNewZ;
 
+  // Cerchio d'aderenza: frenata intensa, bloccaggio o wheelspin riducono la forza laterale di richiamo
+  const longUsage = clamp(
+    Math.max(brakeAmount * 0.62, car.wheelSpinSlip * 0.82, lockIntensity * 0.84),
+    0,
+    0.92
+  );
+  const latFrictionCircle = Math.sqrt(Math.max(0.28, 1.0 - longUsage * longUsage * 0.65));
   const lateralRestoreAccel = clamp(
-    -newLateralSpeed * effectiveLateralGripCoeff,
-    -effectiveMaxLateralAccel * 1.25,
-    effectiveMaxLateralAccel * 1.25
+    -newLateralSpeed * effectiveLateralGripCoeff * latFrictionCircle,
+    -effectiveMaxLateralAccel * 1.25 * latFrictionCircle,
+    effectiveMaxLateralAccel * 1.25 * latFrictionCircle
   );
   newLateralSpeed += lateralRestoreAccel * dt;
 
-  // Stabilizzazione aerodinamica dell'angolo di deriva F1 (mantiene traiettoria su asfalto ad alta velocità)
+  // Stabilizzazione aerodinamica dell'angolo di deriva F1 (tiene conto di contaminazione, bloccaggio e wheelspin)
   if (car.surface !== 'grass' && newForwardSpeed > 18.0) {
     const highSpeedT = clamp((newForwardSpeed - 18.0) / 42.0, 0, 1);
-    const maxSlipRad =
+    const baseMaxSlipRad =
       rainPhysEnabled && weatherProps.id === 'rain'
         ? 0.105 - 0.025 * highSpeedT
-        : 0.115 - 0.059 * highSpeedT; // ~6.6° a ~65 km/h -> ~3.2° oltre ~215 km/h
+        : 0.115 - 0.059 * highSpeedT; // ~6.6° a ~65 km/h -> ~3.2° oltre ~215 km/h su gomme pulite
+    const lockStabFactor = car.aeroTire.wheelLockup ? clamp(lockIntensity, 0.35, 1.0) : 0;
+    const spinStabFactor = car.wheelSpinSlip;
+    const stabIntegrity = clamp(
+      1.0 - contamLevel * 0.88 - lockStabFactor * 0.72 - spinStabFactor * 0.68,
+      0.06,
+      1.0
+    );
+    const maxSlipRad =
+      baseMaxSlipRad + contamLevel * 0.34 + lockStabFactor * 0.20 + spinStabFactor * 0.22;
     const maxAllowedLat = newForwardSpeed * Math.tan(maxSlipRad);
     if (Math.abs(newLateralSpeed) > maxAllowedLat) {
       const excessLat = Math.abs(newLateralSpeed) - maxAllowedLat;
+      const dampRate = 18.0 * stabIntegrity;
       const clampedLat =
-        Math.sign(newLateralSpeed) * (maxAllowedLat + excessLat * Math.exp(-18.0 * dt));
+        Math.sign(newLateralSpeed) * (maxAllowedLat + excessLat * Math.exp(-dampRate * dt));
       const absorbed = Math.abs(newLateralSpeed) - Math.abs(clampedLat);
-      newForwardSpeed = Math.max(0, newForwardSpeed - absorbed * 0.12);
+      newForwardSpeed = Math.max(0, newForwardSpeed - absorbed * (0.12 + 0.06 * (1 - stabIntegrity)));
       newLateralSpeed = clampedLat;
     }
   }
 
-  if (Math.abs(newLateralSpeed) < 0.005 && car.steerInput === 0) {
+  if (Math.abs(newLateralSpeed) < 0.005 && car.steerInput === 0 && contamLevel < 0.05) {
     newLateralSpeed = 0;
   }
 
   // 8. Aggiornamento sospensioni dinamiche
   const lateralAccel = car.yawRate * newForwardSpeed;
+  car.lastLatAccel = lateralAccel;
   updateSuspension(car, longitudinalAccel / 9.81, lateralAccel / 9.81, dt);
 
   // 9. Ricostruzione velocità globale e integrazione posizione
@@ -779,10 +993,25 @@ export function stepCarPhysics(
     car.y = 0;
   }
 
-  // 10. Rotazione visiva ruote (le anteriori si bloccano durante wheelLockup)
+  // 10. Rotazione visiva ruote (rallentate/fermate in base allo slip/bloccaggio per-ruota)
   const wheelDelta = (newForwardSpeed / cfg.wheelRadius) * dt;
-  car.wheelRotation += wheelDelta;
-  if (!car.aeroTire.wheelLockup) {
-    car.frontWheelRotation += wheelDelta;
-  }
+  const rlLocked = Boolean(car.aeroTire.wheelLocked?.rl);
+  const rrLocked = Boolean(car.aeroTire.wheelLocked?.rr);
+  const rearSpinMult =
+    rlLocked && rrLocked
+      ? 0
+      : rlLocked || rrLocked
+        ? 0.5
+        : 1.0;
+  car.wheelRotation += wheelDelta * rearSpinMult;
+
+  const flLocked = Boolean(car.aeroTire.wheelLocked?.fl);
+  const frLocked = Boolean(car.aeroTire.wheelLocked?.fr);
+  const frontSpinMult =
+    flLocked && frLocked
+      ? 0
+      : flLocked || frLocked
+        ? 0.5
+        : 1.0;
+  car.frontWheelRotation += wheelDelta * frontSpinMult;
 }

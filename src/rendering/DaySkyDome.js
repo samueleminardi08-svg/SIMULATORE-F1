@@ -86,16 +86,21 @@ const DAY_SKY_FRAG = /* glsl */ `
     float zenBand = smoothstep(0.18, 0.75, elev);
     col = mix(col, col * uZenithTint, uZenithStrength * zenBand);
 
-    // 4. Bagliore solare dorato morbido allineato al sole
+    // 4. Bagliore solare dorato morbido allineato al sole (contenuto sotto soglia Bloom selettivo)
     if (uSunGlowStrength > 0.001) {
       float cosSun = max(dot(dir, normalize(uSunDir)), 0.0);
-      float wideGlow = pow(cosSun, 6.0) * 0.32 * (0.4 + 0.6 * horizonBand);
-      float midGlow = pow(cosSun, 36.0) * 0.55;
-      float coreGlow = pow(cosSun, 320.0) * 1.15;
+      float wideGlow = pow(cosSun, 6.0) * 0.22 * (0.4 + 0.6 * horizonBand);
+      float midGlow = pow(cosSun, 36.0) * 0.36;
+      float coreGlow = pow(cosSun, 320.0) * 0.58;
       col += uSunGlowColor * (wideGlow + midGlow + coreGlow) * uSunGlowStrength;
     }
 
-    gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
+    // Soft shoulder finale < 0.96 affinché cielo, sole e nuvole non inneschino mai il Bloom HDR (> 1.12)
+    col = max(col, vec3(0.0));
+    col = (col / (1.0 + col * 0.14)) * 0.96;
+    col = min(col, vec3(0.96));
+
+    gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }

@@ -41,8 +41,12 @@ Lo script comprimerà automaticamente le geometrie con **Draco**, ottimizzerà l
 
 | Nome File Target | Ruolo | Modello / Autore | Triangoli | Licenza | Link Download Sketchfab |
 |---|---|---|---|---|---|
-| `driver_f1.glb` | Pilota F1 seduto + casco Bell HP77 | `rhp_bell_hp77_driver_f1` (`MattDoesBlender`) | 60.714 | CC-BY-NC-SA | https://sketchfab.com/3d-models/none-2916ac047ea84abe9394c38e4fa2d4bd |
-| `driver_lod.glb` | Pilota leggero LOD per bot | `Race Car Driver` (`tomkart`) | 5.142 | CC-BY | https://sketchfab.com/3d-models/none-a8503189a20a441893b66e4c57d3231b |
+| `driver_f1.glb` *(attivo)* | Pilota F1 seduto + casco Bell HP77 | `rhp_bell_hp77_driver_f1` (`MattDoesBlender`) | 60.714 | CC-BY-NC-SA | https://sketchfab.com/3d-models/none-2916ac047ea84abe9394c38e4fa2d4bd |
+| `driver_lod.glb` *(non usato)* | Pilota leggero LOD opzionale | `Race Car Driver` (`tomkart`) | 5.142 | CC-BY | https://sketchfab.com/3d-models/none-a8503189a20a441893b66e4c57d3231b |
+| `helmet_base.glb` *(attivo)* | Calotta casco F1 base Sketchfab | `f1 helmet for blender` (`inspired-ackee03`) | 81.650 | CC-BY | https://sketchfab.com/3d-models/f1-helmet-for-blender-6855eb186a804fba8e2f2a67142d6eae |
+| `helmet_norris.glb` *(attivo)* | Casco Lando Norris (#1) | `f1 helmet Lando Norris` (`step4n`) | 255.728 | CC-BY-NC-ND | https://sketchfab.com/3d-models/none-875ae397a4aa499dbd7d385e4d772c08 |
+| `helmet_verstappen.glb` *(attivo)* | Casco Max Verstappen (#3) | `Helmet Redbull - Max Verstappen` (`Fabianmml`) | 27.386 | CC-BY | https://sketchfab.com/3d-models/none-87eee96938ae415281a8aa8233eefba8 |
+| `helmets/<driverId>.glb` | Casco dedicato per ciascuno dei 22 piloti (es. `leclerc.glb`, `hamilton.glb`, ...) | Drop-in opzionale (`assets_import/sketchfab/helmets/`) | n/d | CC-BY | Vedi `CREDITS_ASSETS.md` |
 | `garage_f1.glb` | Box F1 completo alternativo | `F1 Garage` (alt: [Red Bull Garage](https://sketchfab.com/3d-models/none-086dda7566f64c6c930354687e2ec274)) | 16.000 | CC-BY | https://sketchfab.com/3d-models/none-6b2a72503e4249d3a4cc25f86d206dac |
 | `palm_tree.glb` | Palma alta definizione | `Realistic Palm Tree 4 Free` | 8.000 | CC-BY | https://sketchfab.com/3d-models/none-917c18d6b2d04d33950dea6e20bc074f |
 | `starting_line.glb` | Portale griglia di partenza | `Starting Line` | n/d | CC-BY | https://sketchfab.com/3d-models/none-ecb35b3e5b424f9dbf54174e6c5907de |

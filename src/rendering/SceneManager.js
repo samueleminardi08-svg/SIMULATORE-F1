@@ -65,30 +65,30 @@ export const SCENE_VISUAL_CONFIG = {
     far: 320,
   },
   pbrEnvIntensity: {
-    car: 0.74,
-    trackHard: 0.18,         // asfalto / cordoli / barriere opachi e realistici
-    nature: 0.22,            // terreno / alberi / natura
+    car: 0.58,
+    trackHard: 0.14,         // asfalto / cordoli / barriere opachi e realistici
+    nature: 0.18,            // terreno / alberi / natura
   },
   fog: {
-    dryDensity: 0.00050,
-    rainDensity: 0.00092,
-    nightDensity: 0.00062,
-    nightRainDensity: 0.00118,
+    dryDensity: 0.00046,
+    rainDensity: 0.00090,
+    nightDensity: 0.00060,
+    nightRainDensity: 0.00116,
   },
   postProcessing: {
     enabled: true,
     maxPixelRatio: 1.5,
     dayBloom: {
-      threshold: 0.94,
-      strength: 0.16,
+      threshold: 1.12,
+      strength: 0.20,
       radius: 0.30,
       resolutionScale: 0.5,
     },
-    exposureDry: 0.90,
+    exposureDry: 0.89,
     exposureWarm: 0.88,
     exposureRain: 0.86,
-    exposureNight: 0.92,
-    vignetteOpacity: 0.13,
+    exposureNight: 0.91,
+    vignetteOpacity: 0.12,
   },
 };
 
@@ -163,6 +163,11 @@ export class SceneManager {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this._currentShadowFrustum = SCENE_VISUAL_CONFIG.shadow.frustumHalfSize;
+    this._maxAnisotropy = Math.min(
+      16,
+      this.renderer.capabilities?.getMaxAnisotropy?.() || 16
+    );
+    assetManager3D.setMaxAnisotropy(this._maxAnisotropy);
 
     // 2. Scena 3D, cielo e nebbia atmosferica
     this.scene = new THREE.Scene();
@@ -195,8 +200,10 @@ export class SceneManager {
     this.nightSky.setPixelRatio(this.renderer.getPixelRatio());
     this.scene.add(this.nightSky.group);
 
-    // 5. Costruzione pista 3D (con PBR 2K per bioma) + torri faro notturne FIA
-    const builtTrack = buildTrackMeshGroup(this.trackData);
+    // 5. Costruzione pista 3D (con PBR 2K per bioma e anisotropia massima) + torri faro notturne FIA
+    const builtTrack = buildTrackMeshGroup(this.trackData, {
+      maxAnisotropy: this._maxAnisotropy,
+    });
     this.trackGroup = builtTrack.group;
     this.trackSurface = builtTrack.trackSurface;
     this.asphaltMaterial = builtTrack.asphaltMaterial;
@@ -421,12 +428,12 @@ export class SceneManager {
       blendFunction: BlendFunction.ADD,
       mipmapBlur: true,
       luminanceThreshold: dayBloom.threshold,
-      luminanceSmoothing: 0.16,
+      luminanceSmoothing: 0.10,
       intensity: dayBloom.strength,
-      radius: Math.max(0.25, Math.min(0.85, dayBloom.radius * 1.6)),
+      radius: Math.max(0.25, Math.min(0.85, dayBloom.radius * 1.55)),
     });
     this._smaaEffect = new SMAAEffect({
-      preset: SMAAPreset.MEDIUM,
+      preset: SMAAPreset.HIGH,
     });
     this._vignetteEffect = new VignetteEffect({
       eskil: false,
@@ -487,27 +494,27 @@ export class SceneManager {
     const mode = this._activePostMode;
     if (mode === 'museum') {
       this._bloomEffect.intensity = 0.14;
-      this._bloomEffect.luminanceMaterial.threshold = 0.98;
-      this._bloomEffect.mipmapBlurPass.radius = 0.46;
+      this._bloomEffect.luminanceMaterial.threshold = 1.12;
+      this._bloomEffect.mipmapBlurPass.radius = 0.44;
       if (this._vignetteEffect) this._vignetteEffect.darkness = 0.06;
     } else if (mode === 'garage') {
-      this._bloomEffect.intensity = 0.24;
-      this._bloomEffect.luminanceMaterial.threshold = 0.93;
-      this._bloomEffect.mipmapBlurPass.radius = 0.52;
-      if (this._vignetteEffect) this._vignetteEffect.darkness = 0.16;
+      this._bloomEffect.intensity = 0.20;
+      this._bloomEffect.luminanceMaterial.threshold = 1.10;
+      this._bloomEffect.mipmapBlurPass.radius = 0.46;
+      if (this._vignetteEffect) this._vignetteEffect.darkness = 0.14;
     } else if (this._isNightActive) {
       const qCfg = getNightQualityConfig(this.nightQuality);
       this._bloomEffect.intensity = qCfg.bloomEnabled ? qCfg.bloomStrength : 0;
-      this._bloomEffect.luminanceMaterial.threshold = qCfg.bloomThreshold;
+      this._bloomEffect.luminanceMaterial.threshold = Math.max(1.12, qCfg.bloomThreshold);
       this._bloomEffect.mipmapBlurPass.radius = Math.max(0.25, Math.min(0.85, qCfg.bloomRadius * 1.45));
-      if (this._vignetteEffect) this._vignetteEffect.darkness = 0.20;
+      if (this._vignetteEffect) this._vignetteEffect.darkness = 0.18;
     } else {
       const dayBloom = SCENE_VISUAL_CONFIG.postProcessing.dayBloom;
       this._bloomEffect.intensity = SCENE_VISUAL_CONFIG.postProcessing.enabled ? dayBloom.strength : 0;
       this._bloomEffect.luminanceMaterial.threshold = dayBloom.threshold;
-      this._bloomEffect.mipmapBlurPass.radius = Math.max(0.25, Math.min(0.85, dayBloom.radius * 1.6));
+      this._bloomEffect.mipmapBlurPass.radius = Math.max(0.25, Math.min(0.85, dayBloom.radius * 1.55));
       if (this._vignetteEffect) {
-        this._vignetteEffect.darkness = SCENE_VISUAL_CONFIG.postProcessing.vignetteOpacity ?? 0.13;
+        this._vignetteEffect.darkness = SCENE_VISUAL_CONFIG.postProcessing.vignetteOpacity ?? 0.12;
       }
     }
   }
@@ -524,10 +531,10 @@ export class SceneManager {
       enabled: Boolean(SCENE_VISUAL_CONFIG.postProcessing.enabled),
       activeMode: this._activePostMode,
       exposure: this.renderer.toneMappingExposure,
-      bloomIntensity: this._bloomEffect?.intensity ?? 0.16,
-      bloomThreshold: this._bloomEffect?.luminanceMaterial?.threshold ?? 0.94,
-      bloomRadius: this._bloomEffect?.mipmapBlurPass?.radius ?? 0.48,
-      vignetteDarkness: this._vignetteEffect?.darkness ?? 0.13,
+      bloomIntensity: this._bloomEffect?.intensity ?? 0.20,
+      bloomThreshold: this._bloomEffect?.luminanceMaterial?.threshold ?? 1.12,
+      bloomRadius: this._bloomEffect?.mipmapBlurPass?.radius ?? 0.46,
+      vignetteDarkness: this._vignetteEffect?.darkness ?? 0.12,
       smaaEnabled: (this._smaaEffect?.blendMode?.opacity?.value ?? 1) > 0.5,
       toneMappingMode: this._toneMappingEffect?.mode ?? ToneMappingMode.ACES_FILMIC,
       envIntensity: this.scene.environmentIntensity ?? 1.0,
@@ -931,19 +938,19 @@ export class SceneManager {
         ? profile.hemiIntensity * 0.85
         : profile.hemiIntensity;
       this.renderer.toneMappingExposure = isRain
-        ? Math.min(0.92, profile.exposure * 0.88)
-        : Math.min(0.94, profile.exposure * 0.90);
+        ? Math.max(0.85, Math.min(0.90, profile.exposure * 0.86))
+        : Math.max(0.87, Math.min(0.92, profile.exposure * 0.88));
 
       this._applyAsphaltSurfaceVisuals({
-        roughness: isRain ? 0.48 : Math.max(0.90, profile.asphaltNightRoughness),
+        roughness: isRain ? 0.48 : Math.max(0.92, profile.asphaltNightRoughness),
         metalness: 0.0,
-        envMapIntensity: isRain ? 0.26 : Math.min(0.22, profile.asphaltNightEnvIntensity ?? 0.20),
-        specularIntensity: isRain ? 0.42 : 0.26,
-        colorScale: isRain ? 0.22 : 0.36,
+        envMapIntensity: isRain ? 0.24 : Math.min(0.16, profile.asphaltNightEnvIntensity ?? 0.16),
+        specularIntensity: isRain ? 0.38 : 0.20,
+        colorScale: isRain ? 0.24 : 0.36,
       });
       if (this.kerbMaterial) {
-        this.kerbMaterial.roughness = isRain ? 0.52 : 0.88;
-        this.kerbMaterial.envMapIntensity = isRain ? 0.46 : 0.30;
+        this.kerbMaterial.roughness = isRain ? 0.54 : 0.92;
+        this.kerbMaterial.envMapIntensity = isRain ? 0.30 : 0.18;
         this.kerbMaterial.needsUpdate = true;
       }
 
@@ -965,7 +972,7 @@ export class SceneManager {
       assetManager3D.loadHDRIBundle(hdriKey, this.renderer).then((bundle) => {
         if (reqId !== this._envRequestId || !bundle?.envMap) return;
         this.scene.environment = bundle.envMap;
-        this.scene.environmentIntensity = isRain ? 0.80 : 0.76;
+        this.scene.environmentIntensity = isRain ? 0.56 : 0.48;
         this._activeEnvKey = hdriKey;
       });
       return;
@@ -1021,8 +1028,8 @@ export class SceneManager {
       colorScale: preset.asphaltColorScale ?? (isRain ? 0.42 : 1.0),
     });
     if (this.kerbMaterial) {
-      this.kerbMaterial.roughness = isRain ? 0.56 : 0.88;
-      this.kerbMaterial.envMapIntensity = isRain ? 0.46 : 0.30;
+      this.kerbMaterial.roughness = isRain ? 0.56 : 0.92;
+      this.kerbMaterial.envMapIntensity = isRain ? 0.32 : 0.18;
       this.kerbMaterial.needsUpdate = true;
     }
 
@@ -1043,7 +1050,7 @@ export class SceneManager {
     assetManager3D.loadHDRIBundle(hdriKey, this.renderer).then((bundle) => {
       if (reqId !== this._envRequestId || !bundle?.envMap) return;
       this.scene.environment = bundle.envMap;
-      this.scene.environmentIntensity = preset.envMapIntensity ?? 1.0;
+      this.scene.environmentIntensity = preset.envMapIntensity ?? 0.52;
       this.scene.environmentRotation.set(0, this._skyRotationY, 0);
       if (this.daySkyDome && bundle.backgroundMap) {
         this.daySkyDome.setTexture(bundle.backgroundMap);
@@ -1073,6 +1080,17 @@ export class SceneManager {
 
   getRacingLineMode() {
     return this.dynamicRacingLine?.getMode() || 'off';
+  }
+
+  /**
+   * Innesca un'animazione dita/pollici sul volante della monoposto del giocatore
+   * (`pit_request`, `pit_compound`, `gear_up`, `gear_down` o hook generici).
+   */
+  triggerPlayerSteeringAction(carId, actionId) {
+    if (!carId || !actionId) return false;
+    const carModel = this.carMeshes.get(carId);
+    if (!carModel || !carModel._isPlayerCar) return false;
+    return Boolean(carModel.triggerSteeringAction?.(actionId));
   }
 
   setGarageMode(isOpen, appearance = null, viewMode = 'home') {
@@ -1233,7 +1251,7 @@ export class SceneManager {
             : [];
         for (const mat of mats) {
           for (const texKey of ['map', 'normalMap', 'roughnessMap']) {
-            if (mat[texKey] && !disposed.has(mat[texKey])) {
+            if (mat[texKey] && !mat[texKey].userData?.sharedCache && !disposed.has(mat[texKey])) {
               disposed.add(mat[texKey]);
               mat[texKey].dispose();
             }
@@ -1247,7 +1265,9 @@ export class SceneManager {
     }
 
     this.trackData = trackData;
-    const builtTrack = buildTrackMeshGroup(this.trackData);
+    const builtTrack = buildTrackMeshGroup(this.trackData, {
+      maxAnisotropy: this._maxAnisotropy,
+    });
     this.trackGroup = builtTrack.group;
     this.trackSurface = builtTrack.trackSurface;
     this.asphaltMaterial = builtTrack.asphaltMaterial;
@@ -1437,7 +1457,6 @@ export class SceneManager {
           primaryColor: carState.color,
           accentColor: carState.secondaryColor,
           wingColor: carState.wingColor,
-          helmetColor: carState.helmetColor,
           driverNumber: carState.driverNumber,
           driverName: carState.driverName,
           driverCode: carState.code,
@@ -1445,7 +1464,6 @@ export class SceneManager {
         });
         carModel._teamId = carState.teamId;
         carModel._primaryColor = carState.color;
-        carModel._helmetColor = carState.helmetColor;
         carModel._driverNumber = carState.driverNumber;
         carModel._driverName = carState.driverName;
         carModel._driverCode = carState.code;
@@ -1459,18 +1477,15 @@ export class SceneManager {
       carModel.setNightMode?.(this._isNightActive, isRain);
 
       if (
-        carModel._helmetColor !== carState.helmetColor ||
         carModel._driverNumber !== carState.driverNumber ||
         carModel._driverName !== carState.driverName ||
         carModel._driverCode !== carState.code
       ) {
-        carModel._helmetColor = carState.helmetColor;
         carModel._driverNumber = carState.driverNumber;
         carModel._driverName = carState.driverName;
         carModel._driverCode = carState.code;
         carModel.setAppearance({
           teamId: carState.teamId,
-          helmetColor: carState.helmetColor,
           driverNumber: carState.driverNumber,
           driverName: carState.driverName,
           driverCode: carState.code,

@@ -841,7 +841,9 @@ function initGame() {
     hudBoxRequestBtn.addEventListener('click', () => {
       hudBoxRequestBtn.blur?.();
       if (roomManager.isClient()) return;
-      worldState.togglePlayerPitStopRequest(roomManager.getLocalCarId());
+      const carId = roomManager.getLocalCarId();
+      worldState.togglePlayerPitStopRequest(carId);
+      sceneManager.triggerPlayerSteeringAction(carId, 'pit_request');
       if (roomManager.isHost()) {
         roomManager.broadcastSnapshot(worldState.getSnapshot(), true);
       }
@@ -859,6 +861,7 @@ function initGame() {
       const fittedNow = car?.pitState === 'IN_GARAGE' || car?.pitState === 'IN_PIT_BOX';
       const chosen = worldState.setPlayerNextPitCompound(carId, comp);
       if (chosen) {
+        sceneManager.triggerPlayerSteeringAction(carId, 'pit_compound');
         hudOverlay?.notifyPitCompoundChanged(chosen, fittedNow);
       }
       if (roomManager.isHost()) {
@@ -990,6 +993,7 @@ function initGame() {
 
       if (!blockTrackInput && inputManager.consumePitToggle()) {
         worldState.togglePlayerPitStopRequest(activePlayerId);
+        sceneManager.triggerPlayerSteeringAction(activePlayerId, 'pit_request');
         if (roomManager.isHost()) {
           roomManager.broadcastSnapshot(worldState.getSnapshot(), true);
         }
@@ -1003,6 +1007,7 @@ function initGame() {
           activeCar?.pitState === 'IN_GARAGE' || activeCar?.pitState === 'IN_PIT_BOX';
         const nextComp = worldState.cyclePlayerNextPitCompound(activePlayerId);
         if (nextComp) {
+          sceneManager.triggerPlayerSteeringAction(activePlayerId, 'pit_compound');
           hudOverlay?.notifyPitCompoundChanged(nextComp, fittedNow);
         }
         if (roomManager.isHost()) {

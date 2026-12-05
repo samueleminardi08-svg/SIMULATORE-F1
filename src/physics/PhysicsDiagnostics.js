@@ -45,7 +45,12 @@ export function computeCarTelemetrySnapshot(
 
   const highSpeedAttenuation =
     1 / (1 + Math.pow(absSpeed / cfg.highSpeedSteerScale, cfg.highSpeedSteerExponent));
-  const lockSteerFactor = aero.wheelLockup ? adv.lockupUndersteerFactor : 1.0;
+  const lockSteerFactor =
+    typeof aero.frontSteerAuthorityFactor === 'number'
+      ? aero.frontSteerAuthorityFactor
+      : aero.wheelLockup
+        ? adv.lockupUndersteerFactor
+        : 1.0;
   const effectiveSteerRad = (car.steerAngle ?? 0) * highSpeedAttenuation * lockSteerFactor;
 
   const absYaw = Math.abs(car.yawRate ?? 0);
@@ -98,6 +103,63 @@ export function computeCarTelemetrySnapshot(
     lockupMargin: Number.isFinite(lockupResistance) ? lockupResistance - brakeDemand : Infinity,
     wheelLockup: Boolean(aero.wheelLockup),
     lockupIntensity: aero.lockupIntensity ?? 0,
+    frontLockCount: aero.frontLockCount ?? 0,
+    rearLockCount: aero.rearLockCount ?? 0,
+    lockedBrakeFrictionRatio: aero.lockedBrakeFrictionRatio ?? 1.0,
+    frontSteerAuthorityFactor: aero.frontSteerAuthorityFactor ?? lockSteerFactor,
+    wheelLocked: aero.wheelLocked
+      ? {
+          fl: Boolean(aero.wheelLocked.fl),
+          fr: Boolean(aero.wheelLocked.fr),
+          rl: Boolean(aero.wheelLocked.rl),
+          rr: Boolean(aero.wheelLocked.rr),
+        }
+      : { fl: false, fr: false, rl: false, rr: false },
+    wheelSlipRatio: aero.wheelSlipRatio
+      ? {
+          fl: Number((aero.wheelSlipRatio.fl ?? 0).toFixed(3)),
+          fr: Number((aero.wheelSlipRatio.fr ?? 0).toFixed(3)),
+          rl: Number((aero.wheelSlipRatio.rl ?? 0).toFixed(3)),
+          rr: Number((aero.wheelSlipRatio.rr ?? 0).toFixed(3)),
+        }
+      : { fl: 0, fr: 0, rl: 0, rr: 0 },
+    wheelLoadN: aero.wheelLoadN
+      ? {
+          fl: Math.round(aero.wheelLoadN.fl ?? 0),
+          fr: Math.round(aero.wheelLoadN.fr ?? 0),
+          rl: Math.round(aero.wheelLoadN.rl ?? 0),
+          rr: Math.round(aero.wheelLoadN.rr ?? 0),
+        }
+      : { fl: 0, fr: 0, rl: 0, rr: 0 },
+    wheelContamination: aero.wheelContamination
+      ? {
+          fl: Number((aero.wheelContamination.fl ?? 0).toFixed(3)),
+          fr: Number((aero.wheelContamination.fr ?? 0).toFixed(3)),
+          rl: Number((aero.wheelContamination.rl ?? 0).toFixed(3)),
+          rr: Number((aero.wheelContamination.rr ?? 0).toFixed(3)),
+        }
+      : { fl: 0, fr: 0, rl: 0, rr: 0 },
+    wheelFlatSpot: aero.wheelFlatSpot
+      ? {
+          fl: Number((aero.wheelFlatSpot.fl ?? 0).toFixed(4)),
+          fr: Number((aero.wheelFlatSpot.fr ?? 0).toFixed(4)),
+          rl: Number((aero.wheelFlatSpot.rl ?? 0).toFixed(4)),
+          rr: Number((aero.wheelFlatSpot.rr ?? 0).toFixed(4)),
+        }
+      : { fl: 0, fr: 0, rl: 0, rr: 0 },
+    wheelTempC: aero.wheelTempC
+      ? {
+          fl: Number((aero.wheelTempC.fl ?? aero.tireTempC ?? 76).toFixed(1)),
+          fr: Number((aero.wheelTempC.fr ?? aero.tireTempC ?? 76).toFixed(1)),
+          rl: Number((aero.wheelTempC.rl ?? aero.tireTempC ?? 76).toFixed(1)),
+          rr: Number((aero.wheelTempC.rr ?? aero.tireTempC ?? 76).toFixed(1)),
+        }
+      : { fl: 76, fr: 76, rl: 76, rr: 76 },
+    contaminationLevel: Number((aero.contaminationLevel ?? 0).toFixed(3)),
+    contaminationGripFactor: Number((aero.contaminationGripFactor ?? 1).toFixed(3)),
+    effectiveGripFactor: Number((car.effectiveGripFactor ?? 1).toFixed(3)),
+    wheelSpinSlip: Number((car.wheelSpinSlip ?? 0).toFixed(3)),
+    flatSpotLevel: Number((aero.flatSpotLevel ?? 0).toFixed(4)),
     highSpeedBraking: Boolean(aero.highSpeedBraking),
     tireHealthPct: Math.round((aero.tireHealth ?? 1) * 1000) / 10,
     compound: aero.compound || 'M',
@@ -346,7 +408,325 @@ function runScenario5RainAndGrass() {
 }
 
 /**
- * Esegue tutti e 5 gli scenari diagnostici e restituisce il report strutturato.
+ * Scenario 6 — Grass-to-Asphalt Contamination & Gradual Grip Recovery:
+ * Simula una scivolata/spin sull'erba seguita dal rientro su asfalto a gas aperto.
+ * Verifica che:
+ *  - la contaminazione e il raffreddamento battistrada accumulino sull'erba;
+ *  - subito dopo il rientro su asfalto il grip resti ridotto (nessuno snap istantaneo al 100%);
+ *  - lo slittamento laterale non venga azzerato istantaneamente;
+ *  - il grip recuperi progressivamente su ~90-160m (~1.5-3.5s in velocità).
+ */
+function runScenario6GrassToAsphaltRecovery() {
+  const grassSurface = makeRealTrackSurfaceForGrass();
+  const car = makeTestCar(145 / 3.6, 'grass');
+  car.x = 50000;
+  car.z = 50000;
+  car.aeroTire.tireTempC = 92.0;
+  car.aeroTire.wheelTempC = { fl: 92, fr: 92, rl: 92, rr: 92 };
+  const initialTempC = car.aeroTire.tireTempC;
+
+  // Fase 1: 1.4s di scivolata/spin sull'erba con gas e sterzo
+  const grassSteps = Math.round(1.4 / FIXED_DT);
+  for (let s = 1; s <= grassSteps; s++) {
+    stepCarPhysics(
+      car,
+      { forward: true, backward: false, left: true, right: false },
+      FIXED_DT,
+      grassSurface,
+      'dry',
+      'realistic'
+    );
+  }
+
+  const tempAfterGrassC = car.aeroTire.tireTempC;
+  const contamAtReentry = car.aeroTire.contaminationLevel;
+  // Impostiamo la vettura al rientro sull'asfalto mantenendo la sua contaminazione e uno slide residuo
+  const reentrySpeedMs = Math.max(38.0, Math.hypot(car.vx, car.vz)); // ~137+ km/h
+  car.heading = 0;
+  car.vx = 6.5; // scivolamento laterale residuo al rientro (~9.7° slip)
+  car.vz = reentrySpeedMs;
+  car.forwardSpeed = reentrySpeedMs;
+  car.lateralSpeed = 6.5;
+  car.yawRate = 0.28;
+  car.surface = 'asphalt';
+  const reentryX = car.x;
+  const reentryZ = car.z;
+
+  let gripAt0_1s = null;
+  let gripAt0_5s = null;
+  let gripAt1_5s = null;
+  let gripAt2_5s = null;
+  let gripAt3_5s = null;
+  let latSlipAt0_15s = null;
+  let contamAt0_5s = null;
+  let contamAt2_5s = null;
+  let contamAt3_5s = null;
+  let recoveryTimeTo90PctS = null;
+  let recoveryDistTo90PctM = null;
+  let rolledDistM = 0;
+
+  const asphaltSteps = Math.round(4.5 / FIXED_DT);
+  for (let s = 1; s <= asphaltSteps; s++) {
+    const prevX = car.x;
+    const prevZ = car.z;
+    // Rientro su asfalto (trackSurface = null => asfalto pulito) con gas progressivo e controsterzo leggero
+    const t = s * FIXED_DT;
+    stepCarPhysics(
+      car,
+      { forward: true, backward: false, left: false, right: false, analogThrottle: 0.72, analogSteer: 0 },
+      FIXED_DT,
+      null,
+      'dry',
+      'realistic'
+    );
+    rolledDistM += Math.hypot(car.x - prevX, car.z - prevZ);
+    const snap = computeCarTelemetrySnapshot(car, 'dry', 'realistic');
+    const effGrip = snap.contaminationGripFactor * car.smoothedSurfaceGrip;
+
+    if (gripAt0_1s === null && t >= 0.10) gripAt0_1s = effGrip;
+    if (latSlipAt0_15s === null && t >= 0.15) latSlipAt0_15s = Math.abs(car.lateralSpeed);
+    if (gripAt0_5s === null && t >= 0.50) {
+      gripAt0_5s = effGrip;
+      contamAt0_5s = snap.contaminationLevel;
+    }
+    if (gripAt1_5s === null && t >= 1.50) gripAt1_5s = effGrip;
+    if (gripAt2_5s === null && t >= 2.50) {
+      gripAt2_5s = effGrip;
+      contamAt2_5s = snap.contaminationLevel;
+    }
+    if (gripAt3_5s === null && t >= 3.50) {
+      gripAt3_5s = effGrip;
+      contamAt3_5s = snap.contaminationLevel;
+    }
+    if (recoveryTimeTo90PctS === null && effGrip >= 0.90) {
+      recoveryTimeTo90PctS = t;
+      recoveryDistTo90PctM = rolledDistM;
+    }
+  }
+
+  const assertions = {
+    accumulatedContaminationOnGrass: contamAtReentry >= 0.45,
+    treadCooledOnGrass: tempAfterGrassC < initialTempC - 1.5,
+    gripReducedImmediatelyOnReentry: gripAt0_1s !== null && gripAt0_1s < 0.78,
+    noInstantSnapGlue: latSlipAt0_15s !== null && latSlipAt0_15s > 0.65,
+    gradualRecoveryMonotonic:
+      gripAt0_1s !== null &&
+      gripAt1_5s !== null &&
+      gripAt3_5s !== null &&
+      gripAt1_5s > gripAt0_1s + 0.08 &&
+      gripAt3_5s > gripAt1_5s,
+    recoveryWindowRealistic:
+      recoveryTimeTo90PctS !== null &&
+      recoveryTimeTo90PctS >= 1.2 &&
+      recoveryTimeTo90PctS <= 3.8 &&
+      recoveryDistTo90PctM >= 75 &&
+      recoveryDistTo90PctM <= 200,
+  };
+  const passed = Object.values(assertions).every(Boolean);
+
+  return {
+    passed,
+    assertions,
+    contamAtReentry: Number(contamAtReentry.toFixed(3)),
+    tempDropOnGrassC: Number((initialTempC - tempAfterGrassC).toFixed(1)),
+    gripAt0_1s: Number((gripAt0_1s ?? 0).toFixed(3)),
+    gripAt0_5s: Number((gripAt0_5s ?? 0).toFixed(3)),
+    gripAt1_5s: Number((gripAt1_5s ?? 0).toFixed(3)),
+    gripAt2_5s: Number((gripAt2_5s ?? 0).toFixed(3)),
+    gripAt3_5s: Number((gripAt3_5s ?? 0).toFixed(3)),
+    contamAt0_5s: Number((contamAt0_5s ?? 0).toFixed(3)),
+    contamAt2_5s: Number((contamAt2_5s ?? 0).toFixed(3)),
+    contamAt3_5s: Number((contamAt3_5s ?? 0).toFixed(3)),
+    latSlipAt0_15sMs: Number((latSlipAt0_15s ?? 0).toFixed(2)),
+    recoveryTimeTo90PctS: recoveryTimeTo90PctS !== null ? Number(recoveryTimeTo90PctS.toFixed(2)) : null,
+    recoveryDistTo90PctM: recoveryDistTo90PctM !== null ? Number(recoveryDistTo90PctM.toFixed(1)) : null,
+    reentryDeltaM: Number(Math.hypot(car.x - reentryX, car.z - reentryZ).toFixed(1)),
+  };
+}
+
+/**
+ * Scenario 7 — Asymmetric Turn-In Lockup, Understeer, Stopping Distance & Unlock Hysteresis:
+ * Parte A: frenata in inserimento a sinistra da 220 km/h (realistic vs ABS):
+ *  - verifica che l'anteriore interna (FL) sia scaricata e blocchi PRIMA dell'esterna (FR);
+ *  - verifica sottosterzo reale (minore cambio heading & minore frontSteerAuthorityFactor vs ABS);
+ *  - verifica aumento locale temperatura FL e accumulo flat-spot su FL.
+ * Parte B: isteresi di sblocco in frenata dritta da 240 km/h:
+ *  - porta al bloccaggio le anteriori a freno 100%;
+ *  - riduce lievemente il freno (~78%) -> il bloccaggio PERSISTE;
+ *  - modula realmente il freno (~28%) -> le ruote si SBLOCCANO e tornano a girare.
+ * Parte C: confronta distanza d'arresto 300->0 bloccato vs ABS (mu_slide < mu_peak).
+ */
+function runScenario7LockupAsymmetricAndHysteresis() {
+  // Parte A: inserimento a sinistra da 220 km/h
+  const startMs = 220 / 3.6;
+  const carReal = makeTestCar(startMs);
+  const carAbs = makeTestCar(startMs);
+
+  let flLockMs = null;
+  let frLockMs = null;
+  let flLoadAtLockN = null;
+  let frLoadAtLockN = null;
+  let minSteerAuthReal = 1.0;
+
+  const turnInSteps = Math.round(0.95 / FIXED_DT);
+  for (let s = 1; s <= turnInSteps; s++) {
+    const inp = {
+      forward: false,
+      backward: true,
+      left: true,
+      right: false,
+      analogBrake: 0.92,
+      analogSteer: 0.65,
+    };
+    stepCarPhysics(carReal, inp, FIXED_DT, null, 'dry', 'realistic');
+    stepCarPhysics(carAbs, inp, FIXED_DT, null, 'dry', 'beginner');
+
+    const tMs = Math.round(s * FIXED_DT * 1000);
+    if (flLockMs === null && carReal.aeroTire.wheelLocked.fl) {
+      flLockMs = tMs;
+      flLoadAtLockN = Math.round(carReal.aeroTire.wheelLoadN.fl);
+      frLoadAtLockN = Math.round(carReal.aeroTire.wheelLoadN.fr);
+    }
+    if (frLockMs === null && carReal.aeroTire.wheelLocked.fr) {
+      frLockMs = tMs;
+    }
+    if (carReal.aeroTire.frontSteerAuthorityFactor < minSteerAuthReal) {
+      minSteerAuthReal = carReal.aeroTire.frontSteerAuthorityFactor;
+    }
+  }
+
+  const headingRealDeg = carReal.heading * RAD_TO_DEG;
+  const headingAbsDeg = carAbs.heading * RAD_TO_DEG;
+  const flTempC = carReal.aeroTire.wheelTempC.fl;
+  const frTempC = carReal.aeroTire.wheelTempC.fr;
+  const flFlatSpot = carReal.aeroTire.wheelFlatSpot.fl;
+
+  // Parte B: isteresi di sblocco in frenata dritta da 240 km/h
+  const carHyst = makeTestCar(240 / 3.6);
+  let lockedPhaseReached = false;
+  let ticksToLock = 0;
+  for (let s = 1; s <= 120; s++) {
+    stepCarPhysics(
+      carHyst,
+      { forward: false, backward: true, left: false, right: false, analogBrake: 1.0, analogSteer: 0 },
+      FIXED_DT,
+      null,
+      'dry',
+      'realistic'
+    );
+    if (carHyst.aeroTire.wheelLocked.fl && carHyst.aeroTire.wheelLocked.fr) {
+      lockedPhaseReached = true;
+      ticksToLock = s;
+      // Mantieni 10 tick in pieno bloccaggio
+      for (let k = 0; k < 10; k++) {
+        stepCarPhysics(
+          carHyst,
+          { forward: false, backward: true, left: false, right: false, analogBrake: 1.0, analogSteer: 0 },
+          FIXED_DT,
+          null,
+          'dry',
+          'realistic'
+        );
+      }
+      break;
+    }
+  }
+
+  // Fase B1: allenta solo leggermente il freno (0.76) per 0.30s -> il bloccaggio DEVE persistere
+  let persistedAtSlightEase = lockedPhaseReached;
+  const slightEaseSteps = Math.round(0.30 / FIXED_DT);
+  for (let s = 1; s <= slightEaseSteps; s++) {
+    stepCarPhysics(
+      carHyst,
+      { forward: false, backward: true, left: false, right: false, analogBrake: 0.76, analogSteer: 0 },
+      FIXED_DT,
+      null,
+      'dry',
+      'realistic'
+    );
+    if (!(carHyst.aeroTire.wheelLocked.fl || carHyst.aeroTire.wheelLocked.fr)) {
+      persistedAtSlightEase = false;
+    }
+  }
+  const slipAfterSlightEase = Math.max(carHyst.aeroTire.wheelSlipRatio.fl, carHyst.aeroTire.wheelSlipRatio.fr);
+
+  // Fase B2: modula realmente il freno (0.28) per 0.40s -> le ruote DEVONO sbloccarsi
+  let unlockedAfterModulation = false;
+  let unlockDelayMs = null;
+  const modSteps = Math.round(0.40 / FIXED_DT);
+  for (let s = 1; s <= modSteps; s++) {
+    stepCarPhysics(
+      carHyst,
+      { forward: false, backward: true, left: false, right: false, analogBrake: 0.28, analogSteer: 0 },
+      FIXED_DT,
+      null,
+      'dry',
+      'realistic'
+    );
+    if (!carHyst.aeroTire.wheelLocked.fl && !carHyst.aeroTire.wheelLocked.fr) {
+      unlockedAfterModulation = true;
+      if (unlockDelayMs === null) unlockDelayMs = Math.round(s * FIXED_DT * 1000);
+    }
+  }
+  const slipAfterModulation = Math.max(carHyst.aeroTire.wheelSlipRatio.fl, carHyst.aeroTire.wheelSlipRatio.fr);
+
+  // Parte C: confronto distanza d'arresto 300->0 bloccato vs ABS
+  const brake300 = runScenario2FullBraking(300, 'dry');
+  const stopDistLockedM = brake300.realistic.stopDistM;
+  const stopDistAbsM = brake300.beginner.stopDistM;
+
+  const assertions = {
+    insideFrontUnloadedOnTurnIn:
+      flLoadAtLockN !== null && frLoadAtLockN !== null && flLoadAtLockN < frLoadAtLockN * 0.65,
+    insideFrontLockedFirst:
+      flLockMs !== null && (frLockMs === null || flLockMs < frLockMs),
+    understeerUnderFrontLockup:
+      headingRealDeg < headingAbsDeg - 3.0 && minSteerAuthReal < 0.72,
+    localTempSpikeAndFlatSpotOnLockedWheel:
+      flTempC > frTempC + 3.0 && flFlatSpot > 0.001,
+    longerStoppingDistanceWhenLocked:
+      stopDistLockedM > stopDistAbsM + 6.0,
+    lockupPersistsOnSlightEase:
+      lockedPhaseReached && persistedAtSlightEase && slipAfterSlightEase >= 0.70,
+    unlocksOnRealModulation:
+      unlockedAfterModulation && slipAfterModulation < 0.30,
+  };
+  const passed = Object.values(assertions).every(Boolean);
+
+  return {
+    passed,
+    assertions,
+    turnInLeft220: {
+      flLockMs,
+      frLockMs,
+      flLoadAtLockN,
+      frLoadAtLockN,
+      headingRealDeg: Number(headingRealDeg.toFixed(1)),
+      headingAbsDeg: Number(headingAbsDeg.toFixed(1)),
+      minSteerAuthorityReal: Number(minSteerAuthReal.toFixed(3)),
+      flTempC: Number(flTempC.toFixed(1)),
+      frTempC: Number(frTempC.toFixed(1)),
+      flFlatSpot: Number(flFlatSpot.toFixed(4)),
+    },
+    hysteresis240: {
+      lockedPhaseReached,
+      lockOnsetMs: Math.round(ticksToLock * FIXED_DT * 1000),
+      persistedAtSlightEase,
+      slipAfterSlightEase: Number(slipAfterSlightEase.toFixed(3)),
+      unlockedAfterModulation,
+      unlockDelayMs,
+      slipAfterModulation: Number(slipAfterModulation.toFixed(3)),
+    },
+    stoppingDist300: {
+      absM: stopDistAbsM,
+      lockedRealisticM: stopDistLockedM,
+      extraDistPct: Number((((stopDistLockedM - stopDistAbsM) / Math.max(1, stopDistAbsM)) * 100).toFixed(1)),
+    },
+  };
+}
+
+/**
+ * Esegue tutti e 7 gli scenari diagnostici e restituisce il report strutturato.
  */
 export function runPhysicsDiagnosticSuite() {
   return {
@@ -356,5 +736,7 @@ export function runPhysicsDiagnosticSuite() {
     scenario3_shortBraking240: runScenario3ShortBraking(),
     scenario4_corneringDry: runScenario4CorneringRadii('dry'),
     scenario5_rainAndGrass: runScenario5RainAndGrass(),
+    scenario6_grassToAsphaltRecovery: runScenario6GrassToAsphaltRecovery(),
+    scenario7_lockupAsymmetricAndHysteresis: runScenario7LockupAsymmetricAndHysteresis(),
   };
 }

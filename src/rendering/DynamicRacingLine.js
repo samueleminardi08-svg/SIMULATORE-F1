@@ -190,8 +190,8 @@ const FRAGMENT_SHADER = /* glsl */ `
     float latShape = (sqrt(lat * lat + 0.018) - 0.134164) / 0.874764;
 
     float rawPhase = vUv.x * uPatternCount + latShape * 0.54;
-    float aaLon = clamp(fwidth(rawPhase) * 1.15, 0.012, 0.16);
-    float aaLat = clamp(fwidth(lat) * 1.15, 0.018, 0.14);
+    float aaLon = clamp(fwidth(rawPhase) * 0.85, 0.008, 0.09);
+    float aaLat = clamp(fwidth(lat) * 0.85, 0.012, 0.085);
     float phase = fract(rawPhase);
 
     // Corpo interno luminoso del chevron (centrato su 0.475, lontano dal wrap 0/1)

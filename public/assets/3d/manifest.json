@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-01T22:15:04.910Z",
+  "generatedAt": "2026-12-01T23:31:20.465Z",
   "dracoDecoderPath": "draco/",
   "textures": {
     "asphalt_pit_lane": {
@@ -288,6 +288,20 @@
       "source": "Tyler_Dave"
     }
   },
-  "drivers": {},
+  "drivers": {
+    "driver_f1": {
+      "path": "assets/3d/drivers/driver_f1.glb",
+      "sizeBytes": 2238604,
+      "draco": true,
+      "source": "MattDoesBlender"
+    },
+    "f1_racing_gloves": {
+      "path": "assets/3d/drivers/f1_racing_gloves.glb",
+      "sizeBytes": 249372,
+      "draco": true,
+      "source": "Blender5_DriverF1_AAA"
+    }
+  },
+  "helmets": {},
   "garage": {}
 }

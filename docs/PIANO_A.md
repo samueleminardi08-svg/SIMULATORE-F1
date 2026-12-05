@@ -50,12 +50,13 @@ Scelte confermate tramite `/grill-me`:
 | 10 | **Alpine** | `2025 Alpine A525` *(A526 2026 non trovato gratis)* | Sketchfab / `abuhossain844` — [Link](https://sketchfab.com/3d-models/none-5f029644bc2d4eaebbec88712ea46dfa) | 455.631 | CC-BY | Drop-in `alpine.glb` (o scocca 2026 pulita livrea Alpine) |
 | 11 | **Racing Bulls** | `Visa Cash App Red Bull Racing VCARB01` *(VCARB 02/03 gratuiti su Sketchfab erano senza texture)* | Sketchfab / `bachlamanh406` — [Link](https://sketchfab.com/3d-models/visa-cash-app-red-bull-racing-vcarb01-b9fd0d3d26e349cebfceed712b577f97) | 839.300 | CC-BY | **Importato & compresso Draco** (`public/assets/3d/cars/racing_bulls.glb`, 3,98 MB) |
 
-### B. Corpi dei Piloti 3D (Seduti in Abitacolo)
+### B. Corpi dei Piloti 3D (Seduti in Abitacolo) & Caschi Reali Sketchfab
 | Risorsa | Modello / Strategia | Fonte | Triangoli | Licenza | Stato |
 |---|---|---|---|---|---|
-| **Pilota F1 Seduto + Casco Bell HP77** | `rhp_bell_hp77_driver_f1` | Sketchfab / `MattDoesBlender` — [Link](https://sketchfab.com/3d-models/none-2916ac047ea84abe9394c38e4fa2d4bd) | 60.714 | CC-BY-NC-SA | Drop-in `driver_f1.glb` |
-| **Pilota Leggero (LOD Bot)** | `Race Car Driver` | Sketchfab / `tomkart` — [Link](https://sketchfab.com/3d-models/none-a8503189a20a441893b66e4c57d3231b) | 5.142 | CC-BY | Drop-in `driver_lod.glb` |
-| **Pilota F1 Articolato High-Detail (Immediato)** | Modello 3D PBR integrato (tuta ignifuga tinta per team, HANS carbonio, cinture 6 punti, avambracci/guanti sul volante animati, casco aerodinamico con visiera per ciascuno dei 22 piloti) | Generato nativamente in `DriverModel3D.js` | ~4.200 | Interno/MIT | **Automatico immediato** |
+| **Pilota F1 Seduto + Casco Bell HP77** | `rhp_bell_hp77_driver_f1` | Sketchfab / `MattDoesBlender` — [Link](https://sketchfab.com/3d-models/none-2916ac047ea84abe9394c38e4fa2d4bd) | 60.714 | CC-BY-NC-SA | **Importato & attivo** (`public/assets/3d/drivers/driver_f1.glb`, 2,13 MB Draco+WebP) |
+| **Casco Reale Lando Norris (#1)** | `f1 helmet Lando Norris` | Sketchfab / `step4n` — [Link](https://sketchfab.com/3d-models/none-875ae397a4aa499dbd7d385e4d772c08) | 255.728 | CC-BY-NC-ND | **Importato & attivo** (`public/assets/3d/helmets/norris.glb`, 2,13 MB Draco+WebP) |
+| **Casco Reale Max Verstappen (#3)** | `Helmet Redbull - Max Verstappen` | Sketchfab / `Fabianmml` — [Link](https://sketchfab.com/3d-models/none-87eee96938ae415281a8aa8233eefba8) | 27.386 | CC-BY | **Importato & attivo** (`public/assets/3d/helmets/verstappen.glb`, 0,65 MB Draco+WebP) |
+| **Caschi Reali Bell HP77 (altri 20 piloti)** | Calotta reale Bell HP77 estratta da `driver_f1.glb` (più slot drop-in `helmets/<driverId>.glb`) | Sketchfab / `MattDoesBlender` + `inspired-ackee03` (`helmet_base.glb`) | ~28.000 | CC-BY-NC-SA / CC-BY | **Attivo sia in pista sia sul piedistallo Garage** |
 
 ### C. Alberi, Erba e Natura Circostante (100% Download Automatico CC0)
 | Bioma / Ruolo | Asset Verificati | Fonte | Licenza | Stato |
@@ -132,9 +133,10 @@ flowchart TD
 
 ---
 
-### Step 5 — Corpi dei Piloti 3D nell'Abitacolo
-#### [NEW] `src/cars/DriverModel3D.js` & [MODIFY] `src/cars/CarModel3D.js`
-- Pilota 3D completo seduto nell'abitacolo (tuta Nomex tinta per scuderia, collare HANS, cinture, avambracci/guanti agganciati al volante che seguono `steerAngle`, casco F1 con visiera colorato per ciascuno dei 22 piloti; gruppo testa nascosto in visuale `Prima persona`; supporto drop-in automatico per `driver_f1.glb`).
+### Step 5 — Corpi dei Piloti 3D nell'Abitacolo *(COMPLETATO)*
+#### [NEW] `src/cars/DriverModel3D.js` & [MODIFY] `src/cars/CarModel3D.js`, `src/rendering/GarageScene3D.js`, `src/rendering/AssetManager3D.js`
+- Pilota 3D **100% reale Sketchfab** (`public/assets/3d/drivers/driver_f1.glb` — `rhp_bell_hp77_driver_f1`, nessun modello procedurale e nessun pilota leggero LOD): tuta Nomex reale tinta per ciascuna delle 11 scuderie, collare HANS carbonio, radio comms e guanti reali sincronizzati allo sterzo; solo `headGroup` nascosto in `Prima persona`.
+- Caschi **100% reali Sketchfab** sia in pista sia sul piedistallo espositore in Garage (`helmets/norris.glb`, `helmets/verstappen.glb` e calotta reale Bell HP77 estratta da `driver_f1.glb` stilizzata per gli altri 20 piloti 2026 + supporto drop-in `helmets/<driverId>.glb`). Abitacolo vuoto sulle vetture parcheggiate in `HOME`, `TEAM SELECT` e `GARAGE`.
 
 ---
 

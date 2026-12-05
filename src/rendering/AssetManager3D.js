@@ -48,6 +48,7 @@ export class AssetManager3D {
     this._pmremTargets = [];
     this._hdriBackgroundTextures = [];
     this._baseTextures = [];
+    this._maxAnisotropy = 16;
 
     // Su GitHub Pages (deploy diretto dal branch `main` senza bundler Vite), `import.meta.env`
     // non è definito e gli asset statici risiedono sotto `./public/...` anziché `./...`.
@@ -222,6 +223,24 @@ export class AssetManager3D {
     return this.loadGLTF(entry.path);
   }
 
+  setMaxAnisotropy(maxAnisotropy = 16) {
+    const clamped = Math.max(1, Math.min(16, Math.floor(Number(maxAnisotropy) || 16)));
+    this._maxAnisotropy = clamped;
+    for (const tex of this._baseTextures) {
+      if (!tex) continue;
+      tex.anisotropy = clamped;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.needsUpdate = true;
+    }
+    return clamped;
+  }
+
+  getMaxAnisotropy() {
+    return this._maxAnisotropy;
+  }
+
   loadTexture(relPath, options = {}) {
     if (!relPath) return Promise.resolve(null);
     if (typeof window === 'undefined') return Promise.resolve(null);
@@ -230,8 +249,9 @@ export class AssetManager3D {
       colorSpace = THREE.NoColorSpace,
       wrapS = THREE.RepeatWrapping,
       wrapT = THREE.RepeatWrapping,
-      anisotropy = 8,
+      anisotropy = this._maxAnisotropy,
     } = options;
+    const targetAniso = Math.max(1, Math.min(this._maxAnisotropy, anisotropy ?? this._maxAnisotropy));
 
     const url = this.resolvePublicUrl(relPath);
     const cacheKey = `${url}|${colorSpace}`;
@@ -250,7 +270,10 @@ export class AssetManager3D {
           tex.colorSpace = colorSpace;
           tex.wrapS = wrapS;
           tex.wrapT = wrapT;
-          tex.anisotropy = anisotropy;
+          tex.generateMipmaps = true;
+          tex.minFilter = THREE.LinearMipmapLinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.anisotropy = Math.min(this._maxAnisotropy, targetAniso);
           tex.needsUpdate = true;
           this._baseTextures.push(tex);
           resolve(tex);
@@ -282,24 +305,25 @@ export class AssetManager3D {
     const {
       repeatX = 1,
       repeatY = 1,
-      anisotropy = 8,
+      anisotropy = this._maxAnisotropy,
       wrapS = THREE.RepeatWrapping,
       wrapT = THREE.RepeatWrapping,
     } = options;
+    const targetAniso = Math.max(1, Math.min(this._maxAnisotropy, anisotropy ?? this._maxAnisotropy));
 
     const [baseDiff, baseNor, baseRough] = await Promise.all([
       this.loadTexture(entry.diff, {
         colorSpace: THREE.SRGBColorSpace,
         wrapS,
         wrapT,
-        anisotropy,
+        anisotropy: targetAniso,
       }),
       entry.nor_gl
         ? this.loadTexture(entry.nor_gl, {
             colorSpace: THREE.NoColorSpace,
             wrapS,
             wrapT,
-            anisotropy,
+            anisotropy: targetAniso,
           })
         : Promise.resolve(null),
       entry.rough
@@ -307,7 +331,7 @@ export class AssetManager3D {
             colorSpace: THREE.NoColorSpace,
             wrapS,
             wrapT,
-            anisotropy,
+            anisotropy: targetAniso,
           })
         : Promise.resolve(null),
     ]);
@@ -321,7 +345,10 @@ export class AssetManager3D {
       clone.wrapS = wrapS;
       clone.wrapT = wrapT;
       clone.repeat.set(repeatX, repeatY);
-      clone.anisotropy = anisotropy;
+      clone.generateMipmaps = true;
+      clone.minFilter = THREE.LinearMipmapLinearFilter;
+      clone.magFilter = THREE.LinearFilter;
+      clone.anisotropy = Math.min(this._maxAnisotropy, targetAniso);
       clone.needsUpdate = true;
       return clone;
     };

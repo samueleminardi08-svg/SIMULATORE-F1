@@ -103,18 +103,49 @@ export const COLLISION_CONFIG = {
   headingAlignStrength: 0.25,  // riallineamento dolce lungo il guardrail in strisciata
 };
 
-// Fisica avanzata: aerodinamica, gomme, bloccaggio, frenate brusche, sospensioni (Step 5)
+// Fisica avanzata: aerodinamica, gomme, bloccaggio per-ruota, contaminazione off-track, sospensioni (Step 5+)
 export const ADVANCED_PHYSICS_CONFIG = {
   downforceGripGain: 0.48,       // bonus massimo aderenza aerodinamica alle alte velocità
   maxDownforceKg: 1250,          // carico aerodinamico massimo a 336 km/h (kg)
+  carMassKg: 768,                // massa minima F1 2026 con pilota (kg)
+  cgHeightM: 0.30,               // altezza baricentro monoposto F1 (m)
+  staticFrontWeightDist: 0.46,   // ripartizione statica anteriore (46% F / 54% R)
+  aeroFrontBalance: 0.43,        // bilanciamento aerodinamico anteriore (43% F / 57% R)
+  frontRollStiffnessDist: 0.58,  // rigidezza rollio anteriore (scarica di più l'anteriore interna in inserimento)
+  frontTrackWidthM: 1.56,        // carreggiata anteriore effettiva (m)
+  rearTrackWidthM: 1.50,         // carreggiata posteriore effettiva (m)
+  referenceWheelLoadN: 3600,     // carico verticale di riferimento per curva Pacejka load-sensitivity (N)
+  loadSensitivityExp: 0.88,      // esponente Pacejka load sensitivity (F_max ∝ Fz^0.88)
+  brakeBiasFront: 0.56,          // ripartizione frenata base anteriore (~56% F / 44% R)
+  brakeMigrationFront: 0.06,     // migrazione dinamica verso l'anteriore a piena pressione freno (fino a ~62%)
+  rearBrakeCapacityMult: 1.52,   // maggiore sezione posteriore (390 vs 310 mm) + stabilizzazione BBW
+  brakeTorqueScale: 0.84,        // scala richiesta coppia frenante vs capacità di picco pneumatico
+  peakSlipRatio: 0.15,           // slip ratio ottimale di picco Pacejka (~15%)
+  lockupSlipThreshold: 0.42,     // soglia slip oltre cui la ruota entra in bloccaggio
+  lockupUnlockRatio: 0.66,       // isteresi sblocco: richiesta freno deve scendere sotto 66% capacità ruota
+  lockupSlideMuRatio: 0.74,      // rapporto attrito radente bloccato mu_slide / mu_peak (0.72-0.78x)
+  flatSpotRate: 0.0048,          // accumulo spiattellamento per secondo di bloccaggio normalizzato
+  flatSpotGripPenalty: 0.14,     // perdita massima grip con flat-spot severo
+  // Contaminazione off-track (erba/sporcizia) e recupero progressivo su asfalto
+  contaminationAccumPerMeter: 0.022,  // accumulo base sporcizia per metro sull'erba
+  contaminationSpinBonus: 0.22,       // accumulo extra per secondo durante spin/scivolamento sull'erba
+  contaminationCleanDistanceM: 125.0, // distanza di rotolamento su asfalto (~90-160m) per pulire il battistrada
+  contaminationMaxGripLoss: 0.50,     // riduzione massima grip laterale/frenata con gomma completamente sporca
+  contaminationMaxTractionLoss: 0.52, // riduzione massima trazione posteriore con gomma sporca
+  grassTreadCoolingMult: 2.35,        // raffreddamento accelerato superficie battistrada sull'erba
+  surfaceTransitionGainRate: 5.5,     // transizione dolce recupero grip superficie (erba/cordolo -> asfalto, ~0.18s)
+  surfaceTransitionLossRate: 13.0,    // perdita grip rapida ma continua (asfalto -> erba/cordolo, ~0.08s)
   tireWearRateBase: 0.00045,     // consumo base al secondo in velocità
   tireWearCornerMult: 0.0012,    // usura extra in curva
   tireWearLockupMult: 0.013,     // spiattellamento realistico durante il bloccaggio (taratura 6b)
   minTireGripFactor: 0.58,       // grip residuo a gomme completamente usurate (0%)
   lockupBrakeHoldThreshold: 0.22,// soglia temporale frenata piena (s)
   lockupSteerSensitivity: 0.42,  // penalità sterzata durante la frenata (taratura 6b per trail-braking)
-  lockupUndersteerFactor: 0.50,  // riduzione sterzo effettivo a ruote bloccate (50% invece di 65%)
-  lockupBrakePenalty: 0.78,      // riduzione potere frenante a ruote bloccate
+  lockupUndersteerFactor: 0.50,  // riduzione sterzo effettivo a ruote bloccate (compatibilità telemetria)
+  lockupSingleFrontSteerLoss: 0.42, // perdita autorità sterzo con 1 anteriore bloccata (anteriore interna)
+  lockupBothFrontSteerLoss: 0.62,   // perdita autorità sterzo con entrambe le anteriori bloccate
+  lockupBrakePenalty: 0.76,      // riduzione potere frenante a ruote bloccate (coerente con mu_slide)
+  lockupRearYawTorque: 0.62,     // coppia di imbardata/sovrasterzo indotta da bloccaggio posteriore
   highSpeedBrakeThresholdMs: 48.0, // > ~173 km/h attiva controllo frenata brusca
   highSpeedBrakeYawTorque: 0.18, // leggera instabilità retrotreno in staccata violenta ad alta velocità senza innescare drift
   suspension: {

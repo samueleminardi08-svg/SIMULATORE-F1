@@ -13,50 +13,67 @@ import { getTrackBiomeConfig } from './TrackBiomes.js';
 import { buildTrackProps3D, upgradeStartGantryPBR } from './TrackProps3D.js';
 import { createTrackSurface, queryTrackSurface } from './TrackSurface.js';
 
-function createAsphaltTexture() {
+function configureTrackTexture(texture, maxAnisotropy = 16, { repeatX, repeatY, wrapS, wrapT } = {}) {
+  if (!texture) return null;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  if (wrapS !== undefined) texture.wrapS = wrapS;
+  if (wrapT !== undefined) texture.wrapT = wrapT;
+  if (repeatX !== undefined && repeatY !== undefined) {
+    texture.repeat.set(repeatX, repeatY);
+  }
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.anisotropy = Math.max(1, Math.min(16, Math.floor(Number(maxAnisotropy) || 16)));
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createAsphaltTexture(maxAnisotropy = 16) {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#1c1f26';
+  // Grigio antracite opaco e compatto (evita grana rumorosa ad alto contrasto)
+  ctx.fillStyle = '#23272f';
   ctx.fillRect(0, 0, 512, 512);
 
-  // Grana asfalto omogenea tiling-safe in orizzontale e longitudinale (nessuna linea bianca baked)
-  for (let i = 0; i < 6500; i++) {
+  for (let i = 0; i < 4200; i++) {
     const x = Math.random() * 512;
     const y = Math.random() * 512;
-    const shade = 20 + Math.floor(Math.random() * 20);
-    ctx.fillStyle = `rgb(${shade}, ${shade + 2}, ${shade + 4})`;
+    const shade = 31 + Math.floor(Math.random() * 11);
+    ctx.fillStyle = `rgb(${shade}, ${shade + 2}, ${shade + 5})`;
     ctx.fillRect(x, y, 2, 2);
   }
 
   const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(1, 1);
-  texture.anisotropy = 8;
-  return texture;
+  return configureTrackTexture(texture, maxAnisotropy, {
+    wrapS: THREE.RepeatWrapping,
+    wrapT: THREE.RepeatWrapping,
+    repeatX: 1,
+    repeatY: 1,
+  });
 }
 
+// Palette cordoli FIA naturali e leggermente desaturate (zero aspetto neon/plastico)
 const KERB_PALETTES = {
-  italian: ['#009246', '#f8f9fa', '#ce2b37'],
-  australian: ['#00843d', '#ffcd00', '#f8f9fa'],
-  chinese: ['#de2910', '#ffde00', '#f8f9fa'],
-  japanese: ['#e10600', '#ffffff'],
-  bahrain: ['#ce1126', '#ffffff'],
-  saudi: ['#006c35', '#ffffff'],
-  miami: ['#00a3e0', '#ff4da6', '#ffffff'],
-  standard: ['#d90429', '#f8f9fa'],
+  italian: ['#1a7440', '#dde1e6', '#b52831'],
+  australian: ['#186f3e', '#d6b329', '#dde1e6'],
+  chinese: ['#bc2b1d', '#d9be2b', '#dde1e6'],
+  japanese: ['#bd1e1c', '#dfe3e8'],
+  bahrain: ['#b21d2b', '#dfe3e8'],
+  saudi: ['#19613a', '#dfe3e8'],
+  miami: ['#1f84ad', '#c84b86', '#dfe3e8'],
+  standard: ['#ba1c2c', '#dde1e6'],
 };
 
-function createKerbTexture(style, repeatY) {
+function createKerbTexture(style, repeatY, maxAnisotropy = 16) {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 256;
+  canvas.width = 256;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d');
 
   const colors = KERB_PALETTES[style] || KERB_PALETTES.standard;
@@ -64,19 +81,25 @@ function createKerbTexture(style, repeatY) {
     const y0 = Math.round((i * canvas.height) / colors.length);
     const y1 = Math.round(((i + 1) * canvas.height) / colors.length);
     ctx.fillStyle = colors[i];
-    ctx.fillRect(0, y0, 64, y1 - y0);
+    ctx.fillRect(0, y0, canvas.width, y1 - y0);
   }
 
+  // Leggera usura gomma longitudinale realistica sui cordoli
+  ctx.fillStyle = 'rgba(18, 22, 28, 0.08)';
+  ctx.fillRect(0, 0, 28, canvas.height);
+  ctx.fillStyle = 'rgba(18, 22, 28, 0.06)';
+  ctx.fillRect(canvas.width - 22, 0, 22, canvas.height);
+
   const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.ClampToEdgeWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(1, repeatY);
-  texture.anisotropy = 8;
-  return texture;
+  return configureTrackTexture(texture, maxAnisotropy, {
+    wrapS: THREE.ClampToEdgeWrapping,
+    wrapT: THREE.RepeatWrapping,
+    repeatX: 1,
+    repeatY,
+  });
 }
 
-function createGrassTexture(repeatX, repeatY, baseColor = '#2d5a27', altColor = '#33652c') {
+function createGrassTexture(repeatX, repeatY, baseColor = '#2d5a27', altColor = '#33652c', maxAnisotropy = 16) {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = 256;
@@ -90,47 +113,52 @@ function createGrassTexture(repeatX, repeatY, baseColor = '#2d5a27', altColor = 
   ctx.fillRect(128, 128, 128, 128);
 
   const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(repeatX, repeatY);
-  texture.anisotropy = 4;
-  return texture;
+  return configureTrackTexture(texture, maxAnisotropy, {
+    wrapS: THREE.RepeatWrapping,
+    wrapT: THREE.RepeatWrapping,
+    repeatX,
+    repeatY,
+  });
 }
 
-function createBarrierTexture(repeatX) {
+function createBarrierTexture(repeatX, maxAnisotropy = 16) {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 64;
+  canvas.width = 512;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d');
 
-  // Guardrail metallico con fascia superiore bianco-rossa F1
-  ctx.fillStyle = '#94a3b8';
-  ctx.fillRect(0, 0, 256, 64);
+  // Guardrail metallico/cemento opaco con fascia superiore bianco-rossa FIA naturale
+  ctx.fillStyle = '#7e8896';
+  ctx.fillRect(0, 0, 512, 128);
 
-  ctx.fillStyle = '#e10600';
-  ctx.fillRect(0, 0, 128, 22);
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(128, 0, 128, 22);
+  // Sottile linea di giunzione orizzontale pannelli
+  ctx.fillStyle = '#6c7684';
+  ctx.fillRect(0, 68, 512, 4);
 
-  ctx.fillStyle = '#475569';
-  ctx.fillRect(0, 52, 256, 12);
+  ctx.fillStyle = '#ba1f24';
+  ctx.fillRect(0, 0, 256, 40);
+  ctx.fillStyle = '#dce1e8';
+  ctx.fillRect(256, 0, 256, 40);
+
+  // Zoccolo inferiore scuro per stacco ombra/asfalto
+  ctx.fillStyle = '#3d4654';
+  ctx.fillRect(0, 102, 512, 26);
 
   const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
-  texture.repeat.set(repeatX, 1);
-  texture.anisotropy = 8;
-  return texture;
+  return configureTrackTexture(texture, maxAnisotropy, {
+    wrapS: THREE.RepeatWrapping,
+    wrapT: THREE.ClampToEdgeWrapping,
+    repeatX,
+    repeatY: 1,
+  });
 }
 
-function createCheckerTexture() {
+function createCheckerTexture(maxAnisotropy = 16) {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 64;
+  canvas.width = 512;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d');
 
   const cols = 16;
@@ -140,15 +168,16 @@ function createCheckerTexture() {
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      ctx.fillStyle = (r + c) % 2 === 0 ? '#ffffff' : '#111111';
+      ctx.fillStyle = (r + c) % 2 === 0 ? '#e4e8ee' : '#161920';
       ctx.fillRect(c * cellW, r * cellH, cellW, cellH);
     }
   }
 
   const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
-  return texture;
+  return configureTrackTexture(texture, maxAnisotropy, {
+    wrapS: THREE.ClampToEdgeWrapping,
+    wrapT: THREE.ClampToEdgeWrapping,
+  });
 }
 
 /**
@@ -412,7 +441,7 @@ function addDistantHorizonHills(group, biome, centerX, centerZ, bounds, groundMa
   group.add(hillsMesh);
 }
 
-function createTeamSignboardTexture(garage, driverNumbers = []) {
+function createTeamSignboardTexture(garage, driverNumbers = [], maxAnisotropy = 16) {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -453,9 +482,7 @@ function createTeamSignboardTexture(garage, driverNumbers = []) {
   ctx.fillText(numsText, 128, 88, 366);
 
   const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
-  return texture;
+  return configureTrackTexture(texture, maxAnisotropy);
 }
 
 /**
@@ -580,7 +607,7 @@ function buildOpenPitWallGeometry(
  * segnaletica 60/80 km/h e gli 11 Box Scuderie con piazzole pit-stop).
  * Viene aggiunto al TrackGroup DOPO group.children[3] per preservare l'indice asfalto pista.
  */
-function buildPitLaneMeshGroup(trackSurface, biome, sharedBarrierMat) {
+function buildPitLaneMeshGroup(trackSurface, biome, sharedBarrierMat, maxAnisotropy = 16) {
   const pitLane = trackSurface?.pitLane;
   if (!pitLane || !pitLane.samples || pitLane.samples.length < 4) {
     return null;
@@ -593,17 +620,17 @@ function buildPitLaneMeshGroup(trackSurface, biome, sharedBarrierMat) {
 
   // 1. Nastro asfalto Pit Lane (fast lane + working lane + raccordi ingresso/uscita)
   const pitAsphaltMat = new THREE.MeshPhysicalMaterial({
-    map: createAsphaltTexture(),
-    color: 0x8f97a3,
-    roughness: 0.92,
+    map: createAsphaltTexture(maxAnisotropy),
+    color: 0x8a919c,
+    roughness: 0.94,
     metalness: 0.0,
-    specularIntensity: 0.24,
-    envMapIntensity: 0.18,
+    specularIntensity: 0.18,
+    envMapIntensity: 0.14,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  pitAsphaltMat.userData.baseTintHex = 0x8f97a3;
+  pitAsphaltMat.userData.baseTintHex = 0x8a919c;
   pitAsphaltMat.userData.colorScale = 1.0;
 
   const pitAsphaltGeo = buildOpenPitRibbon(
@@ -972,7 +999,7 @@ function buildPitLaneMeshGroup(trackSurface, biome, sharedBarrierMat) {
     // Insegna frontale scuderia con CanvasTexture nitida rivolta verso la pit lane e la pista
     const signW = Math.min(bayW - 1.2, 11.5);
     const signH = 1.18;
-    const signTex = createTeamSignboardTexture(g, driversByTeam[g.teamId] || []);
+    const signTex = createTeamSignboardTexture(g, driversByTeam[g.teamId] || [], maxAnisotropy);
     const signMat = new THREE.MeshStandardMaterial({
       map: signTex,
       color: 0xffffff,
@@ -1059,23 +1086,32 @@ function hydrateTrackPbrMaterials({
   groundRepeatY,
   kerbRepeatY,
   barrierRepeatX,
+  maxAnisotropy = 16,
 }) {
   if (typeof window === 'undefined') {
     return () => {};
   }
 
+  const aniso = Math.max(1, Math.min(16, Math.floor(Number(maxAnisotropy) || 16)));
   let disposed = false;
   const ownedTextures = [];
 
   const registerTex = (tex) => {
-    if (tex) ownedTextures.push(tex);
+    if (tex) {
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = aniso;
+      tex.needsUpdate = true;
+      ownedTextures.push(tex);
+    }
     return tex;
   };
 
   const applyFullPbrSet = (
     mat,
     set,
-    { tintHex = null, normalScale = 0.8, useRoughnessMap = true } = {}
+    { tintHex = null, normalScale = 0.65, useRoughnessMap = true } = {}
   ) => {
     if (!mat || !set) return;
     if (disposed) {
@@ -1106,7 +1142,7 @@ function hydrateTrackPbrMaterials({
     mat.needsUpdate = true;
   };
 
-  const applySurfaceDetailOnly = (mat, set, { normalScale = 0.6 } = {}) => {
+  const applySurfaceDetailOnly = (mat, set, { normalScale = 0.4 } = {}) => {
     if (!mat || !set) return;
     // Mantiene la mappa colore procedurale (es. cordoli/guardrail F1) e rilascia il clone albedo inutilizzato
     set.map?.dispose?.();
@@ -1125,16 +1161,17 @@ function hydrateTrackPbrMaterials({
     mat.needsUpdate = true;
   };
 
+  // Asfalto pista: grana attenuata e compatta (normalScale 0.48) + anisotropia massima per nitidezza a distanza
   assetManager3D
-    .loadPBRTextureSet(biome.asphaltTextureId, { repeatX: 1, repeatY: 1, anisotropy: 12 })
+    .loadPBRTextureSet(biome.asphaltTextureId, { repeatX: 1, repeatY: 1, anisotropy: aniso })
     .then((set) => {
       applyFullPbrSet(asphaltMat, set, {
         tintHex: biome.asphaltTint,
-        normalScale: 1.15,
+        normalScale: 0.48,
       });
       if (asphaltMat && !disposed) {
-        const baseTint = asphaltMat.userData?.baseTintHex ?? biome.asphaltTint ?? 0xa4aab4;
-        const colorScale = asphaltMat.userData?.colorScale ?? 1.0;
+        const baseTint = asphaltMat.userData?.baseTintHex ?? biome.asphaltTint ?? 0x9298a2;
+        const colorScale = asphaltMat.userData?.colorScale ?? 0.86;
         asphaltMat.color.setHex(baseTint).multiplyScalar(colorScale);
       }
     });
@@ -1148,23 +1185,23 @@ function hydrateTrackPbrMaterials({
     .loadPBRTextureSet(biome.groundTextureId, {
       repeatX: groundRepeatX,
       repeatY: groundRepeatY,
-      anisotropy: 8,
+      anisotropy: aniso,
     })
     .then((set) => {
       applyFullPbrSet(groundMat, set, {
         tintHex: biome.groundTint,
-        normalScale: isOrganicMatteGround ? 0.32 : 0.68,
+        normalScale: isOrganicMatteGround ? 0.28 : 0.52,
         // Erba e sabbia opache: evita il washout speculare Fresnel ad angoli radenti con HDRI
         useRoughnessMap: !isOrganicMatteGround,
       });
     });
 
   assetManager3D
-    .loadPBRTextureSet(biome.runoffTextureId, { repeatX: 1, repeatY: 1, anisotropy: 8 })
+    .loadPBRTextureSet(biome.runoffTextureId, { repeatX: 1, repeatY: 1, anisotropy: aniso })
     .then((set) => {
       applyFullPbrSet(runoffMat, set, {
         tintHex: biome.runoffTint,
-        normalScale: 0.7,
+        normalScale: 0.48,
         useRoughnessMap: biome.runoffTextureId !== 'gravelly_sand',
       });
     });
@@ -1173,47 +1210,47 @@ function hydrateTrackPbrMaterials({
     .loadPBRTextureSet(biome.wallTextureId, {
       repeatX: 1,
       repeatY: Math.max(40, Math.round(kerbRepeatY * 0.5)),
-      anisotropy: 8,
+      anisotropy: aniso,
     })
     .then((set) => {
-      applySurfaceDetailOnly(kerbMat, set, { normalScale: 0.45 });
+      applySurfaceDetailOnly(kerbMat, set, { normalScale: 0.30 });
     });
 
   assetManager3D
     .loadPBRTextureSet(biome.metalTextureId, {
       repeatX: Math.max(40, Math.round(barrierRepeatX * 0.5)),
       repeatY: 1,
-      anisotropy: 8,
+      anisotropy: aniso,
     })
     .then((set) => {
-      applySurfaceDetailOnly(barrierMat, set, { normalScale: 0.55 });
+      applySurfaceDetailOnly(barrierMat, set, { normalScale: 0.34 });
     });
 
   if (bridgeDeckMat) {
     assetManager3D
-      .loadPBRTextureSet(biome.wallTextureId, { repeatX: 1, repeatY: 1, anisotropy: 8 })
+      .loadPBRTextureSet(biome.wallTextureId, { repeatX: 1, repeatY: 1, anisotropy: aniso })
       .then((set) => {
-        applyFullPbrSet(bridgeDeckMat, set, { tintHex: 0x9aa4b2, normalScale: 0.7 });
+        applyFullPbrSet(bridgeDeckMat, set, { tintHex: 0x9aa4b2, normalScale: 0.55 });
       });
   }
 
   assetManager3D
-    .loadPBRTextureSet(biome.metalTextureId, { repeatX: 2, repeatY: 2, anisotropy: 4 })
+    .loadPBRTextureSet(biome.metalTextureId, { repeatX: 2, repeatY: 2, anisotropy: aniso })
     .then((set) => {
-      applySurfaceDetailOnly(gantryMat, set, { normalScale: 0.5 });
+      applySurfaceDetailOnly(gantryMat, set, { normalScale: 0.42 });
     });
 
   if (pitAsphaltMat) {
     assetManager3D
-      .loadPBRTextureSet('asphalt_pit_lane', { repeatX: 1, repeatY: 1, anisotropy: 10 })
+      .loadPBRTextureSet('asphalt_pit_lane', { repeatX: 1, repeatY: 1, anisotropy: aniso })
       .then((set) => {
         applyFullPbrSet(pitAsphaltMat, set, {
-          tintHex: pitAsphaltMat.userData?.baseTintHex ?? 0x8f97a3,
-          normalScale: 0.95,
+          tintHex: pitAsphaltMat.userData?.baseTintHex ?? 0x8a919c,
+          normalScale: 0.46,
         });
         if (pitAsphaltMat && !disposed) {
-          const baseTint = pitAsphaltMat.userData?.baseTintHex ?? 0x8f97a3;
-          const colorScale = pitAsphaltMat.userData?.colorScale ?? 1.0;
+          const baseTint = pitAsphaltMat.userData?.baseTintHex ?? 0x8a919c;
+          const colorScale = pitAsphaltMat.userData?.colorScale ?? 0.88;
           pitAsphaltMat.color.setHex(baseTint).multiplyScalar(colorScale);
         }
       });
@@ -1221,25 +1258,25 @@ function hydrateTrackPbrMaterials({
 
   if (pitWallMat) {
     assetManager3D
-      .loadPBRTextureSet('concrete_wall_007', { repeatX: 1, repeatY: 1, anisotropy: 8 })
+      .loadPBRTextureSet('concrete_wall_007', { repeatX: 1, repeatY: 1, anisotropy: aniso })
       .then((set) => {
-        applyFullPbrSet(pitWallMat, set, { tintHex: 0xb0b8c2, normalScale: 0.65 });
+        applyFullPbrSet(pitWallMat, set, { tintHex: 0xa2aab4, normalScale: 0.5 });
       });
   }
 
   if (garageFloorMat) {
     assetManager3D
-      .loadPBRTextureSet('concrete_floor_painted', { repeatX: 1, repeatY: 1, anisotropy: 8 })
+      .loadPBRTextureSet('concrete_floor_painted', { repeatX: 1, repeatY: 1, anisotropy: aniso })
       .then((set) => {
-        applyFullPbrSet(garageFloorMat, set, { tintHex: 0x6b7280, normalScale: 0.5 });
+        applyFullPbrSet(garageFloorMat, set, { tintHex: 0x6b7280, normalScale: 0.45 });
       });
   }
 
   if (garageWallMat) {
     assetManager3D
-      .loadPBRTextureSet('concrete_wall_007', { repeatX: 2, repeatY: 2, anisotropy: 4 })
+      .loadPBRTextureSet('concrete_wall_007', { repeatX: 2, repeatY: 2, anisotropy: aniso })
       .then((set) => {
-        applyFullPbrSet(garageWallMat, set, { tintHex: 0x2a3140, normalScale: 0.5 });
+        applyFullPbrSet(garageWallMat, set, { tintHex: 0x2a3140, normalScale: 0.45 });
       });
   }
 
@@ -1252,7 +1289,11 @@ function hydrateTrackPbrMaterials({
   };
 }
 
-export function buildTrackMeshGroup(trackData) {
+export function buildTrackMeshGroup(trackData, options = {}) {
+  const maxAnisotropy = Math.max(
+    1,
+    Math.min(16, Math.floor(Number(options?.maxAnisotropy ?? assetManager3D.getMaxAnisotropy?.() ?? 16) || 16))
+  );
   const group = new THREE.Group();
   group.name = `Track_${trackData.id}`;
 
@@ -1284,11 +1325,12 @@ export function buildTrackMeshGroup(trackData) {
       groundRepeatX,
       groundRepeatY,
       biome.groundFallbackBase,
-      biome.groundFallbackAlt
+      biome.groundFallbackAlt,
+      maxAnisotropy
     ),
     roughness: 0.98,
     metalness: 0.0,
-    envMapIntensity: 0.30,
+    envMapIntensity: 0.22,
   });
   const grassMesh = new THREE.Mesh(grassGeo, grassMat);
   grassMesh.position.set(centerX, 0, centerZ);
@@ -1303,9 +1345,9 @@ export function buildTrackMeshGroup(trackData) {
   };
   const runoffMat = new THREE.MeshStandardMaterial({
     color: isStreet ? 0x333a45 : 0x565a5e,
-    roughness: isStreet ? 0.86 : 0.94,
+    roughness: isStreet ? 0.90 : 0.96,
     metalness: 0.0,
-    envMapIntensity: isStreet ? 0.48 : 0.32,
+    envMapIntensity: isStreet ? 0.26 : 0.22,
   });
   const runoffUvOptions = { uTileMeters: 5.0, vTileMeters: 8.0, totalLength };
   const leftRunoffGeo = buildRibbonFromSamples(
@@ -1340,15 +1382,15 @@ export function buildTrackMeshGroup(trackData) {
     { uTileMeters: 7.0, vTileMeters: 10.0, totalLength }
   );
   const asphaltMat = new THREE.MeshPhysicalMaterial({
-    map: createAsphaltTexture(),
-    color: biome.asphaltTint ?? 0xa4aab4,
-    roughness: 0.96,
+    map: createAsphaltTexture(maxAnisotropy),
+    color: biome.asphaltTint ?? 0x9298a2,
+    roughness: 0.97,
     metalness: 0.0,
-    specularIntensity: 0.22,
-    envMapIntensity: 0.16,
+    specularIntensity: 0.16,
+    envMapIntensity: 0.12,
   });
-  asphaltMat.userData.baseTintHex = biome.asphaltTint ?? 0xa4aab4;
-  asphaltMat.userData.colorScale = 1.0;
+  asphaltMat.userData.baseTintHex = biome.asphaltTint ?? 0x9298a2;
+  asphaltMat.userData.colorScale = 0.86;
   const asphaltMesh = new THREE.Mesh(asphaltGeo, asphaltMat);
   asphaltMesh.receiveShadow = true;
   group.add(asphaltMesh);
@@ -1359,10 +1401,10 @@ export function buildTrackMeshGroup(trackData) {
   const isRightPitOpen = (i) => Boolean(pitLane && pitLane.sideSign < 0 && pitLane.pitOpeningSkipMask?.[i]);
 
   const edgeLineMat = new THREE.MeshStandardMaterial({
-    color: 0xe2e8f0,
-    roughness: 0.85,
+    color: 0xd8dee6,
+    roughness: 0.88,
     metalness: 0.0,
-    envMapIntensity: 0.45,
+    envMapIntensity: 0.22,
   });
   const leftEdgeLineGeo = buildRibbonFromSamples(
     samples,
@@ -1390,9 +1432,9 @@ export function buildTrackMeshGroup(trackData) {
   if (bridgeDeckGeo) {
     bridgeDeckMat = new THREE.MeshStandardMaterial({
       color: 0x475569,
-      roughness: 0.86,
+      roughness: 0.88,
       metalness: 0.04,
-      envMapIntensity: 0.45,
+      envMapIntensity: 0.28,
       side: THREE.DoubleSide,
     });
     const bridgeDeckMesh = new THREE.Mesh(bridgeDeckGeo, bridgeDeckMat);
@@ -1405,10 +1447,10 @@ export function buildTrackMeshGroup(trackData) {
   const halfKerb = kerbWidth * 0.5;
   const kerbRepeatY = Math.max(100, Math.round(totalLength / 4));
   const kerbMat = new THREE.MeshStandardMaterial({
-    map: createKerbTexture(trackData.kerbStyle, kerbRepeatY),
-    roughness: 0.88,
+    map: createKerbTexture(trackData.kerbStyle, kerbRepeatY, maxAnisotropy),
+    roughness: 0.92,
     metalness: 0.0,
-    envMapIntensity: 0.32,
+    envMapIntensity: 0.18,
   });
 
   const leftKerbGeo = buildRibbonFromSamples(
@@ -1434,10 +1476,10 @@ export function buildTrackMeshGroup(trackData) {
   // 4. Barriere di sicurezza / muretti 3D continui ai due lati
   const barrierRepeatX = Math.max(120, Math.round(totalLength / 8));
   const barrierMat = new THREE.MeshStandardMaterial({
-    map: createBarrierTexture(barrierRepeatX),
-    roughness: 0.76,
-    metalness: 0.14,
-    envMapIntensity: 0.28,
+    map: createBarrierTexture(barrierRepeatX, maxAnisotropy),
+    roughness: 0.84,
+    metalness: 0.08,
+    envMapIntensity: 0.18,
     side: THREE.DoubleSide,
   });
 
@@ -1465,10 +1507,10 @@ export function buildTrackMeshGroup(trackData) {
   const startLineGeo = new THREE.PlaneGeometry(startHalfW * 2 - 0.5, 2.8);
   startLineGeo.rotateX(-Math.PI / 2);
   const startLineMat = new THREE.MeshStandardMaterial({
-    map: createCheckerTexture(),
-    roughness: 0.84,
+    map: createCheckerTexture(maxAnisotropy),
+    roughness: 0.88,
     metalness: 0.0,
-    envMapIntensity: 0.45,
+    envMapIntensity: 0.22,
   });
   const startLineMesh = new THREE.Mesh(startLineGeo, startLineMat);
   startLineMesh.position.set(0, 0.038, 0);
@@ -1526,6 +1568,7 @@ export function buildTrackMeshGroup(trackData) {
     trackData,
     biome,
     gantryMat,
+    maxAnisotropy,
   });
   group.add(gantryGroup);
 
@@ -1559,13 +1602,13 @@ export function buildTrackMeshGroup(trackData) {
   }
 
   // 5b. Pit Lane, Pit Wall, Segnaletica 60/80 e 11 Box Scuderie (aggiunti DOPO group.children[3])
-  const builtPitLane = buildPitLaneMeshGroup(trackSurface, biome, barrierMat);
+  const builtPitLane = buildPitLaneMeshGroup(trackSurface, biome, barrierMat, maxAnisotropy);
   if (builtPitLane?.group) {
     group.add(builtPitLane.group);
   }
 
-  // 6. Alberi 3D GLB per bioma, natura, tribune, catch-fence FIA, lampioni/torri faro & colline lontane
-  const builtProps = buildTrackProps3D(group, trackSurface, biome, trackData);
+  // 6. Alberi 3D GLB per bioma, natura, tribune, catch-fence FIA, cartelli frenata, lampioni & colline lontane
+  const builtProps = buildTrackProps3D(group, trackSurface, biome, trackData, { maxAnisotropy });
   addDistantHorizonHills(group, biome, centerX, centerZ, bounds, grassMat);
 
   // 7. Idratazione asincrona delle texture PBR 2K dal manifest (no-op in Node headless)
@@ -1586,6 +1629,7 @@ export function buildTrackMeshGroup(trackData) {
     groundRepeatY,
     kerbRepeatY,
     barrierRepeatX,
+    maxAnisotropy,
   });
 
   const disposeTrackAssets = () => {

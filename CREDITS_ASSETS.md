@@ -64,8 +64,31 @@ Questo file viene generato automaticamente dagli script di acquisizione asset (`
 | `cadillac.glb` | 2026 Cadillac MAC-26 | `Tyler_Dave` | CC-BY | Attivo (4.34 MB, Draco) | https://sketchfab.com/3d-models/none-95bcd37aa7c649779efc33b90b6c023e |
 | `alpine.glb` | 2025 Alpine A525 | `abuhossain844` | CC-BY | Attivo (13.27 MB, Draco) | https://sketchfab.com/3d-models/none-5f029644bc2d4eaebbec88712ea46dfa |
 | `racing_bulls.glb` | Visa Cash App Red Bull Racing VCARB01 | `bachlamanh406` | CC-BY | Attivo (3.98 MB, Draco) | https://sketchfab.com/3d-models/visa-cash-app-red-bull-racing-vcarb01-b9fd0d3d26e349cebfceed712b577f97 |
-| `driver_f1.glb` | rhp_bell_hp77_driver_f1 | `MattDoesBlender` | CC-BY-NC-SA | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/3d-models/none-2916ac047ea84abe9394c38e4fa2d4bd |
+| `driver_f1.glb` | rhp_bell_hp77_driver_f1 | `MattDoesBlender` | CC-BY-NC-SA | Attivo (2.13 MB, Draco) | https://sketchfab.com/3d-models/none-2916ac047ea84abe9394c38e4fa2d4bd |
 | `driver_lod.glb` | Race Car Driver | `tomkart` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/3d-models/none-a8503189a20a441893b66e4c57d3231b |
+| `helmet_base.glb` | f1 helmet for blender (Base FIA) | `inspired-ackee03` | CC-BY | Attivo (0.18 MB, Draco) | https://sketchfab.com/3d-models/f1-helmet-for-blender-6855eb186a804fba8e2f2a67142d6eae |
+| `helmet_norris.glb` | F1 Helmet Lando Norris (#1) | `step4n` | CC-BY | Attivo (2.13 MB, Draco) | https://sketchfab.com/3d-models/none-875ae397a4aa499dbd7d385e4d772c08 |
+| `helmet_piastri.glb` | F1 Helmet Oscar Piastri (#81) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=oscar+piastri+helmet&type=models&downloadable=true |
+| `helmet_leclerc.glb` | F1 Helmet Charles Leclerc (#16) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=charles+leclerc+helmet&type=models&downloadable=true |
+| `helmet_hamilton.glb` | F1 Helmet Lewis Hamilton (#44) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=lewis+hamilton+helmet&type=models&downloadable=true |
+| `helmet_verstappen.glb` | Helmet Redbull - Max Verstappen (#3) | `Fabianmml` | CC-BY | Attivo (0.65 MB, Draco) | https://sketchfab.com/3d-models/none-87eee96938ae415281a8aa8233eefba8 |
+| `helmet_hadjar.glb` | F1 Helmet Isack Hadjar (#6) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=f1+helmet&type=models&downloadable=true |
+| `helmet_russell.glb` | F1 Helmet George Russell (#63) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=george+russell+helmet&type=models&downloadable=true |
+| `helmet_antonelli.glb` | F1 Helmet Kimi Antonelli (#12) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=antonelli+helmet&type=models&downloadable=true |
+| `helmet_alonso.glb` | F1 Helmet Fernando Alonso (#14) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=fernando+alonso+helmet&type=models&downloadable=true |
+| `helmet_stroll.glb` | F1 Helmet Lance Stroll (#18) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=f1+helmet&type=models&downloadable=true |
+| `helmet_albon.glb` | F1 Helmet Alexander Albon (#23) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=albon+helmet&type=models&downloadable=true |
+| `helmet_sainz.glb` | F1 Helmet Carlos Sainz (#55) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=carlos+sainz+helmet&type=models&downloadable=true |
+| `helmet_gasly.glb` | F1 Helmet Pierre Gasly (#10) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=pierre+gasly+helmet&type=models&downloadable=true |
+| `helmet_colapinto.glb` | F1 Helmet Franco Colapinto (#43) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=colapinto+helmet&type=models&downloadable=true |
+| `helmet_lawson.glb` | F1 Helmet Liam Lawson (#30) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=f1+helmet&type=models&downloadable=true |
+| `helmet_lindblad.glb` | F1 Helmet Arvid Lindblad (#41) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=f1+helmet&type=models&downloadable=true |
+| `helmet_ocon.glb` | F1 Helmet Esteban Ocon (#31) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=ocon+helmet&type=models&downloadable=true |
+| `helmet_bearman.glb` | F1 Helmet Oliver Bearman (#87) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=f1+helmet&type=models&downloadable=true |
+| `helmet_hulkenberg.glb` | F1 Helmet Nico Hülkenberg (#27) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=f1+helmet&type=models&downloadable=true |
+| `helmet_bortoleto.glb` | F1 Helmet Gabriel Bortoleto (#5) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=f1+helmet&type=models&downloadable=true |
+| `helmet_perez.glb` | F1 Helmet Sergio Pérez (#11) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=sergio+perez+helmet&type=models&downloadable=true |
+| `helmet_bottas.glb` | F1 Helmet Valtteri Bottas (#77) | `Drop-in Sketchfab` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/search?q=valtteri+bottas+helmet&type=models&downloadable=true |
 | `garage_f1.glb` | F1 Garage | `Sketchfab Creator` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/3d-models/none-6b2a72503e4249d3a4cc25f86d206dac |
 | `palm_tree.glb` | Realistic Palm Tree 4 Free | `Sketchfab Creator` | CC-BY | Attivo (0.39 MB, Draco) | https://sketchfab.com/3d-models/none-917c18d6b2d04d33950dea6e20bc074f |
 | `starting_line.glb` | Starting Line | `Sketchfab Creator` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/3d-models/none-ecb35b3e5b424f9dbf54174e6c5907de |

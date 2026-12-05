@@ -180,12 +180,32 @@ async function main() {
     const destSubdir = slotMeta.bucket === 'models/optional'
       ? path.join('models', 'optional')
       : slotMeta.bucket;
+    const destFilename = slotMeta.bucket === 'helmets'
+      ? `${slotMeta.slot}.glb`
+      : slotMeta.filename;
     jobs.push({
       srcPath: path.join(IMPORT_DIR, entry.name),
-      destPath: path.join(ASSETS_ROOT, destSubdir, slotMeta.filename),
-      label: `${destSubdir}/${slotMeta.filename}`,
+      destPath: path.join(ASSETS_ROOT, destSubdir, destFilename),
+      label: `${destSubdir}/${destFilename}`,
       verifyFerrariMaterials: false,
     });
+  }
+
+  // 3. Scansiona eventuale sottocartella dedicata `assets_import/sketchfab/helmets/<driverId>.glb`
+  const helmetsImportDir = path.join(IMPORT_DIR, 'helmets');
+  if (fs.existsSync(helmetsImportDir)) {
+    const helmetEntries = fs.readdirSync(helmetsImportDir, { withFileTypes: true });
+    for (const entry of helmetEntries) {
+      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.glb')) continue;
+      const baseId = path.basename(entry.name, '.glb').toLowerCase().replace(/^helmet_/, '');
+      const destFilename = `${baseId}.glb`;
+      jobs.push({
+        srcPath: path.join(helmetsImportDir, entry.name),
+        destPath: path.join(ASSETS_ROOT, 'helmets', destFilename),
+        label: `helmets/${destFilename}`,
+        verifyFerrariMaterials: false,
+      });
+    }
   }
 
   for (const job of jobs) {

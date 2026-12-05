@@ -31,8 +31,8 @@ export function initGraphicsDebugPane(sceneManager) {
     postEnabled: true,
     toneMappingMode: ToneMappingMode.ACES_FILMIC,
     exposure: 1.0,
-    bloomIntensity: 0.18,
-    bloomThreshold: 0.94,
+    bloomIntensity: 0.20,
+    bloomThreshold: 1.12,
     bloomRadius: 0.5,
     vignetteDarkness: 0.14,
     smaaEnabled: true,
@@ -121,7 +121,7 @@ export function initGraphicsDebugPane(sceneManager) {
         .addBinding(params, 'bloomIntensity', { label: 'Bloom', min: 0, max: 1.5, step: 0.01 })
         .on('change', applyPostOverrides);
       postFolder
-        .addBinding(params, 'bloomThreshold', { label: 'Soglia', min: 0.4, max: 1.3, step: 0.01 })
+        .addBinding(params, 'bloomThreshold', { label: 'Soglia', min: 0.4, max: 2.0, step: 0.01 })
         .on('change', applyPostOverrides);
       postFolder
         .addBinding(params, 'bloomRadius', { label: 'Raggio', min: 0.1, max: 0.95, step: 0.01 })

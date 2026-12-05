@@ -18,9 +18,9 @@
     "semantic_hash": ""
   },
   "src/cars/CarModel3D.js": {
-    "mtime": 1796163433.9331126,
-    "seen": 1796163665.826988,
-    "ast_hash": "e1611d54bbe2f4c4d6a462c0874a196b",
+    "mtime": 1796246548.8734818,
+    "seen": 1796247073.6001735,
+    "ast_hash": "9ad3bedbc6884406058ddc649883b843",
     "semantic_hash": ""
   },
   "src/config/constants.js": {
@@ -48,9 +48,9 @@
     "semantic_hash": ""
   },
   "src/main.js": {
-    "mtime": 1796154633.867018,
-    "seen": 1796154777.5370185,
-    "ast_hash": "49bec1179aaf1965029ca3bbd2bf8b67",
+    "mtime": 1796226439.848941,
+    "seen": 1796227728.6215916,
+    "ast_hash": "fd4a6ffd020e7da6f04eabfa5f2f0779",
     "semantic_hash": ""
   },
   "src/physics/CarPhysics.js": {
@@ -60,15 +60,15 @@
     "semantic_hash": ""
   },
   "src/rendering/SceneManager.js": {
-    "mtime": 1796161018.1849217,
-    "seen": 1796161676.319788,
-    "ast_hash": "264298652b5931f6463546f48934dfe8",
+    "mtime": 1796226611.8790174,
+    "seen": 1796227728.6216233,
+    "ast_hash": "b79c65ea9d87b7132cb6ba71babc0078",
     "semantic_hash": ""
   },
   "src/tracks/TrackBuilder.js": {
-    "mtime": 1796159112.9191582,
-    "seen": 1796159980.5370355,
-    "ast_hash": "141f3f7628a91e92d1a5a6da3dcf98a6",
+    "mtime": 1796226543.992629,
+    "seen": 1796227728.6216335,
+    "ast_hash": "21db0d871b0eaafa56444c7d91de0739",
     "semantic_hash": ""
   },
   "src/tracks/test_track.js": {
@@ -84,9 +84,9 @@
     "semantic_hash": ""
   },
   "index.html": {
-    "mtime": 1796154607.0910323,
-    "seen": 1796154777.5371065,
-    "ast_hash": "07bd7e950710d91a55b22a45047b2e69",
+    "mtime": 1796164597.7353494,
+    "seen": 1796166174.0714705,
+    "ast_hash": "98f7ca32579af5644d0edc262c235261",
     "semantic_hash": ""
   },
   "src/rendering/CameraController.js": {
@@ -186,9 +186,9 @@
     "semantic_hash": ""
   },
   "src/rendering/GarageScene3D.js": {
-    "mtime": 1796160984.3931336,
-    "seen": 1796161676.3197782,
-    "ast_hash": "3a422e937c7cd01f6dc6f244396e0eb2",
+    "mtime": 1796226189.052788,
+    "seen": 1796227728.621614,
+    "ast_hash": "53ec6f6552a8332cf097d3d27a0f4a45",
     "semantic_hash": ""
   },
   "src/network/RoomManager.js": {
@@ -462,9 +462,9 @@
     "semantic_hash": ""
   },
   "public/assets/3d/manifest.json": {
-    "mtime": 1796163304.9116952,
-    "seen": 1796163665.826923,
-    "ast_hash": "6ace069b0d973359cab61cf36bb009b5",
+    "mtime": 1796243070.5357347,
+    "seen": 1796243348.2676423,
+    "ast_hash": "c5a78a11c62e87183936f56f7a092c48",
     "semantic_hash": ""
   },
   "public/draco/draco_decoder.js": {
@@ -480,9 +480,9 @@
     "semantic_hash": ""
   },
   "scripts/asset-catalog.mjs": {
-    "mtime": 1796163301.0012658,
-    "seen": 1796163665.8269615,
-    "ast_hash": "afdf3f699c22faf0ebe00395296a0857",
+    "mtime": 1796167776.5892968,
+    "seen": 1796167941.0182989,
+    "ast_hash": "881e7672f1e69a42a323d30a7cbbf5cc",
     "semantic_hash": ""
   },
   "scripts/fetch-cc0-assets.mjs": {
@@ -492,27 +492,27 @@
     "semantic_hash": ""
   },
   "scripts/import-and-optimize-glbs.mjs": {
-    "mtime": 1795283462.964987,
-    "seen": 1795283624.8375895,
-    "ast_hash": "152ef5361edbd473007742aedaa2ce82",
+    "mtime": 1796165953.7758653,
+    "seen": 1796166174.0713243,
+    "ast_hash": "9df7bfd7b91a38388767444dae63aaed",
     "semantic_hash": ""
   },
   "src/rendering/AssetManager3D.js": {
-    "mtime": 1795366240.937158,
-    "seen": 1795557221.0234597,
-    "ast_hash": "eefb0d17a34189a486064b5edfc3a8cc",
+    "mtime": 1796226186.5882967,
+    "seen": 1796227728.6216083,
+    "ast_hash": "8865214bb572a95ca69fb939f9ff522a",
     "semantic_hash": ""
   },
   "CREDITS_ASSETS.md": {
-    "mtime": 1796163304.9127095,
-    "seen": 1796163665.8270726,
-    "ast_hash": "925d00b078a581d505fead41a9638016",
+    "mtime": 1796167880.4661465,
+    "seen": 1796167941.0184221,
+    "ast_hash": "61079b2d1ac9f4cbc9d671927bf14529",
     "semantic_hash": ""
   },
   "assets_import/sketchfab/README.md": {
-    "mtime": 1795283223.2080798,
-    "seen": 1795283624.837668,
-    "ast_hash": "19c08285f1d8700a7171a6cfbf552baa",
+    "mtime": 1796167879.0520556,
+    "seen": 1796167941.0184343,
+    "ast_hash": "d0194ac6c22a9d4e0a2db97f42fc415b",
     "semantic_hash": ""
   },
   "src/tracks/TrackBiomes.js": {
@@ -522,9 +522,9 @@
     "semantic_hash": ""
   },
   "src/rendering/SkyPresets.js": {
-    "mtime": 1795355880.2621887,
-    "seen": 1795357243.4651325,
-    "ast_hash": "90e0155d962e1011292cff9e0a4e0865",
+    "mtime": 1796225840.3964264,
+    "seen": 1796227728.6216245,
+    "ast_hash": "5998a4d8555423de130b377918527d5d",
     "semantic_hash": ""
   },
   "README.md": {
@@ -534,9 +534,9 @@
     "semantic_hash": ""
   },
   "src/rendering/NightLightingConfig.js": {
-    "mtime": 1795354096.1948447,
-    "seen": 1795354633.9232755,
-    "ast_hash": "075941e5d9aa931cd80fd53d1df39e46",
+    "mtime": 1796225842.7653668,
+    "seen": 1796227728.6216168,
+    "ast_hash": "e093c94b99c8015a7dd8ed73f1bd386b",
     "semantic_hash": ""
   },
   "src/rendering/NightSky.js": {
@@ -702,9 +702,9 @@
     "semantic_hash": ""
   },
   "src/rendering/DaySkyDome.js": {
-    "mtime": 1795312555.107142,
-    "seen": 1795312599.0852125,
-    "ast_hash": "5a27490f92f12a15f08ada87581def89",
+    "mtime": 1796225841.7237892,
+    "seen": 1796227728.6216116,
+    "ast_hash": "76b39b673d72223150d2ee353ae5c1ea",
     "semantic_hash": ""
   },
   "PROMPT/prompt-APP-F1-grafica asfalto.md": {
@@ -828,9 +828,9 @@
     "semantic_hash": ""
   },
   "docs/PIANO_A.md": {
-    "mtime": 1796163384.0031042,
-    "seen": 1796163665.8270857,
-    "ast_hash": "c5ac36c67aeca0d55f82d87252fb69af",
+    "mtime": 1796167921.3539166,
+    "seen": 1796167941.0184352,
+    "ast_hash": "3576bc38bd2d1fd91614d321060df7a9",
     "semantic_hash": ""
   },
   "docs/PIANO_B.md": {
@@ -840,9 +840,9 @@
     "semantic_hash": ""
   },
   "src/rendering/GraphicsDebugPane.js": {
-    "mtime": 1795965689.7765975,
-    "seen": 1795965756.7119176,
-    "ast_hash": "cf499933933651ed6ada57fd976ab932",
+    "mtime": 1796225845.2023396,
+    "seen": 1796227728.6216154,
+    "ast_hash": "ffd86655f9afc6bad60a22d065d0dfdc",
     "semantic_hash": ""
   },
   "TEST FOTO E VIDEO/test slittamento gomme.mp4": {
@@ -1026,9 +1026,9 @@
     "semantic_hash": ""
   },
   "src/rendering/DynamicRacingLine.js": {
-    "mtime": 1796157855.0183692,
-    "seen": 1796157919.4199476,
-    "ast_hash": "970d236d7c3d9ce246c2ff31d6efc497",
+    "mtime": 1796226129.782104,
+    "seen": 1796227728.6216128,
+    "ast_hash": "fcc6939a062e7cc5c765605f83284a64",
     "semantic_hash": ""
   },
   "PROMPT/prompt-correzzione-traiettorie.md": {
@@ -1056,15 +1056,15 @@
     "semantic_hash": ""
   },
   "scripts/verify-step3-props.mjs": {
-    "mtime": 1796159153.3643086,
-    "seen": 1796159980.5369751,
-    "ast_hash": "8231b021d1540f24915d697861617619",
+    "mtime": 1796311133.6204512,
+    "seen": 1796311164.2131293,
+    "ast_hash": "9dc7736ded3ad1cae51e477d462f7439",
     "semantic_hash": ""
   },
   "src/tracks/TrackProps3D.js": {
-    "mtime": 1796162555.4369314,
-    "seen": 1796163665.8270347,
-    "ast_hash": "10a7510d82ae3f5bb9e0ea27bad44f60",
+    "mtime": 1796311132.6128502,
+    "seen": 1796311164.2133138,
+    "ast_hash": "cea44ad215302a294f9e2a13f07c100c",
     "semantic_hash": ""
   },
   "scripts/verify-step4-cars.mjs": {
@@ -1077,6 +1077,72 @@
     "mtime": 1796163054.9224908,
     "seen": 1796163665.8269868,
     "ast_hash": "035aabacbeb71cc5be6602b6801cb73f",
+    "semantic_hash": ""
+  },
+  "scripts/verify-step5-drivers.mjs": {
+    "mtime": 1796313563.9619694,
+    "seen": 1796313593.8935196,
+    "ast_hash": "526b6f5ac643486e104fecfa58ffc9c9",
+    "semantic_hash": ""
+  },
+  "src/cars/DriverModel3D.js": {
+    "mtime": 1796313559.0566025,
+    "seen": 1796313593.8935318,
+    "ast_hash": "07e0b2eec1fb3d85d5352d87f80aab6c",
+    "semantic_hash": ""
+  },
+  "PROMPT/prompt-modifiche-finali.md": {
+    "mtime": 1796225272.6285248,
+    "seen": 1796227728.6217048,
+    "ast_hash": "cbfc6e76d7e73794eea513c1d59fe060",
+    "semantic_hash": ""
+  },
+  "TEST FOTO E VIDEO/grafica attuale.png": {
+    "mtime": 1796223850.0095663,
+    "seen": 1796227728.6217175,
+    "ast_hash": "2ca3683d8f5559ff759a4432d33ae849",
+    "semantic_hash": ""
+  },
+  "TEST FOTO E VIDEO/poca nitidezza.png": {
+    "mtime": 1796224016.919701,
+    "seen": 1796227728.6217191,
+    "ast_hash": "9276011ae9acb75d2e1b5cd68a0e8b6e",
+    "semantic_hash": ""
+  },
+  "TEST FOTO E VIDEO/grafica realistica.mp4": {
+    "mtime": 1796223765.5994945,
+    "seen": 1796227728.6217716,
+    "ast_hash": "132450837c894a88fcec593ebe26e7c7",
+    "semantic_hash": ""
+  },
+  "TEST FOTO E VIDEO/mani.mp4": {
+    "mtime": 1796223679.011901,
+    "seen": 1796227728.6217728,
+    "ast_hash": "85710365570f458479959837ffaea039",
+    "semantic_hash": ""
+  },
+  "PROMPT/prompt-correzione-mani.md": {
+    "mtime": 1796231194.0545115,
+    "seen": 1796234990.3010743,
+    "ast_hash": "697a420cf4c4cef7ec0beed16eb9883f",
+    "semantic_hash": ""
+  },
+  "TEST FOTO E VIDEO/mani sbagliate.mp4": {
+    "mtime": 1796228139.422235,
+    "seen": 1796228509.8114681,
+    "ast_hash": "81da7ced648ebf1c8c68ce8c70c372e5",
+    "semantic_hash": ""
+  },
+  "PROMPT/prompt-correzione-mani-2.md": {
+    "mtime": 1796245836.2515144,
+    "seen": 1796247073.6002798,
+    "ast_hash": "d9a6bb79b1682190c510a828b6cab011",
+    "semantic_hash": ""
+  },
+  "TEST FOTO E VIDEO/mani-sbagliate-2.mp4": {
+    "mtime": 1796244722.9537475,
+    "seen": 1796247073.6003397,
+    "ast_hash": "031595d4ce8e0a05a2e068c200320f8c",
     "semantic_hash": ""
   },
   "package-lock.json": {

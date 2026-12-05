@@ -3,8 +3,9 @@
  * 1. Pioggia 3D inclinata dinamicamente dal vettore velocità della monoposto (2 livelli LineSegments)
  * 2. Spray d'acqua volumetrico multi-flusso (rooster tail RL/RR + pennacchio diffusore ~ v²)
  *    per giocatore e avversari entro 65 m
- * 3. Fumo gomme volumetrico dal punto di contatto della sola ruota anteriore interna bloccata
- *    (`resolveLockedFrontWheels`, espansione morbida 0.24 m -> 2.15 m con rotazione e dissolvenza)
+ * 3. Fumo gomme volumetrico ad alto contrasto dal punto di contatto di ogni ruota bloccata
+ *    (`car.aeroTire.wheelLocked` per fl/fr/rl/rr con fallback `resolveLockedFrontWheels`,
+ *    scia densa e continua che fluisce lungo sospensioni, specchietti e pance)
  *
  * Modulo 100% estetico: zero modifiche fisiche, pool preallocati a zero GC, Node.js headless safe.
  */
@@ -57,18 +58,24 @@ export const WEATHER_FX_CONFIG = {
     grassColor: 0x8b867a,
   },
   smoke: {
-    poolSize: 96,
-    maxBotDistance: 65.0,
+    poolSize: 240,
+    maxBotDistance: 75.0,
     maxTrackedBots: 6,
-    minSpeedMs: 5.5,
-    startSize: 0.24,
-    endSize: 2.15,
-    emitRatePerWheelPlayer: 34,
-    emitRatePerWheelBot: 16,
-    lifeMin: 0.62,
-    lifeMax: 1.12,
-    dayColor: 0xdde3ec,
-    nightColor: 0x7c8ea8,
+    minSpeedMs: 4.0,
+    startSize: 0.38,
+    endSize: 3.15,
+    coreStartSize: 0.34,
+    coreEndSize: 1.55,
+    emitRatePerWheelPlayer: 92,
+    emitRatePerWheelBot: 46,
+    maxSpawnPerFrame: 10,
+    lifeMin: 0.92,
+    lifeMax: 1.65,
+    coreLifeMin: 0.42,
+    coreLifeMax: 0.72,
+    dayColor: 0xf4f7fb,
+    nightColor: 0xb6c5da,
+    contaminatedColor: 0xd8d3c6,
   },
   teleportResetDistance: 45.0,
 };
@@ -116,37 +123,51 @@ function createSoftPuffTexture(variant = 'spray') {
 
   ctx.clearRect(0, 0, size, size);
 
-  // Nucleo morbido centrale
-  const coreGrad = ctx.createRadialGradient(center, center, 2, center, center, size * 0.38);
-  coreGrad.addColorStop(0.0, isSmoke ? 'rgba(246, 248, 252, 0.72)' : 'rgba(242, 247, 255, 0.54)');
-  coreGrad.addColorStop(0.45, isSmoke ? 'rgba(232, 236, 242, 0.42)' : 'rgba(232, 240, 250, 0.28)');
-  coreGrad.addColorStop(1.0, 'rgba(220, 228, 240, 0.0)');
+  // Nucleo morbido centrale (fumo bloccaggio più denso e luminoso rispetto allo spray)
+  const coreRadius = isSmoke ? size * 0.44 : size * 0.38;
+  const coreGrad = ctx.createRadialGradient(center, center, 2, center, center, coreRadius);
+  if (isSmoke) {
+    coreGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.94)');
+    coreGrad.addColorStop(0.42, 'rgba(246, 249, 253, 0.72)');
+    coreGrad.addColorStop(0.72, 'rgba(232, 237, 245, 0.28)');
+    coreGrad.addColorStop(1.0, 'rgba(220, 228, 240, 0.0)');
+  } else {
+    coreGrad.addColorStop(0.0, 'rgba(242, 247, 255, 0.54)');
+    coreGrad.addColorStop(0.45, 'rgba(232, 240, 250, 0.28)');
+    coreGrad.addColorStop(1.0, 'rgba(220, 228, 240, 0.0)');
+  }
   ctx.fillStyle = coreGrad;
   ctx.fillRect(0, 0, size, size);
 
-  // 9 lobi sfalsati per profilo organico turbolento
-  for (let i = 0; i < 9; i++) {
-    const angle = (i / 9) * Math.PI * 2 + (rand() - 0.5) * 0.45;
-    const dist = (0.08 + rand() * 0.16) * size;
+  // Lobi sfalsati per profilo organico turbolento (12 lobi ad alto contrasto per fumo gomme)
+  const lobeCount = isSmoke ? 12 : 9;
+  for (let i = 0; i < lobeCount; i++) {
+    const angle = (i / lobeCount) * Math.PI * 2 + (rand() - 0.5) * 0.45;
+    const dist = (isSmoke ? 0.07 + rand() * 0.18 : 0.08 + rand() * 0.16) * size;
     const lx = center + Math.cos(angle) * dist;
     const ly = center + Math.sin(angle) * dist;
-    const lr = (isSmoke ? 0.17 + rand() * 0.11 : 0.15 + rand() * 0.11) * size;
-    const shade = Math.round(218 + rand() * 36);
-    const alphaPeak = isSmoke ? 0.34 + rand() * 0.18 : 0.25 + rand() * 0.16;
+    const lr = (isSmoke ? 0.19 + rand() * 0.12 : 0.15 + rand() * 0.11) * size;
+    const shade = isSmoke ? Math.round(230 + rand() * 25) : Math.round(218 + rand() * 36);
+    const alphaPeak = isSmoke ? 0.52 + rand() * 0.24 : 0.25 + rand() * 0.16;
 
     const lobe = ctx.createRadialGradient(lx, ly, lr * 0.08, lx, ly, lr);
-    lobe.addColorStop(0.0, `rgba(${shade}, ${shade + 2}, ${Math.min(255, shade + 6)}, ${alphaPeak.toFixed(3)})`);
-    lobe.addColorStop(0.55, `rgba(${shade}, ${shade + 2}, ${Math.min(255, shade + 6)}, ${(alphaPeak * 0.38).toFixed(3)})`);
-    lobe.addColorStop(1.0, `rgba(${shade}, ${shade + 2}, ${Math.min(255, shade + 6)}, 0.0)`);
+    lobe.addColorStop(0.0, `rgba(${shade}, ${Math.min(255, shade + 2)}, ${Math.min(255, shade + 5)}, ${alphaPeak.toFixed(3)})`);
+    lobe.addColorStop(0.55, `rgba(${shade}, ${Math.min(255, shade + 2)}, ${Math.min(255, shade + 5)}, ${(alphaPeak * (isSmoke ? 0.48 : 0.38)).toFixed(3)})`);
+    lobe.addColorStop(1.0, `rgba(${shade}, ${Math.min(255, shade + 2)}, ${Math.min(255, shade + 5)}, 0.0)`);
     ctx.fillStyle = lobe;
     ctx.fillRect(0, 0, size, size);
   }
 
   // Maschera radiale finale: azzera l'alpha prima del bordo canvas (zero clipping ai bordi)
   ctx.globalCompositeOperation = 'destination-in';
-  const mask = ctx.createRadialGradient(center, center, size * 0.06, center, center, size * 0.485);
+  const mask = ctx.createRadialGradient(center, center, size * 0.06, center, center, size * 0.488);
   mask.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
-  mask.addColorStop(0.65, 'rgba(255, 255, 255, 0.72)');
+  if (isSmoke) {
+    mask.addColorStop(0.58, 'rgba(255, 255, 255, 0.88)');
+    mask.addColorStop(0.84, 'rgba(255, 255, 255, 0.38)');
+  } else {
+    mask.addColorStop(0.65, 'rgba(255, 255, 255, 0.72)');
+  }
   mask.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
   ctx.fillStyle = mask;
   ctx.fillRect(0, 0, size, size);
@@ -309,8 +330,18 @@ export class WeatherAndTireFx {
     this._botCandidateCount = 0;
 
     this._tmpColor = new THREE.Color();
+    this._tmpContamColor = new THREE.Color();
     this._tmpFogColor = new THREE.Color(0x6c7c8e);
     this._fogDensity = 0.00092;
+
+    // Scratch preallocati a zero GC per emissione fumo per-ruota (fl, fr, rl, rr)
+    this._lockedWheelMask = { fl: false, fr: false, rl: false, rr: false };
+    this._smokeWheelScratch = [
+      { key: 'fl', isFront: true, isLeft: true, sideSign: 1, rate: 0, slipFactor: 1, loadFactor: 1, intensity: 1, contamination: 0, spawns: 0 },
+      { key: 'fr', isFront: true, isLeft: false, sideSign: -1, rate: 0, slipFactor: 1, loadFactor: 1, intensity: 1, contamination: 0, spawns: 0 },
+      { key: 'rl', isFront: false, isLeft: true, sideSign: 1, rate: 0, slipFactor: 1, loadFactor: 1, intensity: 1, contamination: 0, spawns: 0 },
+      { key: 'rr', isFront: false, isLeft: false, sideSign: -1, rate: 0, slipFactor: 1, loadFactor: 1, intensity: 1, contamination: 0, spawns: 0 },
+    ];
 
     this._lastDebugStats = {
       activeRainNear: 0,
@@ -320,7 +351,7 @@ export class WeatherAndTireFx {
       rainIntensity: 0,
       isRain: false,
       lastSprayEmitters: { rl: 0, rr: 0, diffuser: 0 },
-      lastSmokeWheels: { fl: 0, fr: 0 },
+      lastSmokeWheels: { fl: 0, fr: 0, rl: 0, rr: 0 },
     };
 
     const rCfg = WEATHER_FX_CONFIG.rain;
@@ -368,8 +399,8 @@ export class WeatherAndTireFx {
       WEATHER_FX_CONFIG.smoke.poolSize,
       this._smokeTex,
       13,
-      0.65,
-      1.9
+      0.35,
+      0.95
     );
 
     this.group.add(
@@ -580,31 +611,40 @@ export class WeatherAndTireFx {
       }
     }
 
-    // 2. Se il pool è pieno, sostituisci lo slot più vecchio non-player (evita starving del giocatore)
+    // 2. Se il pool è pieno, sostituisci lo slot più vecchio non-player (evita starving del giocatore);
+    //    se tutti gli slot sono del giocatore, ricicla lo slot giocatore più vecchio.
     if (!chosen) {
-      let bestAgeRatio = -1;
+      let bestNonPlayerAgeRatio = -1;
+      let bestPlayerAgeRatio = -1;
+      let oldestPlayer = null;
+      let oldestPlayerIdx = pool.cursor;
       let fallbackIdx = pool.cursor;
       for (let i = 0; i < len; i++) {
         const p = particles[i];
-        if (!cfg.isPlayer && p.isPlayer) continue;
         const ratio = p.age / Math.max(0.01, p.maxLife);
-        if (!p.isPlayer && ratio > bestAgeRatio) {
-          bestAgeRatio = ratio;
-          chosen = p;
-          fallbackIdx = i;
+        if (!p.isPlayer) {
+          if (ratio > bestNonPlayerAgeRatio) {
+            bestNonPlayerAgeRatio = ratio;
+            chosen = p;
+            fallbackIdx = i;
+          }
+        } else if (cfg.isPlayer && ratio > bestPlayerAgeRatio) {
+          bestPlayerAgeRatio = ratio;
+          oldestPlayer = p;
+          oldestPlayerIdx = i;
         }
       }
       if (!chosen) {
         if (!cfg.isPlayer) return null;
-        chosen = particles[pool.cursor];
-        fallbackIdx = pool.cursor;
+        chosen = oldestPlayer || particles[pool.cursor];
+        fallbackIdx = oldestPlayer ? oldestPlayerIdx : pool.cursor;
       }
       pool.cursor = (fallbackIdx + 1) % len;
     }
 
     chosen.active = true;
     chosen.isPlayer = Boolean(cfg.isPlayer);
-    chosen.age = 0;
+    chosen.age = cfg.initialAge || 0;
     chosen.maxLife = cfg.maxLife;
     chosen.x = cfg.x;
     chosen.y = cfg.y;
@@ -662,8 +702,16 @@ export class WeatherAndTireFx {
 
       const ageRatio = clamp(p.age / p.maxLife, 0, 1);
       const size = p.startSize + (p.endSize - p.startSize) * Math.pow(ageRatio, p.growthPower);
-      const fadeIn = ageRatio < 0.10 ? ageRatio / 0.10 : 1.0;
-      const fadeOut = Math.pow(1.0 - ageRatio, 1.45);
+      let fadeIn;
+      let fadeOut;
+      if (p.variant === 2) {
+        // Fumo bloccaggio gomme: eruzione immediata e densa dal contact patch con scia ben leggibile dietro la vettura
+        fadeIn = ageRatio < 0.015 ? 0.65 + 0.35 * (ageRatio / 0.015) : 1.0;
+        fadeOut = Math.pow(1.0 - ageRatio, 1.22);
+      } else {
+        fadeIn = ageRatio < 0.10 ? ageRatio / 0.10 : 1.0;
+        fadeOut = Math.pow(1.0 - ageRatio, 1.45);
+      }
       const alpha = p.peakAlpha * fadeIn * fadeOut;
 
       const oBase = writeIdx * 3;
@@ -802,6 +850,8 @@ export class WeatherAndTireFx {
     this._lastDebugStats.lastSprayEmitters.diffuser = 0;
     this._lastDebugStats.lastSmokeWheels.fl = 0;
     this._lastDebugStats.lastSmokeWheels.fr = 0;
+    this._lastDebugStats.lastSmokeWheels.rl = 0;
+    this._lastDebugStats.lastSmokeWheels.rr = 0;
   }
 
   _updateRainLayer(layer, activeCar, cameraPos, rainIntensity, dt, isNear, teleported) {
@@ -1105,94 +1155,325 @@ export class WeatherAndTireFx {
     }
   }
 
+  _resolveLockedWheelsForSmoke(car, outMask) {
+    outMask.fl = false;
+    outMask.fr = false;
+    outMask.rl = false;
+    outMask.rr = false;
+    const aero = car?.aeroTire;
+    if (!aero) return 0;
+
+    const wl = aero.wheelLocked;
+    let count = 0;
+    if (wl && typeof wl === 'object') {
+      if (wl.fl) {
+        outMask.fl = true;
+        count++;
+      }
+      if (wl.fr) {
+        outMask.fr = true;
+        count++;
+      }
+      if (wl.rl) {
+        outMask.rl = true;
+        count++;
+      }
+      if (wl.rr) {
+        outMask.rr = true;
+        count++;
+      }
+      if (count > 0) return count;
+    }
+
+    // Fallback pulito al contratto legacy (wheelLockup + resolveLockedFrontWheels)
+    if (aero.wheelLockup) {
+      const legacy = resolveLockedFrontWheels(car);
+      if (legacy.fl) {
+        outMask.fl = true;
+        count++;
+      }
+      if (legacy.fr) {
+        outMask.fr = true;
+        count++;
+      }
+    }
+    return count;
+  }
+
+  _hasAnyLockedWheel(car) {
+    const aero = car?.aeroTire;
+    if (!aero) return false;
+    const wl = aero.wheelLocked;
+    if (wl && typeof wl === 'object' && (wl.fl || wl.fr || wl.rl || wl.rr)) {
+      return true;
+    }
+    return Boolean(aero.wheelLockup);
+  }
+
   _emitLockupSmokeForCar(carId, car, carModel, isPlayer, isRain, isNight, dt) {
-    if (!car?.aeroTire?.wheelLockup) return;
+    const lockedCount = this._resolveLockedWheelsForSmoke(car, this._lockedWheelMask);
+    if (lockedCount <= 0) {
+      // Pre-carico l'accumulatore quando la ruota si sblocca così il prossimo bloccaggio erutta al frame 1
+      if (this._smokeAccumMap.has(carId)) {
+        this._smokeAccumMap.set(carId, 0.85);
+      }
+      return;
+    }
+
     const smCfg = WEATHER_FX_CONFIG.smoke;
-    const carVx = Number.isFinite(car.vx) ? car.vx : Math.sin(car.heading || 0) * (car.forwardSpeed || 0);
-    const carVz = Number.isFinite(car.vz) ? car.vz : Math.cos(car.heading || 0) * (car.forwardSpeed || 0);
-    const absSpeed = Math.hypot(carVx, carVz);
-    if (absSpeed < smCfg.minSpeedMs) return;
-
-    const locked = resolveLockedFrontWheels(car);
-    if (!locked.any) return;
-
-    const speedRatio = clamp((absSpeed - smCfg.minSpeedMs) / 55.0, 0.2, 1.0);
-    const wheelCount = (locked.fl ? 1 : 0) + (locked.fr ? 1 : 0);
-    const rate =
-      (isPlayer ? smCfg.emitRatePerWheelPlayer : smCfg.emitRatePerWheelBot) *
-      wheelCount *
-      (0.55 + 0.65 * speedRatio) *
-      (isRain ? 0.55 : 1.0);
-
-    const prevAccum = this._smokeAccumMap.get(carId) || 0;
-    const nextAccum = prevAccum + rate * dt;
-    const count = Math.min(5, Math.floor(nextAccum));
-    this._smokeAccumMap.set(carId, nextAccum - count);
-    if (count <= 0) return;
-
     const heading = car.heading || 0;
     const sinH = Math.sin(heading);
     const cosH = Math.cos(heading);
+    const carVx = Number.isFinite(car.vx) ? car.vx : sinH * (car.forwardSpeed || 0);
+    const carVz = Number.isFinite(car.vz) ? car.vz : cosH * (car.forwardSpeed || 0);
+    const absSpeed = Math.hypot(carVx, carVz);
+    if (absSpeed < smCfg.minSpeedMs) return;
+
+    const aero = car.aeroTire;
+    const speedRatio = clamp((absSpeed - smCfg.minSpeedMs) / 48.0, 0.28, 1.15);
+    const lockupIntensity = clamp(
+      Number.isFinite(aero?.lockupIntensity) ? aero.lockupIntensity : 0.78,
+      0.28,
+      1.0
+    );
+    const baseRatePerWheel = isPlayer ? smCfg.emitRatePerWheelPlayer : smCfg.emitRatePerWheelBot;
+    const rainRateMult = isRain ? 0.62 : 1.0;
+
+    const slipMap = aero?.wheelSlipRatio;
+    const loadMap = aero?.wheelLoadN;
+    const contamMap = aero?.wheelContamination;
+    const scratch = this._smokeWheelScratch;
+    const mask = this._lockedWheelMask;
+
+    let totalRate = 0;
+    let activeWheels = 0;
+    for (let i = 0; i < 4; i++) {
+      const entry = scratch[i];
+      entry.spawns = 0;
+      if (!mask[entry.key]) {
+        entry.rate = 0;
+        continue;
+      }
+
+      const rawSlip = slipMap?.[entry.key];
+      const slipFactor =
+        Number.isFinite(rawSlip) && rawSlip > 0
+          ? clamp((rawSlip - 0.12) / 0.72, 0.40, 1.35)
+          : clamp(0.58 + 0.57 * lockupIntensity, 0.45, 1.15);
+
+      const rawLoad = loadMap?.[entry.key];
+      const loadFactor =
+        Number.isFinite(rawLoad) && rawLoad > 0
+          ? clamp(0.74 + (rawLoad / 4800) * 0.56, 0.74, 1.30)
+          : 1.0;
+
+      const rawContam = contamMap?.[entry.key];
+      entry.contamination = Number.isFinite(rawContam) ? clamp(rawContam, 0, 1) : 0;
+      entry.slipFactor = slipFactor;
+      entry.loadFactor = loadFactor;
+
+      const wheelIntensity = clamp(
+        (0.55 + 0.45 * lockupIntensity) * (0.55 + 0.45 * slipFactor) * (0.76 + 0.24 * loadFactor),
+        0.48,
+        1.45
+      );
+      entry.intensity = wheelIntensity;
+
+      const axleMult = entry.isFront ? 1.0 : 0.84;
+      const wheelRate =
+        baseRatePerWheel *
+        axleMult *
+        (0.52 + 0.62 * speedRatio) *
+        (0.65 + 0.45 * wheelIntensity) *
+        rainRateMult;
+      entry.rate = wheelRate;
+      totalRate += wheelRate;
+      activeWheels++;
+    }
+
+    if (activeWheels <= 0 || totalRate <= 0) return;
+
+    const prevAccum = this._smokeAccumMap.has(carId) ? this._smokeAccumMap.get(carId) : 0.85;
+    const nextAccum = prevAccum + totalRate * dt;
+    const maxSpawn = smCfg.maxSpawnPerFrame || 10;
+    const totalCount = Math.min(maxSpawn, Math.floor(nextAccum));
+    this._smokeAccumMap.set(carId, Math.min(nextAccum - totalCount, 2.0));
+    if (totalCount <= 0) return;
+
+    // Distribuisce gli spawn tra le ruote bloccate proporzionalmente al rispettivo rate
+    let remaining = totalCount;
+    if (activeWheels === 1) {
+      for (let i = 0; i < 4; i++) {
+        if (scratch[i].rate > 0) {
+          scratch[i].spawns = totalCount;
+          remaining = 0;
+          break;
+        }
+      }
+    } else {
+      for (let i = 0; i < 4; i++) {
+        const entry = scratch[i];
+        if (entry.rate <= 0) continue;
+        const share = Math.max(remaining >= activeWheels ? 1 : 0, Math.floor((totalCount * entry.rate) / totalRate));
+        entry.spawns = Math.min(remaining, share);
+        remaining -= entry.spawns;
+      }
+      // Eventuali resti vanno alle ruote bloccate con intensità maggiore (round-robin deterministico/casuale)
+      let startIdx = Math.floor(Math.random() * 4);
+      while (remaining > 0) {
+        const entry = scratch[startIdx % 4];
+        if (entry.rate > 0) {
+          entry.spawns++;
+          remaining--;
+        }
+        startIdx++;
+      }
+    }
+
     const leftX = cosH;
     const leftZ = -sinH;
     const carY = car.y || 0;
 
-    const flWheel = carModel?.wheels?.fl;
-    const frWheel = carModel?.wheels?.fr;
-    const flX = flWheel?.baseX ?? 0.78;
-    const flZ = flWheel?.baseZ ?? 1.50;
-    const frX = frWheel?.baseX ?? -0.78;
-    const frZ = frWheel?.baseZ ?? 1.50;
+    const baseColorHex = isNight ? smCfg.nightColor : smCfg.dayColor;
+    this._tmpColor.setHex(baseColorHex);
+    const baseR = this._tmpColor.r;
+    const baseG = this._tmpColor.g;
+    const baseB = this._tmpColor.b;
 
-    const colorHex = isNight ? smCfg.nightColor : smCfg.dayColor;
-    this._tmpColor.setHex(colorHex);
-    const r = this._tmpColor.r;
-    const g = this._tmpColor.g;
-    const b = this._tmpColor.b;
+    this._tmpContamColor.setHex(smCfg.contaminatedColor ?? 0xd8d3c6);
+    const contamR = this._tmpContamColor.r;
+    const contamG = this._tmpContamColor.g;
+    const contamB = this._tmpContamColor.b;
 
-    const peakAlpha = (isRain ? 0.28 : 0.54) * (0.65 + 0.35 * speedRatio) * (isPlayer ? 1.0 : 0.78);
+    const botAlphaScale = isPlayer ? 1.0 : 0.86;
+    const rainAlphaScale = isRain ? 0.56 : 1.0;
 
-    for (let i = 0; i < count; i++) {
-      let useFl = locked.fl;
-      if (locked.fl && locked.fr) {
-        useFl = i % 2 === 0;
-      }
+    for (let i = 0; i < 4; i++) {
+      const entry = scratch[i];
+      if (entry.spawns <= 0) continue;
 
-      const baseX = useFl ? flX : frX;
-      const baseZ = useFl ? flZ : frZ;
-      const sideSign = useFl ? 1 : -1;
-      const contactZ = baseZ - 0.14 + (Math.random() - 0.5) * 0.12;
-      const contactX = baseX + (Math.random() - 0.5) * 0.10;
-      const maxLife = smCfg.lifeMin + Math.random() * (smCfg.lifeMax - smCfg.lifeMin);
+      const wKey = entry.key;
+      const wheelObj = carModel?.wheels?.[wKey];
+      const fallbackX = entry.isFront ? (entry.isLeft ? 0.78 : -0.78) : (entry.isLeft ? 0.74 : -0.74);
+      const fallbackZ = entry.isFront ? 1.50 : -1.85;
+      const baseX = wheelObj?.baseX ?? fallbackX;
+      const baseZ = wheelObj?.baseZ ?? fallbackZ;
+      const wheelRadius = wheelObj?.baseY ?? 0.35;
+      const sideSign = entry.sideSign;
+      const wIntensity = entry.intensity;
 
-      this._spawnBillboard(this._smokePool, {
-        isPlayer,
-        maxLife,
-        x: car.x + leftX * contactX + sinH * contactZ,
-        y: carY + 0.08 + Math.random() * 0.06,
-        z: car.z + leftZ * contactX + cosH * contactZ,
-        minY: carY + 0.05,
-        vx: carVx * 0.22 + leftX * sideSign * (0.4 + Math.random() * 0.9),
-        vy: 0.55 + Math.random() * 0.70,
-        vz: carVz * 0.22 + leftZ * sideSign * (0.4 + Math.random() * 0.9),
-        drag: 4.2,
-        gravity: 0.25,
-        startSize: smCfg.startSize,
-        endSize: smCfg.endSize,
-        growthPower: 0.72,
-        rot: Math.random() * Math.PI * 2,
-        rotSpeed: (Math.random() < 0.5 ? -1 : 1) * (1.0 + Math.random() * 1.3),
-        peakAlpha,
-        r,
-        g,
-        b,
-        variant: 2,
-      });
+      // Leggera tinta polvere/terra quando la gomma è contaminata, altrimenti bianco/grigio chiaro ad alto contrasto
+      const dustMix = entry.contamination > 0.12 ? clamp((entry.contamination - 0.12) * 0.32, 0, 0.28) : 0;
+      const r = baseR + (contamR - baseR) * dustMix;
+      const g = baseG + (contamG - baseG) * dustMix;
+      const b = baseB + (contamB - baseB) * dustMix;
 
-      if (useFl) {
-        this._lastDebugStats.lastSmokeWheels.fl++;
-      } else {
-        this._lastDebugStats.lastSmokeWheels.fr++;
+      const sizeScale = clamp(0.86 + 0.24 * wIntensity, 0.85, 1.24) * (entry.isFront ? 1.0 : 0.94);
+      const lifeScale = clamp(0.85 + 0.22 * speedRatio + 0.12 * (wIntensity - 0.8), 0.82, 1.28);
+
+      for (let k = 0; k < entry.spawns; k++) {
+        // Interpolazione sub-frame lungo la traiettoria della gomma per scia continua senza buchi ad alta velocità
+        const subFrac = (k + Math.random() * 0.45) / entry.spawns;
+        const isCorePuff = k === 0 && Math.random() < 0.34;
+
+        let contactX;
+        let contactZ;
+        let contactY;
+        let forwardCarry;
+        let backJet;
+        let outwardSpeed;
+        let vy;
+        let drag;
+        let gravity;
+        let startSize;
+        let endSize;
+        let maxLife;
+        let peakAlpha;
+        let growthPower;
+
+        if (isCorePuff) {
+          // Nucleo denso al punto di contatto gomma-asfalto (eruzione brillante alla base/retro dello pneumatico)
+          contactX = baseX + sideSign * (0.01 + Math.random() * 0.06) + (Math.random() - 0.5) * 0.10;
+          contactZ = baseZ - wheelRadius * (0.28 + Math.random() * 0.36);
+          contactY = carY + 0.07 + Math.random() * 0.07;
+          forwardCarry = 0.62;
+          backJet = 1.5 + 1.4 * speedRatio;
+          outwardSpeed = (entry.isFront ? 0.85 + 1.05 * speedRatio : 0.60 + 0.75 * speedRatio) + Math.random() * 0.80;
+          vy = (1.35 + 1.60 * speedRatio + Math.random() * 0.80) * (entry.isFront ? 1.0 : 1.12);
+          drag = 3.2;
+          gravity = 0.42;
+          startSize = (smCfg.coreStartSize ?? 0.34) * sizeScale * (0.94 + Math.random() * 0.16);
+          endSize = (smCfg.coreEndSize ?? 1.55) * sizeScale * (0.92 + Math.random() * 0.22);
+          maxLife =
+            ((smCfg.coreLifeMin ?? 0.42) + Math.random() * ((smCfg.coreLifeMax ?? 0.72) - (smCfg.coreLifeMin ?? 0.42))) *
+            lifeScale;
+          peakAlpha = clamp(
+            0.90 * (0.74 + 0.26 * speedRatio) * (0.78 + 0.22 * wIntensity) * rainAlphaScale * botAlphaScale,
+            0.26,
+            0.93
+          );
+          growthPower = 0.62;
+        } else {
+          // Pennacchio principale che scorre indietro e leggermente verso l'esterno oltre sospensioni, specchietti e pance
+          contactX = baseX + sideSign * (0.03 + Math.random() * 0.09) + (Math.random() - 0.5) * 0.13;
+          contactZ = baseZ - wheelRadius * (0.42 + Math.random() * 0.44);
+          contactY = carY + 0.09 + Math.random() * 0.10;
+          forwardCarry = 0.48;
+          backJet = 2.0 + 1.9 * speedRatio;
+          outwardSpeed = (entry.isFront ? 1.15 + 1.45 * speedRatio : 0.80 + 1.05 * speedRatio) + Math.random() * 1.05;
+          vy = (1.65 + 1.95 * speedRatio + Math.random() * 1.05) * (entry.isFront ? 1.0 : 1.15);
+          drag = 2.80;
+          gravity = 0.48;
+          startSize = smCfg.startSize * sizeScale * (0.92 + Math.random() * 0.20);
+          endSize = smCfg.endSize * sizeScale * (0.90 + Math.random() * 0.25);
+          maxLife = (smCfg.lifeMin + Math.random() * (smCfg.lifeMax - smCfg.lifeMin)) * lifeScale;
+          peakAlpha = clamp(
+            0.82 * (0.70 + 0.30 * speedRatio) * (0.76 + 0.24 * wIntensity) * rainAlphaScale * botAlphaScale,
+            0.24,
+            0.88
+          );
+          growthPower = 0.65;
+        }
+
+        const vx = carVx * forwardCarry + leftX * sideSign * outwardSpeed - sinH * backJet;
+        const vz = carVz * forwardCarry + leftZ * sideSign * outwardSpeed - cosH * backJet;
+        // Compensa lo step del frame corrente in _stepBillboardPool così il fumo nasce esattamente
+        // al contact patch (mai davanti allo pneumatico) e si distribuisce lungo la scia sub-frame.
+        const stepDamp = Math.exp(-drag * dt);
+        const subDt = dt * subFrac;
+        const targetX = car.x + leftX * contactX + sinH * contactZ + (vx - carVx) * subDt;
+        const targetY = contactY + vy * subDt;
+        const targetZ = car.z + leftZ * contactX + cosH * contactZ + (vz - carVz) * subDt;
+        const spawnX = targetX - vx * stepDamp * dt;
+        const spawnY = Math.max(carY + 0.06, targetY - (vy * stepDamp + gravity * dt) * dt);
+        const spawnZ = targetZ - vz * stepDamp * dt;
+
+        this._spawnBillboard(this._smokePool, {
+          isPlayer,
+          initialAge: subDt,
+          maxLife,
+          x: spawnX,
+          y: spawnY,
+          z: spawnZ,
+          minY: carY + 0.06,
+          vx,
+          vy,
+          vz,
+          drag,
+          gravity,
+          startSize,
+          endSize,
+          growthPower,
+          rot: Math.random() * Math.PI * 2,
+          rotSpeed: sideSign * (1.1 + Math.random() * 1.5) * (Math.random() < 0.2 ? -1 : 1),
+          peakAlpha,
+          r,
+          g,
+          b,
+          variant: 2,
+        });
+
+        this._lastDebugStats.lastSmokeWheels[wKey]++;
       }
     }
   }
@@ -1326,7 +1607,7 @@ export class WeatherAndTireFx {
       }
     }
 
-    // 3. Emissione fumo bloccaggio gomme (sola ruota anteriore interna bloccata)
+    // 3. Emissione fumo bloccaggio gomme (per-ruota fl/fr/rl/rr con fallback legacy)
     if (activeCar) {
       const pCarId = followedCarId || activeCar.id || 'player';
       const pModel = carMeshes?.get?.(pCarId) ?? null;
@@ -1344,7 +1625,7 @@ export class WeatherAndTireFx {
         );
         for (let i = 0; i < smokeBots; i++) {
           const cand = this._botCandidates[i];
-          if (!cand.car?.aeroTire?.wheelLockup) continue;
+          if (!this._hasAnyLockedWheel(cand.car)) continue;
           const botModel = carMeshes?.get?.(cand.carId) ?? null;
           this._emitLockupSmokeForCar(cand.carId, cand.car, botModel, false, isRain, isNight, safeDt);
         }

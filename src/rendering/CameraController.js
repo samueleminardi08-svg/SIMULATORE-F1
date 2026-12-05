@@ -9,6 +9,7 @@
 
 import * as THREE from 'three';
 import { CAMERA_MODES } from '../config/constants.js';
+import { DEFAULT_CAMERA_ANCHORS } from '../cars/CarModel3D.js';
 
 export const DEFAULT_CAMERA_MODE_ID = 'tcam';
 export const CAMERA_STORAGE_KEY = 'f1_game_default_camera_v1';
@@ -24,7 +25,7 @@ const ONBOARD_DAMPING_RATE = 10.0;
  */
 export const CAMERA_FEEL_CONFIG = {
   fov: {
-    tcam: { min: 62, max: 68 },
+    tcam: { min: 61, max: 67 },
     cockpit: { min: 72, max: 78 },
     maxSpeedKmh: 315,
     lerpRate: 6.0,
@@ -128,9 +129,13 @@ export class CameraController {
     return this.getCurrentMode();
   }
 
-  _updateDynamicFov(modeId, speedMs, safeDt) {
+  _updateDynamicFov(modeId, speedMs, safeDt, fovRangeOverride = null) {
     const fovCfg = CAMERA_FEEL_CONFIG.fov;
-    const range = fovCfg[modeId] || fovCfg.tcam;
+    const baseRange = fovCfg[modeId] || fovCfg.tcam;
+    const range =
+      fovRangeOverride && Number.isFinite(fovRangeOverride.min) && Number.isFinite(fovRangeOverride.max)
+        ? fovRangeOverride
+        : baseRange;
     const speedKmh = Math.abs(speedMs) * 3.6;
     const ratio = clamp(speedKmh / fovCfg.maxSpeedKmh, 0, 1);
     const curve = ratio * (0.65 + 0.35 * ratio);
@@ -266,9 +271,18 @@ export class CameraController {
     const recU = recAnim ? clamp(recAnim.progress ?? 0, 0, 1) : 0;
     const recBlend = recAnim ? Math.pow(Math.sin(Math.PI * recU), 0.72) : 0;
 
+    const anchors = carModel?.getCameraAnchors?.() || DEFAULT_CAMERA_ANCHORS;
+    const modeAnchor =
+      mode.id === 'cockpit'
+        ? anchors?.cockpit || DEFAULT_CAMERA_ANCHORS.cockpit
+        : anchors?.tcam || DEFAULT_CAMERA_ANCHORS.tcam;
+    const modeFovRange =
+      Number.isFinite(modeAnchor?.fovMin) && Number.isFinite(modeAnchor?.fovMax)
+        ? { min: modeAnchor.fovMin, max: modeAnchor.fovMax }
+        : CAMERA_FEEL_CONFIG.fov[mode.id] || CAMERA_FEEL_CONFIG.fov.tcam;
+
     if (recBlend > 0.02) {
-      const baseRange = CAMERA_FEEL_CONFIG.fov[mode.id] || CAMERA_FEEL_CONFIG.fov.tcam;
-      const targetFov = baseRange.min + 5.5 * recBlend;
+      const targetFov = modeFovRange.min + 5.5 * recBlend;
       this._currentFov = targetFov;
       this._fovInitialized = true;
       if (Math.abs(targetFov - this.camera.fov) > 0.04) {
@@ -280,7 +294,7 @@ export class CameraController {
       this._vibEnvPitch = 0;
       this._vibEnvRoll = 0;
     } else {
-      this._updateDynamicFov(mode.id, speedMs, safeDt);
+      this._updateDynamicFov(mode.id, speedMs, safeDt, modeFovRange);
       const vib = this._computeMicroVibration(carState, mode.id, speedMs, safeDt);
 
       if (Math.abs(vib.roll) > 1e-6) {
@@ -295,47 +309,41 @@ export class CameraController {
     const vib = recBlend > 0.02 ? { dx: 0, dy: 0, pitch: 0, roll: 0 } : this._lastVib;
     this._updateOnboardStabilization(carState, safeDt);
 
-    let onX;
-    let onY;
-    let onZ;
-    let lookOnX;
-    let lookOnY;
-    let lookOnZ;
+    const anchorX = Number.isFinite(modeAnchor.offsetX) ? modeAnchor.offsetX : 0;
+    const anchorY = Number.isFinite(modeAnchor.offsetY)
+      ? modeAnchor.offsetY
+      : mode.id === 'cockpit'
+        ? DEFAULT_CAMERA_ANCHORS.cockpit.offsetY
+        : DEFAULT_CAMERA_ANCHORS.tcam.offsetY;
+    const anchorZ = Number.isFinite(modeAnchor.offsetZ)
+      ? modeAnchor.offsetZ
+      : mode.id === 'cockpit'
+        ? DEFAULT_CAMERA_ANCHORS.cockpit.offsetZ
+        : DEFAULT_CAMERA_ANCHORS.tcam.offsetZ;
+    const lookDist = Number.isFinite(modeAnchor.lookDist) ? modeAnchor.lookDist : 18.0;
+    const lookBaseY = Number.isFinite(modeAnchor.lookY)
+      ? modeAnchor.lookY
+      : mode.id === 'cockpit'
+        ? DEFAULT_CAMERA_ANCHORS.cockpit.lookY
+        : DEFAULT_CAMERA_ANCHORS.tcam.lookY;
 
-    if (mode.id === 'cockpit') {
-      if (carModel) carModel.setCockpitView(recBlend <= 0.14);
-
-      const eyeForwardOffset = 0.005;
-      onX = carState.x + sinH * eyeForwardOffset + leftX * vib.dx;
-      onY = carState.y + 0.790 + this._onboardHeave + vib.dy;
-      onZ = carState.z + cosH * eyeForwardOffset + leftZ * vib.dx;
-
-      const lookDist = 18.0;
-      lookOnX = carState.x + sinH * lookDist + leftX * vib.dx * 0.4;
-      lookOnY =
-        carState.y +
-        0.62 +
-        this._onboardHeave +
-        vib.dy * 0.4 -
-        Math.tan(this._onboardPitch + vib.pitch) * lookDist;
-      lookOnZ = carState.z + cosH * lookDist + leftZ * vib.dx * 0.4;
-    } else {
-      // Default: 'tcam' (Onboard T-Cam / TV Pod sopra l'airbox con Halo Telemetry HUD)
-      if (carModel) carModel.setCockpitView(false);
-
-      onX = carState.x - sinH * 0.30 + leftX * vib.dx;
-      onY = carState.y + 1.18 + this._onboardHeave + vib.dy;
-      onZ = carState.z - cosH * 0.30 + leftZ * vib.dx;
-
-      lookOnX = carState.x + sinH * 18.0 + leftX * vib.dx * 0.4;
-      lookOnY =
-        carState.y -
-        4.836 +
-        this._onboardHeave +
-        vib.dy * 0.4 -
-        Math.tan(this._onboardPitch + vib.pitch) * 18.30;
-      lookOnZ = carState.z + cosH * 18.0 + leftZ * vib.dx * 0.4;
+    if (carModel) {
+      carModel.setCockpitView(mode.id === 'cockpit' ? recBlend <= 0.14 : false);
     }
+
+    const onX = carState.x + sinH * anchorZ + leftX * (anchorX + vib.dx);
+    const onY = carState.y + anchorY + this._onboardHeave + vib.dy;
+    const onZ = carState.z + cosH * anchorZ + leftZ * (anchorX + vib.dx);
+
+    const pitchLever = Math.max(1.0, lookDist - anchorZ);
+    const lookOnX = carState.x + sinH * lookDist + leftX * (anchorX + vib.dx * 0.4);
+    const lookOnY =
+      carState.y +
+      lookBaseY +
+      this._onboardHeave +
+      vib.dy * 0.4 -
+      Math.tan(this._onboardPitch + vib.pitch) * pitchLever;
+    const lookOnZ = carState.z + cosH * lookDist + leftZ * (anchorX + vib.dx * 0.4);
 
     if (recBlend > 0.001) {
       // Camera cinematica 3/4 rialzata che accompagna la monoposto fino al ritorno in pista
