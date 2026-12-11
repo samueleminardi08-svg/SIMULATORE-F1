@@ -48,15 +48,63 @@ function evalCentripetalSegment(p0, p1, p2, p3, u) {
   return lerpPt(B1, B2, t1, t2);
 }
 
+function smoothControlPoints(rawPts) {
+  const n = rawPts?.length || 0;
+  if (n < 6) return rawPts;
+  const work = [];
+  for (let i = 0; i < n; i++) {
+    const prev = rawPts[(i - 1 + n) % n];
+    const cur = rawPts[i];
+    const next = rawPts[(i + 1) % n];
+    const v1x = cur[0] - prev[0];
+    const v1z = cur[2] - prev[2];
+    const v2x = next[0] - cur[0];
+    const v2z = next[2] - cur[2];
+    const l1 = Math.hypot(v1x, v1z);
+    const l2 = Math.hypot(v2x, v2z);
+    if (l1 > 3.2 && l2 > 3.2) {
+      const cosA = clamp((v1x * v2x + v1z * v2z) / (l1 * l2), -1, 1);
+      const ang = Math.acos(cosA);
+      if (ang > 0.20) {
+        const flankFrac = clamp(0.18 + (ang - 0.20) * 0.14, 0.18, 0.28);
+        const relaxWeight = clamp((ang - 0.20) / 1.05, 0.10, 0.45);
+        const preX = cur[0] - v1x * flankFrac;
+        const preY = cur[1] - (cur[1] - prev[1]) * flankFrac;
+        const preZ = cur[2] - v1z * flankFrac;
+        const postX = cur[0] + v2x * flankFrac;
+        const postY = cur[1] + (next[1] - cur[1]) * flankFrac;
+        const postZ = cur[2] + v2z * flankFrac;
+
+        const targetX = (preX + postX) * 0.5;
+        const targetZ = (preZ + postZ) * 0.5;
+        let dx = (targetX - cur[0]) * relaxWeight;
+        let dz = (targetZ - cur[2]) * relaxWeight;
+        const dLen = Math.hypot(dx, dz);
+        if (dLen > 0.75) {
+          const scale = 0.75 / dLen;
+          dx *= scale;
+          dz *= scale;
+        }
+        work.push([preX, preY, preZ]);
+        work.push([cur[0] + dx, cur[1], cur[2] + dz]);
+        work.push([postX, postY, postZ]);
+        continue;
+      }
+    }
+    work.push([cur[0], cur[1], cur[2]]);
+  }
+  return work;
+}
+
 /**
  * Crea la rappresentazione campionata uniforme di un tracciato chiuso.
  * @param {object} trackData
- * @param {number} [sampleCount=1400]
+ * @param {number} [sampleCount=3200]
  */
-export function createTrackSurface(trackData, sampleCount = 1600) {
-  const pts = trackData.controlPoints;
+export function createTrackSurface(trackData, sampleCount = 3200) {
+  const pts = smoothControlPoints(trackData.controlPoints);
   const nPts = pts.length;
-  const rawStepsPerSeg = 32;
+  const rawStepsPerSeg = 48;
   const rawPoints = [];
   const rawLengths = [0];
   let totalLength = 0;
@@ -132,9 +180,28 @@ export function createTrackSurface(trackData, sampleCount = 1600) {
       radius: 100000,
       halfWidth: 7.0,
       hasKerb: false,
+      leftHasKerb: false,
+      rightHasKerb: false,
       leftBarrierOffset: 0,
       rightBarrierOffset: 0,
     });
+  }
+
+  // Fairing morbido post-ricampionamento (elimina micro-spigoli tra nodi spline pur restando <= 0.45m dal tracciato reale)
+  const fairX = new Float64Array(sampleCount);
+  const fairZ = new Float64Array(sampleCount);
+  for (let pass = 0; pass < 3; pass++) {
+    for (let i = 0; i < sampleCount; i++) {
+      const p = samples[(i - 1 + sampleCount) % sampleCount];
+      const c = samples[i];
+      const n = samples[(i + 1) % sampleCount];
+      fairX[i] = p.x * 0.22 + c.x * 0.56 + n.x * 0.22;
+      fairZ[i] = p.z * 0.22 + c.z * 0.56 + n.z * 0.22;
+    }
+    for (let i = 0; i < sampleCount; i++) {
+      samples[i].x = fairX[i];
+      samples[i].z = fairZ[i];
+    }
   }
 
   // Calcolo tangenti e normali sinistre unitarie
@@ -153,9 +220,10 @@ export function createTrackSurface(trackData, sampleCount = 1600) {
     samples[i].nz = -tx;
   }
 
-  // Curvatura locale e maschera cordoli sugli apex (R < 260m, espansa di ±6 campioni)
-  const chordSpan = 3;
-  const curvWindowRadius = 6;
+  // Curvatura locale e maschera cordoli sugli apex (R < 260m, finestre scalate in metri)
+  const avgStepM = Math.max(0.25, totalLength / Math.max(1, sampleCount));
+  const chordSpan = Math.max(2, Math.round(5.2 / avgStepM));
+  const curvWindowRadius = Math.max(3, Math.round(10.8 / avgStepM));
   const rawKerbMask = new Array(sampleCount).fill(false);
 
   for (let i = 0; i < sampleCount; i++) {
@@ -164,7 +232,7 @@ export function createTrackSurface(trackData, sampleCount = 1600) {
     const cross = a.tx * b.tz - a.tz * b.tx;
     const dot = a.tx * b.tx + a.tz * b.tz;
     const dTheta = Math.abs(Math.atan2(cross, dot));
-    const arcSpan = Math.max(1e-3, (2 * chordSpan * totalLength) / sampleCount);
+    const arcSpan = Math.max(1e-3, 2 * chordSpan * avgStepM);
     const kappa = dTheta / arcSpan;
     const radius = 1 / Math.max(1e-5, kappa);
     samples[i].curvature = kappa;
@@ -183,6 +251,8 @@ export function createTrackSurface(trackData, sampleCount = 1600) {
       }
     }
     samples[i].hasKerb = hasKerb;
+    samples[i].leftHasKerb = hasKerb;
+    samples[i].rightHasKerb = hasKerb;
   }
 
   const trackWidth = trackData.width ?? trackData.trackWidth ?? 14.0;
@@ -227,12 +297,11 @@ export function createTrackSurface(trackData, sampleCount = 1600) {
   }
 
   const maxNominalBarrier = straightHalf + kerbWidth + runoffWidth;
-  const minNonAdjIndexGap = 40;
-  const checkMaxDistSq = (maxNominalBarrier * 2.2) ** 2;
+  const minNonAdjIndexGap = Math.max(18, Math.round(92.0 / avgStepM));
+  const checkMaxDistSq = (maxNominalBarrier * 2.35) ** 2;
 
   for (let i = 0; i < sampleCount; i++) {
     const s = samples[i];
-    const minSafe = s.halfWidth + (s.hasKerb ? kerbWidth + 0.35 : 0.65);
     for (let j = 0; j < sampleCount; j++) {
       const idxDiff = Math.abs(i - j);
       if (idxDiff <= minNonAdjIndexGap || sampleCount - idxDiff <= minNonAdjIndexGap) {
@@ -247,27 +316,99 @@ export function createTrackSurface(trackData, sampleCount = 1600) {
 
       const dist = Math.sqrt(distSq);
       const latProj = dx * s.nx + dz * s.nz;
-      const clamped = Math.max(minSafe, 0.48 * dist - 0.25);
-      if (latProj >= 0 && clamped < rawLeftOffsets[i]) {
+      const onLeft = latProj >= 0;
+      const selfKerbNeed = kerbWidth + 0.30;
+      const otherKerbNeed = o.hasKerb ? kerbWidth + 0.30 : 0.32;
+      const minWithKerb = s.halfWidth + selfKerbNeed;
+      const minNoKerb = s.halfWidth + 0.24;
+
+      // Verifica se il divisorio centrale ha spazio sufficiente sia per i cordoli sia per l'altra carreggiata
+      const availableHalfSpace = dist - o.halfWidth - otherKerbNeed - 0.28;
+      const tightMedianMax = dist * (s.halfWidth / Math.max(1e-3, s.halfWidth + o.halfWidth)) - 0.16;
+
+      let clamped;
+      if (availableHalfSpace < minWithKerb) {
+        if (onLeft) s.leftHasKerb = false;
+        else s.rightHasKerb = false;
+        clamped = Math.max(minNoKerb, Math.min(availableHalfSpace, tightMedianMax));
+        // Evita compenetrazione sull'asfalto della corsia opposta in divisori stretti (es. Baku)
+        const maxWithoutCrossingOther = Math.max(s.halfWidth + 0.12, dist - o.halfWidth - 0.18);
+        clamped = Math.min(clamped, maxWithoutCrossingOther);
+      } else {
+        const halfDivider = Math.min(availableHalfSpace, 0.48 * dist - 0.22);
+        clamped = Math.max(minWithKerb, halfDivider);
+      }
+
+      if (onLeft && clamped < rawLeftOffsets[i]) {
         rawLeftOffsets[i] = clamped;
-      } else if (latProj < 0 && clamped < rawRightOffsets[i]) {
+      } else if (!onLeft && clamped < rawRightOffsets[i]) {
         rawRightOffsets[i] = clamped;
       }
     }
   }
 
+  // Smoothing metrico a 2 passate + limitatore pendenza parete per evitare gradini bruschi (Miami/Montreal/Baku)
+  const smoothWin = Math.max(3, Math.round(12.0 / avgStepM));
+  const smoothPass = (arr, floorArr) => {
+    const tmp = new Array(sampleCount);
+    const out = new Array(sampleCount);
+    const denom = smoothWin * 2 + 1;
+    for (let i = 0; i < sampleCount; i++) {
+      let acc = 0;
+      for (let k = -smoothWin; k <= smoothWin; k++) {
+        acc += arr[(i + k + sampleCount) % sampleCount];
+      }
+      tmp[i] = Math.max(floorArr[i], Math.min(arr[i] + 0.45, acc / denom));
+    }
+    const maxStepJump = Math.max(0.06, avgStepM * 0.085);
+    for (let p = 0; p < 2; p++) {
+      for (let i = 0; i < sampleCount; i++) {
+        const prevVal = tmp[(i - 1 + sampleCount) % sampleCount];
+        const nextVal = tmp[(i + 1) % sampleCount];
+        const target = (prevVal + tmp[i] * 2 + nextVal) * 0.25;
+        out[i] = clamp(target, floorArr[i], Math.min(prevVal + maxStepJump, nextVal + maxStepJump));
+      }
+      for (let i = 0; i < sampleCount; i++) tmp[i] = Math.max(floorArr[i], out[i]);
+    }
+    return tmp;
+  };
+
+  const leftFloor = new Array(sampleCount);
+  const rightFloor = new Array(sampleCount);
+  // Smussa la transizione cordolo/muretto su ~8m per evitare gradini bruschi (Baku/Miami/Montreal)
+  const kerbMaskToFloor = (isLeft) => {
+    const raw = new Float64Array(sampleCount);
+    for (let i = 0; i < sampleCount; i++) {
+      const s = samples[i];
+      const hasK = isLeft ? s.leftHasKerb : s.rightHasKerb;
+      raw[i] = s.halfWidth + (hasK ? kerbWidth + 0.30 : 0.24);
+    }
+    const maxStep = Math.max(0.05, avgStepM * 0.08);
+    // Passata avanti + indietro di rilassamento pendenza verso il basso senza mai scendere sotto l'asfalto +0.24
+    for (let p = 0; p < 2; p++) {
+      for (let i = 0; i < sampleCount; i++) {
+        const prev = raw[(i - 1 + sampleCount) % sampleCount];
+        const next = raw[(i + 1) % sampleCount];
+        const s = samples[i];
+        const hardMin = s.halfWidth + 0.24;
+        raw[i] = Math.max(raw[i], Math.max(hardMin, Math.max(prev, next) - maxStep));
+      }
+    }
+    return raw;
+  };
+  const smLeftFloor = kerbMaskToFloor(true);
+  const smRightFloor = kerbMaskToFloor(false);
+  for (let i = 0; i < sampleCount; i++) {
+    leftFloor[i] = smLeftFloor[i];
+    rightFloor[i] = smRightFloor[i];
+  }
+  const smoothLeftOffsets = smoothPass(rawLeftOffsets, leftFloor);
+  const smoothRightOffsets = smoothPass(rawRightOffsets, rightFloor);
+
   let maxBarrierHalfWidth = maxNominalBarrier;
   for (let i = 0; i < sampleCount; i++) {
-    let sumL = 0;
-    let sumR = 0;
-    for (let k = -3; k <= 3; k++) {
-      const idx = (i + k + sampleCount) % sampleCount;
-      sumL += rawLeftOffsets[idx];
-      sumR += rawRightOffsets[idx];
-    }
-    const floorOffset = samples[i].halfWidth + (samples[i].hasKerb ? kerbWidth + 0.35 : 0.65);
-    samples[i].leftBarrierOffset = Math.max(floorOffset, sumL / 7);
-    samples[i].rightBarrierOffset = Math.max(floorOffset, sumR / 7);
+    samples[i].leftBarrierOffset = smoothLeftOffsets[i];
+    samples[i].rightBarrierOffset = smoothRightOffsets[i];
     if (samples[i].leftBarrierOffset > maxBarrierHalfWidth) {
       maxBarrierHalfWidth = samples[i].leftBarrierOffset;
     }
@@ -379,7 +520,7 @@ export function queryTrackSurfaceInto(
 
   let match;
   if (hintIndex !== null && hintIndex >= 0 && hintIndex < sampleCount) {
-    const windowRadius = 45;
+    const windowRadius = Math.max(38, Math.round(sampleCount * 0.032));
     match = searchClosestInRangeInto(
       samples,
       x,
@@ -428,9 +569,10 @@ export function queryTrackSurfaceInto(
   const localBarrierHalfWidth = barA + (barB - barA) * tSeg;
 
   let surface = 'grass';
+  const sideHasKerb = lateralOffset >= 0 ? (a.leftHasKerb ?? a.hasKerb) : (a.rightHasKerb ?? a.hasKerb);
   if (absOffset <= localHalfWidth) {
     surface = 'asphalt';
-  } else if (absOffset <= localHalfWidth + kerbWidth && a.hasKerb) {
+  } else if (absOffset <= localHalfWidth + kerbWidth && sideHasKerb) {
     surface = 'kerb';
   }
 

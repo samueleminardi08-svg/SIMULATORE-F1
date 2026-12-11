@@ -252,10 +252,18 @@ function createSphereLedTexture() {
   return tex;
 }
 
-function findSafeSpotNearFrac(trackSurface, frac, side, extraDist, pitMargin = 18.0) {
+function findSafeSpotNearFrac(trackSurface, frac, side, extraDist, pitMargin = 18.0, footprintRadius = 0.0) {
   const N = trackSurface.sampleCount;
   const baseIdx = Math.floor(((frac % 1 + 1) % 1) * N) % N;
-  for (let delta = 0; delta <= 40; delta += 4) {
+  const checkPt = (px, pz, minOffsetPad = 0) => {
+    const check = queryTrackSurface(trackSurface, px, pz);
+    if (check.surface !== 'grass' || check.inPitLane) return false;
+    if (isInsidePitFootprint(trackSurface.pitLane, px, pz, pitMargin)) return false;
+    const safeBar = check.barrierHalfWidth ?? trackSurface.barrierHalfWidth;
+    if (check.absOffset < safeBar + minOffsetPad) return false;
+    return true;
+  };
+  for (let delta = 0; delta <= 140; delta += 6) {
     for (const sign of delta === 0 ? [0] : [1, -1]) {
       const idx = (baseIdx + delta * sign + N) % N;
       const s = trackSurface.samples[idx];
@@ -263,11 +271,23 @@ function findSafeSpotNearFrac(trackSurface, frac, side, extraDist, pitMargin = 1
       const dist = bar + extraDist;
       const x = s.x + s.nx * side * dist;
       const z = s.z + s.nz * side * dist;
-      const check = queryTrackSurface(trackSurface, x, z);
-      if (check.surface !== 'grass' || check.inPitLane) continue;
-      if (isInsidePitFootprint(trackSurface.pitLane, x, z, pitMargin)) continue;
-      const safeBar = check.barrierHalfWidth ?? trackSurface.barrierHalfWidth;
-      if (check.absOffset < safeBar + Math.min(12.0, extraDist * 0.65)) continue;
+      const centerPad = Math.max(4.5, Math.min(12.0, extraDist * 0.55));
+      if (!checkPt(x, z, centerPad)) continue;
+      if (footprintRadius > 1.0) {
+        let footprintSafe = true;
+        for (const [ox, oz] of [
+          [footprintRadius, 0],
+          [-footprintRadius, 0],
+          [0, footprintRadius],
+          [0, -footprintRadius],
+        ]) {
+          if (!checkPt(x + ox, z + oz, 3.0)) {
+            footprintSafe = false;
+            break;
+          }
+        }
+        if (!footprintSafe) continue;
+      }
       const gy = sampleTerrainHeight(trackSurface, x, z);
       return { x, y: gy, z, yaw: Math.atan2(-side * s.nx, -side * s.nz), sample: s };
     }
@@ -276,11 +296,14 @@ function findSafeSpotNearFrac(trackSurface, frac, side, extraDist, pitMargin = 1
 }
 
 function buildMonacoTunnel(group, trackSurface, biome) {
-  // Portier -> Nouvelle Chicane (samples[688 .. 856])
+  // Portier -> Nouvelle Chicane (~43% .. 53.5% del giro, indipendente da sampleCount)
   const samples = trackSurface.samples;
-  const startIdx = 688;
-  const endIdx = 856;
-  if (samples.length < 900) return;
+  const N = samples.length;
+  if (N < 400) return;
+  const startIdx = Math.round(0.43 * N);
+  const endIdx = Math.round(0.535 * N);
+  const avgStepM = Math.max(0.25, (trackSurface.totalLength || 3337) / N);
+  const pillarStep = Math.max(2, Math.round(10.5 / avgStepM));
 
   const tunnelGroup = new THREE.Group();
   tunnelGroup.name = 'Landmark_MonacoTunnel';
@@ -383,7 +406,7 @@ function buildMonacoTunnel(group, trackSurface, biome) {
   const lampMatrices = [];
   const dummy = new THREE.Object3D();
 
-  for (let idx = startIdx + 2; idx <= endIdx - 2; idx += 5) {
+  for (let idx = startIdx + 2; idx <= endIdx - 2; idx += pillarStep) {
     const s = samples[idx];
     const hw = s.halfWidth ?? trackSurface.halfTrackWidth;
     const leftOut = Math.max(hw + 2.4, (s.leftBarrierOffset ?? hw + 2.4) + 0.65) + 0.65;
@@ -807,7 +830,7 @@ export function buildTrackLandmarks3D(trackSurface, biome, trackData) {
       group.add(bowl);
     }
   } else if (id === 'montreal_2026') {
-    const bioSpot = findSafeSpotNearFrac(trackSurface, 0.42, 1, 64.0, 24.0);
+    const bioSpot = findSafeSpotNearFrac(trackSurface, 0.42, 1, 64.0, 24.0, 20.0);
     if (bioSpot) {
       const bio = new THREE.Mesh(
         new THREE.IcosahedronGeometry(24, 2),
@@ -816,6 +839,241 @@ export function buildTrackLandmarks3D(trackSurface, biome, trackData) {
       bio.name = 'Landmark_Biosphere';
       bio.position.set(bioSpot.x, bioSpot.y + 18, bioSpot.z);
       group.add(bio);
+    }
+  } else if (id === 'albert_park_2026') {
+    const skySpot = findSafeSpotNearFrac(trackSurface, 0.36, 1, 78.0, 24.0, 24.0);
+    if (skySpot) {
+      const sg = new THREE.Group();
+      sg.name = 'Landmark_MelbourneSkyline';
+      sg.position.set(skySpot.x, skySpot.y, skySpot.z);
+      sg.rotation.y = skySpot.yaw;
+      const glassMat = new THREE.MeshStandardMaterial({
+        map: createCurtainWallTexture('#335675', '#bae6fd', false, 2, 5),
+        color: 0xdbeafe,
+        roughness: 0.24,
+        metalness: 0.56,
+      });
+      const podMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.65 });
+      for (const [tx, tz, w, h, d] of [[-26, -6, 16, 74, 16], [-6, 4, 18, 92, 18], [16, -4, 15, 66, 15], [34, 6, 14, 54, 14]]) {
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 2, 12, d + 2), podMat);
+        plinth.position.set(tx, -4, tz);
+        const tower = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), glassMat);
+        tower.position.set(tx, h * 0.5, tz);
+        sg.add(plinth, tower);
+      }
+      group.add(sg);
+    }
+  } else if (id === 'shanghai_2026') {
+    // Ponte-Torre gemello sul rettilineo principale + padiglioni Lotus
+    const idx = Math.floor(0.96 * trackSurface.sampleCount) % trackSurface.sampleCount;
+    const s = trackSurface.samples[idx];
+    if (s) {
+      const barL = s.leftBarrierOffset ?? 14;
+      const barR = s.rightBarrierOffset ?? 14;
+      const pxL = s.x + s.nx * (barL + 7.5);
+      const pzL = s.z + s.nz * (barL + 7.5);
+      const pxR = s.x - s.nx * (barR + 7.5);
+      const pzR = s.z - s.nz * (barR + 7.5);
+      const cL = queryTrackSurface(trackSurface, pxL, pzL);
+      const cR = queryTrackSurface(trackSurface, pxR, pzR);
+      if (cL.surface === 'grass' && !cL.inPitLane && cR.surface === 'grass' && !cR.inPitLane) {
+        const sh = new THREE.Group();
+        sh.name = 'Landmark_ShanghaiMainBridge';
+        sh.position.set(s.x, s.y ?? 0, s.z);
+        sh.rotation.y = Math.atan2(s.tx, s.tz);
+        const wingMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.38, metalness: 0.25 });
+        const glassMat = new THREE.MeshStandardMaterial({
+          map: createCurtainWallTexture('#27476e', '#38bdf8', false, 3, 2),
+          color: 0xe0f2fe,
+          roughness: 0.2,
+          metalness: 0.5,
+        });
+        const span = barL + barR + 18;
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(span + 10, 4.2, 11.0), glassMat);
+        deck.position.set(0, 12.2, 0);
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(span + 16, 1.4, 14.0), wingMat);
+        roof.position.set(0, 14.8, 0);
+        sh.add(deck, roof);
+        for (const sx of [-1, 1]) {
+          const legX = sx * (sx > 0 ? barL + 7.5 : barR + 7.5);
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(5.5, 22.0, 9.0), wingMat);
+          leg.position.set(legX, 4.0, 0);
+          sh.add(leg);
+        }
+        group.add(sh);
+      }
+    }
+  } else if (id === 'bahrain_2026') {
+    const sailSpot = findSafeSpotNearFrac(trackSurface, 0.94, -(trackSurface.pitLane?.sideSign ?? 1), 36.0, 22.0, 14.0);
+    if (sailSpot) {
+      const sg = new THREE.Group();
+      sg.name = 'Landmark_BahrainSailTower';
+      sg.position.set(sailSpot.x, sailSpot.y, sailSpot.z);
+      sg.rotation.y = sailSpot.yaw;
+      const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.18 });
+      const glassMat = new THREE.MeshStandardMaterial({
+        map: createCurtainWallTexture('#1e3a5f', '#f59e0b', Boolean(biome?.isNight), 2, 4),
+        color: 0xe2e8f0,
+        roughness: 0.2,
+        metalness: 0.55,
+      });
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(16, 18, 12, 16), new THREE.MeshStandardMaterial({ color: 0xc2b296, roughness: 0.85 }));
+      plinth.position.set(0, -4, 0);
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(6.5, 11.0, 62, 14), glassMat);
+      core.position.set(0, 28, 0);
+      const sail = new THREE.Mesh(new THREE.BoxGeometry(3.5, 68, 22), whiteMat);
+      sail.position.set(0, 32, 0);
+      sail.rotation.x = 0.08;
+      sg.add(plinth, core, sail);
+      group.add(sg);
+    }
+  } else if (id === 'jeddah_2026') {
+    const cornicheSpot = findSafeSpotNearFrac(trackSurface, 0.56, 1, 52.0, 22.0, 18.0);
+    if (cornicheSpot) {
+      const jg = new THREE.Group();
+      jg.name = 'Landmark_JeddahCornicheTowers';
+      jg.position.set(cornicheSpot.x, cornicheSpot.y, cornicheSpot.z);
+      jg.rotation.y = cornicheSpot.yaw;
+      const glassMat = new THREE.MeshStandardMaterial({
+        map: createCurtainWallTexture('#1e3a5f', '#38bdf8', true, 2, 5),
+        color: 0xdbeafe,
+        roughness: 0.2,
+        metalness: 0.6,
+        emissive: 0x0ea5e9,
+        emissiveIntensity: 0.32,
+      });
+      for (const [tx, h] of [[-12, 74], [12, 62]]) {
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(16, 12, 16), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7 }));
+        plinth.position.set(tx, -4, 0);
+        const tw = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 8.2, h, 12), glassMat);
+        tw.position.set(tx, h * 0.45, 0);
+        jg.add(plinth, tw);
+      }
+      group.add(jg);
+    }
+  } else if (id === 'silverstone_2026') {
+    const wingSpot = findSafeSpotNearFrac(trackSurface, 0.03, -(trackSurface.pitLane?.sideSign ?? 1), 36.0, 22.0, 18.0);
+    if (wingSpot) {
+      const wg = new THREE.Group();
+      wg.name = 'Landmark_SilverstoneWing';
+      wg.position.set(wingSpot.x, wingSpot.y, wingSpot.z);
+      wg.rotation.y = wingSpot.yaw;
+      const aluMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.34, metalness: 0.58 });
+      const glassMat = new THREE.MeshStandardMaterial({
+        map: createCurtainWallTexture('#334155', '#e0f2fe', false, 4, 2),
+        color: 0xf1f5f9,
+        roughness: 0.22,
+        metalness: 0.45,
+      });
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(58, 12, 22), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.75 }));
+      plinth.position.set(0, -4, 0);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(54, 14, 18), glassMat);
+      body.position.set(0, 7, 0);
+      const roofA = new THREE.Mesh(new THREE.BoxGeometry(34, 2.2, 24), aluMat);
+      roofA.position.set(-14, 15.2, 0);
+      roofA.rotation.z = 0.09;
+      const roofB = new THREE.Mesh(new THREE.BoxGeometry(34, 2.2, 24), aluMat);
+      roofB.position.set(14, 15.2, 0);
+      roofB.rotation.z = -0.09;
+      wg.add(plinth, body, roofA, roofB);
+      group.add(wg);
+    }
+  } else if (id === 'monza_2026') {
+    // Villa Reale & Tribute Archi Sopraelevata all'esterno del rettilineo finale
+    const templeSpot = findSafeSpotNearFrac(trackSurface, 0.88, 1, 38.0, 22.0, 16.0);
+    if (templeSpot) {
+      const mg = new THREE.Group();
+      mg.name = 'Landmark_MonzaSopraelevataVilla';
+      mg.position.set(templeSpot.x, templeSpot.y, templeSpot.z);
+      mg.rotation.y = templeSpot.yaw;
+      const concreteMat = new THREE.MeshStandardMaterial({ color: 0xb6afa3, roughness: 0.84 });
+      const redMat = new THREE.MeshStandardMaterial({ color: 0xc81d25, roughness: 0.48 });
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(52, 12, 18), concreteMat);
+      plinth.position.set(0, -4, 0);
+      mg.add(plinth);
+      for (let ax = -20; ax <= 20; ax += 8) {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(2.4, 14, 6.0), concreteMat);
+        col.position.set(ax, 7, -4);
+        mg.add(col);
+      }
+      const bank = new THREE.Mesh(new THREE.BoxGeometry(50, 2.4, 13.0), concreteMat);
+      bank.position.set(0, 14.5, 0);
+      bank.rotation.x = 0.24;
+      const fascia = new THREE.Mesh(new THREE.BoxGeometry(50, 1.4, 0.6), redMat);
+      fascia.position.set(0, 12.2, -6.5);
+      mg.add(bank, fascia);
+      group.add(mg);
+    }
+  } else if (id === 'madrid_2026') {
+    const ifemaSpot = findSafeSpotNearFrac(trackSurface, 0.45, -1, 38.0, 22.0, 18.0);
+    if (ifemaSpot) {
+      const ig = new THREE.Group();
+      ig.name = 'Landmark_MadridIFEMAHalls';
+      ig.position.set(ifemaSpot.x, ifemaSpot.y, ifemaSpot.z);
+      ig.rotation.y = ifemaSpot.yaw;
+      const hallMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.46, metalness: 0.26 });
+      const glassMat = new THREE.MeshStandardMaterial({
+        map: createCurtainWallTexture('#3b5a7a', '#f8fafc', false, 3, 2),
+        color: 0xe0f2fe,
+        roughness: 0.2,
+        metalness: 0.5,
+      });
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(56, 12, 26), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.8 }));
+      plinth.position.set(0, -4, 0);
+      const hall = new THREE.Mesh(new THREE.BoxGeometry(52, 16, 22), glassMat);
+      hall.position.set(0, 8, 0);
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(56, 2.2, 26), hallMat);
+      canopy.position.set(0, 16.8, 0);
+      ig.add(plinth, hall, canopy);
+      group.add(ig);
+    }
+  } else if (
+    id === 'spa_2026' ||
+    id === 'red_bull_ring_2026' ||
+    id === 'barcelona_2026' ||
+    id === 'hungaroring_2026' ||
+    id === 'zandvoort_2026' ||
+    id === 'interlagos_2026' ||
+    id === 'qatar_2026'
+  ) {
+    // Complesso Architettonico / Ospitalita Signature calibrato sul tracciato
+    const fracMap = {
+      spa_2026: [0.14, -1, 30.0, 'Landmark_SpaRaidillonPavilion', 0x7a5c3d],
+      red_bull_ring_2026: [0.42, 1, 32.0, 'Landmark_SpielbergBullWing', 0xdc2626],
+      barcelona_2026: [0.95, -1, 34.0, 'Landmark_BarcelonaControlWing', 0x0284c7],
+      hungaroring_2026: [0.92, -1, 34.0, 'Landmark_HungaroringBowlPavilion', 0xe11d48],
+      zandvoort_2026: [0.30, 1, 36.0, 'Landmark_ZandvoortDuneClub', 0xf97316],
+      interlagos_2026: [0.24, -1, 46.0, 'Landmark_InterlagosSennaPlaza', 0x16a34a],
+      qatar_2026: [0.94, -1, 36.0, 'Landmark_LusailLatticeGate', 0xd4af37],
+    };
+    const [frac, side, extraDist, lName, accentHex] = fracMap[id];
+    const spot = findSafeSpotNearFrac(trackSurface, frac, side, extraDist, 22.0, 15.0);
+    if (spot) {
+      const pg = new THREE.Group();
+      pg.name = lName;
+      pg.position.set(spot.x, spot.y, spot.z);
+      pg.rotation.y = spot.yaw;
+      const isNight = Boolean(biome?.isNight);
+      const glassMat = new THREE.MeshStandardMaterial({
+        map: createCurtainWallTexture('#2b415a', '#bae6fd', isNight, 3, 2),
+        color: 0xe2e8f0,
+        roughness: 0.24,
+        metalness: 0.45,
+        emissive: accentHex,
+        emissiveIntensity: isNight ? 0.28 : 0.06,
+      });
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.4, metalness: 0.35 });
+      const accentMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.45, metalness: 0.2 });
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(44, 12, 20), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 }));
+      plinth.position.set(0, -4, 0);
+      const mainWing = new THREE.Mesh(new THREE.BoxGeometry(40, 14, 16), glassMat);
+      mainWing.position.set(0, 7, 0);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(42, 1.4, 17), accentMat);
+      band.position.set(0, 13.5, 0);
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(44, 1.8, 20), frameMat);
+      canopy.position.set(0, 15.2, 0);
+      pg.add(plinth, mainWing, band, canopy);
+      group.add(pg);
     }
   }
 

@@ -148,6 +148,35 @@ body {
   flex-shrink: 0;
 }
 
+.hud-top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+#hud-cycle-layout-btn {
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  border-radius: 4px;
+  color: #bae6fd;
+  font-family: var(--f1-font-display);
+  font-size: clamp(8px, 0.85vh, 10.5px);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 2px 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+#hud-cycle-layout-btn:hover {
+  background: rgba(56, 189, 248, 0.32);
+  border-color: #7dd3fc;
+  color: #ffffff;
+}
+
 #hud-open-menu-btn {
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.2);
@@ -6946,4 +6975,209 @@ body.is-garage-open #hud-pitstop-timer {
   .f1-career-preset-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* === 4 Layout HUD Selezionabili (Broadcast / Lama Telemetry / F1-Like Compatto / Minimale) === */
+#hud-minimal-pill {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(8, 12, 20, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 3px solid var(--f1-accent-red);
+  font-family: var(--f1-font-mono);
+  font-size: clamp(10px, 1.05vh, 12.5px);
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+#hud-min-lap {
+  color: #fca5a5;
+}
+
+#hud-min-pos {
+  color: #fde047;
+}
+
+#hud-min-time {
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+
+#hud-input-trace-card {
+  display: none;
+  pointer-events: auto;
+  width: clamp(198px, 15vw, 242px);
+  padding: 7px 10px 8px;
+  border-radius: var(--f1-radius-panel);
+  background: rgba(9, 13, 21, 0.88);
+  background-image: var(--f1-carbon-pattern);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-top: 2.5px solid #38bdf8;
+  backdrop-filter: blur(11px);
+  -webkit-backdrop-filter: blur(11px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72);
+  flex-direction: column;
+  gap: 5px;
+}
+
+.input-trace-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.input-trace-title {
+  font-family: var(--f1-font-display);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.input-trace-values {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--f1-font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.it-val b {
+  font-weight: 900;
+}
+
+.it-val.it-acc { color: #86efac; }
+.it-val.it-fre { color: #fca5a5; }
+.it-val.it-ste { color: #7dd3fc; }
+
+#hud-input-trace-canvas {
+  display: block;
+  width: 100%;
+  height: 68px;
+  border-radius: 5px;
+  background: rgba(5, 8, 14, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+body.is-garage-open #hud-input-trace-card {
+  display: none !important;
+}
+
+/* 2. LAMA TELEMETRY (stile LibreCorsa: barra centrale lineare, top-left compatto, trace live) */
+body[data-hud-layout="lama"]:not(.is-garage-open) #hud-left-stack {
+  bottom: auto;
+  width: clamp(198px, 13.8vw, 248px);
+}
+
+body[data-hud-layout="lama"]:not(.is-garage-open) #f1-left-delta-panel {
+  flex: 0 0 auto;
+}
+
+body[data-hud-layout="lama"]:not(.is-garage-open) #f1-left-delta-panel .driver-tower-section,
+body[data-hud-layout="lama"]:not(.is-garage-open) #f1-left-delta-panel .lap-times-live-row,
+body[data-hud-layout="lama"]:not(.is-garage-open) #f1-left-delta-panel #hud-left-sectors {
+  display: none !important;
+}
+
+body[data-hud-layout="lama"]:not(.is-garage-open) #f1-halo-hud {
+  display: none !important;
+}
+
+body[data-hud-layout="lama"]:not(.is-garage-open) #f1-bottom-center {
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto;
+  padding: clamp(5px, 0.7vh, 10px) clamp(10px, 1vw, 16px);
+  gap: clamp(4px, 0.55vh, 8px);
+}
+
+body[data-hud-layout="lama"]:not(.is-garage-open) #hud-tyre-perf-card {
+  display: none !important;
+}
+
+body[data-hud-layout="lama"]:not(.is-garage-open) #hud-input-trace-card {
+  display: flex;
+}
+
+body[data-hud-layout="lama"]:not(.is-garage-open) #f1-timing-cards-dock {
+  bottom: clamp(134px, 17vh, 182px);
+}
+
+/* 3. F1-LIKE COMPATTO (mini card in alto a sx, minimappa in basso a sx, vista centrale libera) */
+body[data-hud-layout="f1_arc"]:not(.is-garage-open) #hud-left-stack {
+  bottom: auto;
+  width: clamp(196px, 13.6vw, 244px);
+}
+
+body[data-hud-layout="f1_arc"]:not(.is-garage-open) #f1-left-delta-panel {
+  flex: 0 0 auto;
+}
+
+body[data-hud-layout="f1_arc"]:not(.is-garage-open) #f1-left-delta-panel .driver-tower-section {
+  display: none !important;
+}
+
+body[data-hud-layout="f1_arc"]:not(.is-garage-open) #track-map-container {
+  top: auto;
+  right: auto;
+  bottom: clamp(10px, 1.4vh, 18px);
+  left: clamp(8px, 1vw, 18px);
+  border-right: 1px solid var(--f1-border-subtle);
+  border-left: 3px solid var(--f1-accent-red);
+}
+
+body[data-hud-layout="f1_arc"]:not(.is-garage-open) #pit-map-container {
+  top: auto;
+  right: auto;
+  bottom: clamp(10px, 1.4vh, 18px);
+  left: calc(clamp(8px, 1vw, 18px) + var(--hud-track-map-w) + 10px);
+}
+
+body[data-hud-layout="f1_arc"][data-camera-mode="cockpit"]:not(.is-garage-open) #f1-timing-cards-dock {
+  bottom: clamp(134px, 17vh, 182px);
+}
+
+/* 4. MINIMALE (solo essenziale: pillola giro/delta in alto a sx + barra sottile in basso) */
+body[data-hud-layout="minimal"]:not(.is-garage-open) #hud-left-stack {
+  bottom: auto;
+  width: auto;
+  min-width: clamp(214px, 14.5vw, 266px);
+}
+
+body[data-hud-layout="minimal"]:not(.is-garage-open) #hud-minimal-pill {
+  display: flex;
+}
+
+body[data-hud-layout="minimal"]:not(.is-garage-open) #f1-left-delta-panel,
+body[data-hud-layout="minimal"]:not(.is-garage-open) #track-map-container,
+body[data-hud-layout="minimal"]:not(.is-garage-open) #pit-map-container,
+body[data-hud-layout="minimal"]:not(.is-garage-open) #f1-halo-hud,
+body[data-hud-layout="minimal"]:not(.is-garage-open) #hud-tyre-perf-card,
+body[data-hud-layout="minimal"]:not(.is-garage-open) #hud-input-trace-card,
+body[data-hud-layout="minimal"]:not(.is-garage-open) #f1-timing-cards-dock {
+  display: none !important;
+}
+
+body[data-hud-layout="minimal"]:not(.is-garage-open) #f1-bottom-center {
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto;
+  width: min(clamp(480px, 38vw, 720px), calc(100vw - 32px));
+  padding: clamp(5px, 0.68vh, 9px) clamp(10px, 1vw, 16px);
+  gap: 5px;
+}
+
+body[data-hud-layout="minimal"]:not(.is-garage-open) #f1-bottom-center .physics-status-row,
+body[data-hud-layout="minimal"]:not(.is-garage-open) #f1-bottom-center .meta-badges-row {
+  display: none !important;
 }

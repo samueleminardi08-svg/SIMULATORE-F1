@@ -70,9 +70,18 @@
         <span>2026</span>
         <span id="hud-room-badge" class="session-badge badge-mode-quali" style="display: none;">STANZA</span>
       </div>
-      <button id="hud-open-menu-btn" type="button">Menu</button>
+      <div class="hud-top-actions">
+        <button id="hud-cycle-layout-btn" type="button" title="Cambia layout HUD [H]">HUD: F1</button>
+        <button id="hud-open-menu-btn" type="button">Menu</button>
+      </div>
     </div>
     <div id="track-name" class="overlay-subtitle">Albert Park Circuit — Australia</div>
+    <div id="hud-minimal-pill" aria-hidden="true">
+      <span id="hud-min-lap">G1</span>
+      <span id="hud-min-pos">P1</span>
+      <span id="hud-min-time">0:00.000</span>
+      <span id="hud-min-delta" class="delta-pill delta-neutral">±0.000</span>
+    </div>
   </div>
 
   <!-- 2. A sinistra: Hero Giri/Cronometro Q, Best Lap & Settori in risalto + Classifica 22 piloti -->
@@ -284,6 +293,18 @@
           <span>0%</span>
         </div>
       </div>
+    </div>
+
+    <div id="hud-input-trace-card" aria-label="Telemetria Input Live">
+      <div class="input-trace-header">
+        <span class="input-trace-title">INPUT LIVE</span>
+        <div class="input-trace-values">
+          <span class="it-val it-acc">ACC <b id="hud-trace-acc-val">0%</b></span>
+          <span class="it-val it-fre">FRE <b id="hud-trace-fre-val">0%</b></span>
+          <span class="it-val it-ste">STE <b id="hud-trace-ste-val">0°</b></span>
+        </div>
+      </div>
+      <canvas id="hud-input-trace-canvas" width="210" height="68"></canvas>
     </div>
 
     <div id="hud-pit-comp-toast" aria-live="polite"></div>
@@ -1454,6 +1475,17 @@
 
         <!-- SEZIONE 3: VISUALE & GRAFICA -->
         <div class="f1-settings-panel" data-settings-panel="visuals" role="tabpanel">
+          <div class="menu-section">
+            <div class="menu-section-label">Layout Interfaccia HUD in Pista (4 Stili • Tasto [H])</div>
+            <div class="menu-btn-group">
+              <button type="button" class="menu-choice-btn is-selected" data-menu-hud-layout="broadcast">F1 Broadcast</button>
+              <button type="button" class="menu-choice-btn" data-menu-hud-layout="lama">Lama Telemetry</button>
+              <button type="button" class="menu-choice-btn" data-menu-hud-layout="f1_arc">F1-Like Compatto</button>
+              <button type="button" class="menu-choice-btn" data-menu-hud-layout="minimal">Minimale</button>
+            </div>
+            <div id="menu-hud-layout-desc" class="menu-desc-box"></div>
+          </div>
+
           <div class="menu-section">
             <div class="menu-section-label">Visuale Predefinita in Pista (Avvio Sessione)</div>
             <div class="menu-btn-group">

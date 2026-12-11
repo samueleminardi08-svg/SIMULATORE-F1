@@ -19,6 +19,14 @@ import {
   loadKeybindings,
   normalizeKeybindings,
 } from '../config/keybindings.js';
+import {
+  applyHudLayoutToBody,
+  cycleHudLayoutId,
+  getHudLayoutConfig,
+  loadSavedHudLayout,
+  normalizeHudLayoutId,
+  saveHudLayout,
+} from '../config/hudLayouts.js';
 import { PHYSICS_TOGGLE_DEFS, normalizePhysicsSettings } from '../config/physicsSettings.js';
 import { computePitStopVisualState } from '../race/PitLaneManager.js';
 import { CAREER_RACE_LAPS, RACE_TOTAL_LAPS } from '../config/f1_2026_data.js';
@@ -108,6 +116,20 @@ export class HudOverlay {
     this.trackNameEl = document.getElementById('track-name');
     this.cameraLabelEl = document.getElementById('camera-label');
     this.roomBadgeEl = document.getElementById('hud-room-badge');
+    this.hudCycleLayoutBtnEl = document.getElementById('hud-cycle-layout-btn');
+    this.minimalPillEl = document.getElementById('hud-minimal-pill');
+    this.minLapEl = document.getElementById('hud-min-lap');
+    this.minPosEl = document.getElementById('hud-min-pos');
+    this.minTimeEl = document.getElementById('hud-min-time');
+    this.minDeltaEl = document.getElementById('hud-min-delta');
+    this.inputTraceCardEl = document.getElementById('hud-input-trace-card');
+    this.inputTraceCanvasEl = document.getElementById('hud-input-trace-canvas');
+    this.traceAccValEl = document.getElementById('hud-trace-acc-val');
+    this.traceFreValEl = document.getElementById('hud-trace-fre-val');
+    this.traceSteValEl = document.getElementById('hud-trace-ste-val');
+    this._inputTraceCtx = this.inputTraceCanvasEl?.getContext?.('2d') || null;
+    this._inputTraceHistory = [];
+    this._hudLayoutId = normalizeHudLayoutId(options.hudLayoutId || loadSavedHudLayout());
 
     // Pannello sinistro: Hero Giri / Cronometro Q, Best Lap & Settori in risalto, Classifica Gara
     this.heroSessionBoxEl = document.getElementById('hud-hero-session-box');
@@ -328,10 +350,20 @@ export class HudOverlay {
     this._buildSectorCards();
     this._registerModals();
     this.setKeybindings(this._keybindings);
+    this.setHudLayout(this._hudLayoutId, { persist: false, silent: true });
   }
 
   setKeybindings(nextBindings) {
     this._keybindings = normalizeKeybindings(nextBindings);
+    if (this.hudCycleLayoutBtnEl) {
+      const cfg = getHudLayoutConfig(this._hudLayoutId);
+      const hudKey = formatKeyCodeLabel(this._keybindings.cycleHud || 'KeyH');
+      this._setAttr(
+        this.hudCycleLayoutBtnEl,
+        'title',
+        `Cambia stile HUD (${cfg.label}) [${hudKey}]`
+      );
+    }
     if (this.pdiagKeyBadgeEl) {
       this._setText(this.pdiagKeyBadgeEl, `[${formatKeyCodeLabel(this._keybindings.physicsDebug)}]`);
     }
@@ -482,6 +514,37 @@ export class HudOverlay {
     if (typeof document !== 'undefined' && document.body) {
       document.body.dataset.cameraMode = this._cameraModeId;
     }
+  }
+
+  getHudLayout() {
+    return this._hudLayoutId;
+  }
+
+  setHudLayout(layoutId, { persist = true, silent = false } = {}) {
+    const normalized = persist ? saveHudLayout(layoutId) : normalizeHudLayoutId(layoutId);
+    this._hudLayoutId = normalized;
+    applyHudLayoutToBody(normalized);
+    const cfg = getHudLayoutConfig(normalized);
+    if (this.hudCycleLayoutBtnEl) {
+      const hudKey = formatKeyCodeLabel(this._keybindings?.cycleHud || 'KeyH');
+      this._setText(this.hudCycleLayoutBtnEl, `HUD: ${cfg.shortLabel}`);
+      this._setAttr(
+        this.hudCycleLayoutBtnEl,
+        'title',
+        `Cambia stile HUD (${cfg.label}) [${hudKey}]`
+      );
+    }
+    if (!silent) {
+      this._pitToastText = `LAYOUT HUD: ${cfg.label.toUpperCase()}`;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      this._pitToastUntil = now + 2200;
+    }
+    return normalized;
+  }
+
+  cycleHudLayout() {
+    const nextId = cycleHudLayoutId(this._hudLayoutId);
+    return this.setHudLayout(nextId, { persist: true, silent: false });
   }
 
   togglePhysicsDebugPanel(forceState = null) {
@@ -818,6 +881,18 @@ export class HudOverlay {
     if (this.leftCurrentLapEl) {
       this._setText(this.leftCurrentLapEl, formatLapTime(t.currentLapTime));
       this._setClass(this.leftCurrentLapEl, `lap-time-val${lapInvalid ? ' is-invalidated' : ''}`);
+    }
+    if (this.minimalPillEl) {
+      const minLapStr = isQuali
+        ? `${q.stageId || 'Q1'} ${formatTimerMMSS(Math.max(0, q.timeRemaining ?? 0))}`
+        : race && race.totalLaps !== null
+          ? `G${Math.min(t.currentLap, race.totalLaps)}/${race.totalLaps}`
+          : `G${t.currentLap}`;
+      this._setText(this.minLapEl, minLapStr);
+      this._setText(this.minPosEl, `P${playerCar.racePosition}`);
+      this._setText(this.minTimeEl, formatLapTime(t.currentLapTime));
+      this._setText(this.minDeltaEl, deltaFormatted);
+      this._setClass(this.minDeltaEl, `delta-pill ${deltaClass}`);
     }
     if (this.leftLastLapEl) {
       this._setText(this.leftLastLapEl, formatLapTime(t.lastLapTime));
@@ -1220,8 +1295,18 @@ export class HudOverlay {
     this._updateRacePitHud(worldState, playerCar, sessionMode);
     this._updateRaceOverlays(worldState, localPlayerId);
     this._updateTimingCardsDock(worldState, localPlayerId, sessionMode);
-    if (this._cameraModeId === 'tcam') {
+    if (
+      this._cameraModeId === 'tcam' &&
+      (this._hudLayoutId === 'broadcast' || this._hudLayoutId === 'f1_arc')
+    ) {
       this._updateHaloHud(worldState, playerCar, localPlayerId, sessionMode);
+    }
+    if (this._hudLayoutId === 'lama') {
+      this._updateInputTraceHud(
+        playerCar,
+        worldState.weather || 'dry',
+        worldState.physicsSettings || worldState.difficultyId
+      );
     }
     if (this._physicsDebugVisible) {
       this._updatePhysicsDebugPanel(
@@ -1352,6 +1437,71 @@ export class HudOverlay {
         this._setDisplay(this.trackRecordBannerEl, 'none');
       }
     }
+  }
+
+  _updateInputTraceHud(playerCar, weatherId, difficultyId) {
+    if (!playerCar) return;
+    const throttle = Math.max(0, Math.min(1, Number(playerCar.throttleInput) || 0));
+    const brake = Math.max(0, Math.min(1, Number(playerCar.brakeInput) || 0));
+    const snap = computeCarTelemetrySnapshot(playerCar, weatherId, difficultyId);
+    const steerNorm = Math.max(-1, Math.min(1, Number(snap?.steerInput) || 0));
+    const steerDeg = Math.round(snap?.steerAngleDeg || 0);
+
+    this._setText(this.traceAccValEl, `${Math.round(throttle * 100)}%`);
+    this._setText(this.traceFreValEl, `${Math.round(brake * 100)}%`);
+    this._setText(this.traceSteValEl, `${steerDeg > 0 ? `+${steerDeg}` : steerDeg}°`);
+
+    this._inputTraceHistory.push({ throttle, brake, steerNorm });
+    if (this._inputTraceHistory.length > 96) {
+      this._inputTraceHistory.shift();
+    }
+
+    const ctx = this._inputTraceCtx;
+    const canvas = this.inputTraceCanvasEl;
+    if (!ctx || !canvas) return;
+    const w = canvas.width || 210;
+    const h = canvas.height || 68;
+    ctx.clearRect(0, 0, w, h);
+
+    // Subtle horizontal reference grid (0%, 50%, 100%)
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.5);
+    ctx.lineTo(w, h * 0.5);
+    ctx.moveTo(0, h * 0.25);
+    ctx.lineTo(w, h * 0.25);
+    ctx.moveTo(0, h * 0.75);
+    ctx.lineTo(w, h * 0.75);
+    ctx.stroke();
+
+    const len = this._inputTraceHistory.length;
+    if (len < 2) return;
+    const padY = 4;
+    const drawH = h - padY * 2;
+    const xStep = w / 95;
+    const xStart = w - (len - 1) * xStep;
+
+    const plotSeries = (color, getY) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.8;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < len; i++) {
+        const x = xStart + i * xStep;
+        const y = getY(this._inputTraceHistory[i]);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    };
+
+    // Sterzo (cyan, centrato a metà altezza)
+    plotSeries('#38bdf8', (pt) => padY + drawH * (0.5 - pt.steerNorm * 0.45));
+    // Freno (rosso)
+    plotSeries('#ef4444', (pt) => padY + drawH * (1 - pt.brake));
+    // Acceleratore (verde)
+    plotSeries('#22c55e', (pt) => padY + drawH * (1 - pt.throttle));
   }
 
   _updatePhysicsDebugPanel(playerCar, weatherId, difficultyId) {
@@ -2416,7 +2566,13 @@ export class HudOverlay {
         }
       }
     } else if (this.pitCompToastEl) {
-      this._setDisplay(this.pitCompToastEl, 'none');
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (now < this._pitToastUntil && Boolean(this._pitToastText)) {
+        this._setDisplay(this.pitCompToastEl, 'block');
+        this._setText(this.pitCompToastEl, this._pitToastText);
+      } else {
+        this._setDisplay(this.pitCompToastEl, 'none');
+      }
     }
 
     if (this.pitStopTimerEl) {

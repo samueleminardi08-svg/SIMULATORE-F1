@@ -559,8 +559,13 @@ function buildRoadSubstructureGeometry(samples, trackSurface, defaultBarrierHalf
   const uvs = [];
   const indices = [];
 
+  const pitSide = pitLane?.sideSign ?? 0;
+  const totalLen = trackSurface?.totalLength || 4500;
+  const minNonAdjGap = Math.max(18, Math.round((count * 90) / Math.max(400, totalLen)));
+
   const appendSideWall = (sideSign, skipFn) => {
     const needMask = new Uint8Array(count);
+    const underpassVoidMask = new Uint8Array(count);
     const botYArr = new Float32Array(count + 1);
     const topYArr = new Float32Array(count + 1);
 
@@ -581,6 +586,28 @@ function buildRoadSubstructureGeometry(samples, trackSurface, defaultBarrierHalf
       if (gap > 0.08 || isOverpass[i]) {
         needMask[i] = 1;
       }
+
+      // Evita che il muro di contenimento di un cavalcavia (es. Suzuka ponte a 8) cada dentro la carreggiata sottostante
+      if (needMask[i] && isOverpass[i]) {
+        for (let j = 0; j < count; j += 2) {
+          const idxDiff = Math.abs(i - j);
+          const circDiff = Math.min(idxDiff, count - idxDiff);
+          if (circDiff < minNonAdjGap) continue;
+          const low = samples[j];
+          if (roadY - (low.y ?? 0) < 2.2) continue;
+          const lowClearHalf = (low.halfWidth ?? 7.0) + (trackSurface?.kerbWidth ?? 1.4) + 3.8;
+          const dx = wx - low.x;
+          const dz = wz - low.z;
+          if (dx * dx + dz * dz < lowClearHalf * lowClearHalf) {
+            underpassVoidMask[i] = 1;
+            break;
+          }
+        }
+      }
+      // Evita anche di chiudere la corsia box con muri laterali
+      if (needMask[i] && pitLane && sideSign === pitSide && pitLane.mainBarrierSkipMask?.[i]) {
+        underpassVoidMask[i] = 1;
+      }
     }
     topYArr[count] = topYArr[0];
     botYArr[count] = botYArr[0];
@@ -588,6 +615,7 @@ function buildRoadSubstructureGeometry(samples, trackSurface, defaultBarrierHalf
     // Espandi leggermente la maschera per evitare micro-fessure ai margini di ingresso/uscita
     const expanded = new Uint8Array(count);
     for (let i = 0; i < count; i++) {
+      if (underpassVoidMask[i]) continue;
       if (needMask[i] || needMask[(i - 1 + count) % count] || needMask[(i + 1) % count]) {
         expanded[i] = 1;
       }
@@ -2280,7 +2308,7 @@ export function buildTrackMeshGroup(trackData, options = {}) {
   const visualStyle = getTrackVisualStyle(trackData, biome);
   const trackSurface = options?.trackSurface && options.trackSurface.id === trackData.id
     ? options.trackSurface
-    : createTrackSurface(trackData, 1600);
+    : createTrackSurface(trackData);
   const {
     samples,
     totalLength,
@@ -2338,11 +2366,31 @@ export function buildTrackMeshGroup(trackData, options = {}) {
   group.add(grassMesh);
 
   // 2a. Banchine / vie di fuga laterali (child index 1 e 2 — preservato per test UV)
-  const computeRunoffSpan = (s, barOffset) => {
+  const pitLane = trackSurface.pitLane;
+  const pitSideSign = pitLane?.sideSign ?? 0;
+  const pitWallGapLimit = Math.max(0.08, (pitLane?.config?.pitWallGap ?? 0.35) - 0.02);
+
+  const isPitCorridorAt = (sideSign, i) => {
+    if (!pitLane || sideSign !== pitSideSign) return false;
+    const n = samples.length;
+    for (let k = -2; k <= 2; k++) {
+      const idx = (i + k + n) % n;
+      if (pitLane.pitOpeningSkipMask?.[idx] || pitLane.mainBarrierSkipMask?.[idx]) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const computeRunoffSpan = (s, i, sideSign, barOffset) => {
+    if (isPitCorridorAt(sideSign, i)) {
+      return 0.04;
+    }
     const hw = s.halfWidth ?? halfTrackWidth;
-    const room = Math.max(0.25, barOffset - hw);
+    const room = Math.max(0.18, barOffset - hw);
     if (isStreet) return room;
-    return s.hasKerb ? room : Math.min(room, kerbWidth + 3.2);
+    const sideHasKerb = sideSign > 0 ? (s.leftHasKerb ?? s.hasKerb) : (s.rightHasKerb ?? s.hasKerb);
+    return sideHasKerb ? room : Math.min(room, kerbWidth + 3.2);
   };
   const customRunoffTex = createRunoffTexture(visualStyle, maxAnisotropy);
   const runoffMat = new THREE.MeshStandardMaterial({
@@ -2354,20 +2402,23 @@ export function buildTrackMeshGroup(trackData, options = {}) {
   });
   runoffMat.userData.hasCustomRunoffMap = Boolean(customRunoffTex);
   const runoffUvOptions = { uTileMeters: 5.0, vTileMeters: 8.0, totalLength };
+  const isLeftPitOpenMask = (i) => Boolean(pitLane && pitSideSign > 0 && pitLane.pitOpeningSkipMask?.[i]);
+  const isRightPitOpenMask = (i) => Boolean(pitLane && pitSideSign < 0 && pitLane.pitOpeningSkipMask?.[i]);
+
   const leftRunoffGeo = buildRibbonFromSamples(
     samples,
-    (s) => computeRunoffSpan(s, s.leftBarrierOffset ?? barrierHalfWidth) * 0.5,
-    (s) => (s.halfWidth ?? halfTrackWidth) + computeRunoffSpan(s, s.leftBarrierOffset ?? barrierHalfWidth) * 0.5,
+    (s, i) => computeRunoffSpan(s, i, 1, s.leftBarrierOffset ?? barrierHalfWidth) * 0.5,
+    (s, i) => (s.halfWidth ?? halfTrackWidth) + computeRunoffSpan(s, i, 1, s.leftBarrierOffset ?? barrierHalfWidth) * 0.5,
     0.012,
-    null,
+    (_s, i) => !isLeftPitOpenMask(i) && !isPitCorridorAt(1, i),
     runoffUvOptions
   );
   const rightRunoffGeo = buildRibbonFromSamples(
     samples,
-    (s) => computeRunoffSpan(s, s.rightBarrierOffset ?? barrierHalfWidth) * 0.5,
-    (s) => -((s.halfWidth ?? halfTrackWidth) + computeRunoffSpan(s, s.rightBarrierOffset ?? barrierHalfWidth) * 0.5),
+    (s, i) => computeRunoffSpan(s, i, -1, s.rightBarrierOffset ?? barrierHalfWidth) * 0.5,
+    (s, i) => -((s.halfWidth ?? halfTrackWidth) + computeRunoffSpan(s, i, -1, s.rightBarrierOffset ?? barrierHalfWidth) * 0.5),
     0.012,
-    null,
+    (_s, i) => !isRightPitOpenMask(i) && !isPitCorridorAt(-1, i),
     runoffUvOptions
   );
   const leftRunoffMesh = new THREE.Mesh(leftRunoffGeo, runoffMat);
@@ -2387,10 +2438,10 @@ export function buildTrackMeshGroup(trackData, options = {}) {
     map: createAsphaltTexture(maxAnisotropy),
     color: biome.asphaltTint ?? 0x9298a2,
     vertexColors: true,
-    roughness: 0.95,
+    roughness: 0.91,
     metalness: 0.0,
-    specularIntensity: 0.18,
-    envMapIntensity: 0.14,
+    specularIntensity: 0.24,
+    envMapIntensity: 0.16,
   });
   asphaltMat.userData.baseTintHex = biome.asphaltTint ?? 0x9298a2;
   asphaltMat.userData.colorScale = 0.88;
@@ -2399,26 +2450,25 @@ export function buildTrackMeshGroup(trackData, options = {}) {
   group.add(asphaltMesh);
 
   // Linee bianche continue FIA in PBR (aperte sui varchi ingresso/uscita pit lane)
-  const pitLane = trackSurface.pitLane;
   const isLeftPitOpen = (i) => Boolean(pitLane && pitLane.sideSign > 0 && pitLane.pitOpeningSkipMask?.[i]);
   const isRightPitOpen = (i) => Boolean(pitLane && pitLane.sideSign < 0 && pitLane.pitOpeningSkipMask?.[i]);
 
   const edgeLineMat = new THREE.MeshStandardMaterial({
-    color: 0xd8dee6,
-    roughness: 0.88,
+    color: 0xeaf0f6,
+    roughness: 0.84,
     metalness: 0.0,
-    envMapIntensity: 0.22,
+    envMapIntensity: 0.24,
   });
   const leftEdgeLineGeo = buildRibbonFromSamples(
     samples,
-    0.1,
+    0.13,
     (s) => (s.halfWidth ?? halfTrackWidth) - 0.18,
     0.026,
     (_s, i) => !isLeftPitOpen(i)
   );
   const rightEdgeLineGeo = buildRibbonFromSamples(
     samples,
-    0.1,
+    0.13,
     (s) => -((s.halfWidth ?? halfTrackWidth) - 0.18),
     0.026,
     (_s, i) => !isRightPitOpen(i)
@@ -2507,14 +2557,14 @@ export function buildTrackMeshGroup(trackData, options = {}) {
     1,
     kerbWidth,
     halfTrackWidth,
-    (s, i) => s.hasKerb && !isLeftPitOpen(i)
+    (s, i) => (s.leftHasKerb ?? s.hasKerb) && !isLeftPitOpen(i)
   );
   const rightKerbGeo = build3DKerbGeometry(
     samples,
     -1,
     kerbWidth,
     halfTrackWidth,
-    (s, i) => s.hasKerb && !isRightPitOpen(i)
+    (s, i) => (s.rightHasKerb ?? s.hasKerb) && !isRightPitOpen(i)
   );
   const leftKerbMesh = new THREE.Mesh(leftKerbGeo, kerbMat);
   const rightKerbMesh = new THREE.Mesh(rightKerbGeo, kerbMat);

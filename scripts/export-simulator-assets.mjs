@@ -165,6 +165,18 @@ async function generateAllTextures() {
     wallHex: '#e2e8f0', trimHex: '#0f172a', winDarkHex: '#1e293b', winLitHex: '#f8fafc',
     cols: 6, rows: 2, seed: 88, glassMode: true,
   });
+  await generateFacadeTexture({
+    outColor: path.join(TMP_TEX_DIR, 'media_facade.png'),
+    outEmissive: path.join(TMP_TEX_DIR, 'media_em.png'),
+    wallHex: '#2f3d4f', trimHex: '#d8e2ec', winDarkHex: '#141e2e', winLitHex: '#bae6fd',
+    cols: 12, rows: 6, seed: 95, glassMode: true,
+  });
+  await generateFacadeTexture({
+    outColor: path.join(TMP_TEX_DIR, 'campus_facade.png'),
+    outEmissive: path.join(TMP_TEX_DIR, 'campus_em.png'),
+    wallHex: '#46586b', trimHex: '#e2e8f0', winDarkHex: '#172334', winLitHex: '#e0f2fe',
+    cols: 10, rows: 8, seed: 96, glassMode: true,
+  });
 
   await generateMaterialTile(path.join(TMP_TEX_DIR, 'terracotta_roof.png'), [168, 88, 58], [135, 65, 42], 'terracotta', 91);
   await generateMaterialTile(path.join(TMP_TEX_DIR, 'slate_roof.png'), [64, 72, 84], [48, 55, 66], 'slate', 92);
@@ -209,11 +221,15 @@ async function main() {
     [OUT_BLD_DIR, 'bld_chalet_alpine.glb'],
     [OUT_BLD_DIR, 'bld_vegas_resort.glb'],
     [OUT_BLD_DIR, 'paddock_hospitality.glb'],
+    [OUT_BLD_DIR, 'bld_media_center.glb'],
+    [OUT_BLD_DIR, 'bld_paddock_club.glb'],
+    [OUT_BLD_DIR, 'bld_skyline_campus.glb'],
     [OUT_TRACK_DIR, 'tecpro_barrier.glb'],
     [OUT_TRACK_DIR, 'tire_barrier.glb'],
     [OUT_TRACK_DIR, 'marshal_post.glb'],
     [OUT_TRACK_DIR, 'tv_camera_tower.glb'],
     [OUT_TRACK_DIR, 'yacht_luxury.glb'],
+    [OUT_TRACK_DIR, 'footbridge_arch.glb'],
   ];
 
   for (const [destDir, fileName] of outputs) {

@@ -477,6 +477,7 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
 
   const grandstands = [];
   const sponsorBridges = [];
+  const footBridges = [];
   const cityBuildings = [];
   const paddockUnits = [];
   const bigScreens = [];
@@ -497,6 +498,7 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
     return {
       grandstands,
       sponsorBridges,
+      footBridges,
       cityBuildings,
       paddockUnits,
       bigScreens,
@@ -556,23 +558,155 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
   }
 
   const defaultArchStyle = envData?.architectureStyle || biome?.architectureStyle || (isStreet ? 'modern_glass' : 'historic_euro');
+  const buildingBoxes = [...grandstands];
   if (Array.isArray(envData?.cityBuildings)) {
     for (let i = 0; i < envData.cityBuildings.length; i++) {
       const b = envData.cityBuildings[i];
       if (!Number.isFinite(b?.x) || !Number.isFinite(b?.z)) continue;
       if (!isSafePropPoint(trackSurface, b.x, b.z, 4.2, 14.0)) continue;
-      cityBuildings.push({
+      const bw = b.w ?? 20;
+      const bd = b.d ?? 16;
+      const byaw = b.yaw ?? 0;
+      const item = {
         x: b.x,
         y: sampleTerrainHeight(trackSurface, b.x, b.z),
         z: b.z,
-        yaw: b.yaw ?? 0,
-        w: b.w ?? 20,
+        yaw: byaw,
+        w: bw,
         h: b.h ?? 24,
-        d: b.d ?? 16,
+        d: bd,
+        halfW: bw * 0.5,
+        halfD: bd * 0.5,
         style: b.style || defaultArchStyle,
         variant: b.variant ?? (i % 2),
-      });
+      };
+      cityBuildings.push(item);
+      buildingBoxes.push(item);
     }
+  }
+
+  // 1b. Arricchimento Architettonico Simulatore per TUTTI i 24 Circuiti (Media Center, Paddock Club, Skyline & Edifici Regionali)
+  const skylinePool = isStreet
+    ? trackId === 'monaco_2026'
+      ? ['riviera', 'riviera', 'paddock_club']
+      : trackId === 'baku_2026'
+        ? ['baku_mix', 'historic_euro', 'skyline_campus']
+        : trackId === 'las_vegas_2026'
+          ? ['vegas_resort', 'modern_glass', 'skyline_campus']
+          : ['modern_glass', 'skyline_campus', 'paddock_club']
+    : vegProfile === 'desert'
+      ? ['paddock_club', 'skyline_campus', 'media_center', 'modern_glass']
+      : trackId === 'spa_2026' || trackId === 'red_bull_ring_2026'
+        ? ['alpine', 'paddock_club', 'media_center', 'historic_euro']
+        : trackId === 'monza_2026' || trackId === 'barcelona_2026' || trackId === 'hungaroring_2026'
+          ? ['historic_euro', 'media_center', 'paddock_club', 'skyline_campus']
+          : ['media_center', 'paddock_club', 'skyline_campus', 'modern_glass'];
+
+  const minBuildingTarget = isStreet ? 92 : vegProfile === 'desert' ? 68 : 74;
+  const maxBuildingCap = 128;
+
+  const tryPlaceCityBuilding = (cx, cz, yaw, w, h, d, style, variant) => {
+    if (cityBuildings.length >= maxBuildingCap) return false;
+    if (!isSafePropPoint(trackSurface, cx, cz, 5.2, 16.0)) return false;
+    if (!isSafeFootprint(trackSurface, cx, cz, w * 0.5 + 2.2, d * 0.5 + 2.2, yaw, 4.6, 16.0)) return false;
+    if (isInsideAnyBox(cx, cz, buildingBoxes, Math.max(w, d) * 0.55 + 3.0)) return false;
+    const item = {
+      x: cx,
+      y: sampleTerrainHeight(trackSurface, cx, cz),
+      z: cz,
+      yaw,
+      w,
+      h,
+      d,
+      halfW: w * 0.5,
+      halfD: d * 0.5,
+      style,
+      variant,
+    };
+    cityBuildings.push(item);
+    buildingBoxes.push(item);
+    return true;
+  };
+
+  // Complessi Media Center & Paddock Club vicini a retilineo box e controrettilineo su tutte le piste
+  for (const frac of [0.95, 0.03, 0.08, 0.48, 0.54, 0.78]) {
+    const idx = Math.floor(frac * sampleCount) % sampleCount;
+    const s = samples[idx];
+    if (!s) continue;
+    for (const side of [pitSide, -pitSide]) {
+      const localBar = side > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth);
+      const distOut = localBar + (side === pitSide ? 36.0 : 28.0);
+      const cx = s.x + s.nx * side * distOut;
+      const cz = s.z + s.nz * side * distOut;
+      const yaw = Math.atan2(-side * s.nx, -side * s.nz);
+      const style = frac < 0.12 || frac > 0.90 ? (side === pitSide ? 'paddock_club' : 'media_center') : 'skyline_campus';
+      const w = style === 'paddock_club' ? 32 : 28;
+      const d = 16;
+      const h = style === 'skyline_campus' ? 22 + rand() * 14 : 13 + rand() * 5;
+      tryPlaceCityBuilding(cx, cz, yaw, w, h, d, style, idx % 2);
+    }
+  }
+
+  // Popolamento perimetrale PBR fino alla soglia densita simulatore (zero campi vuoti)
+  if (cityBuildings.length < minBuildingTarget) {
+    const bldStep = Math.max(6, Math.floor(sampleCount / 84));
+    for (let pass = 0; pass < 3 && cityBuildings.length < minBuildingTarget; pass++) {
+      for (let i = pass * 3; i < sampleCount && cityBuildings.length < minBuildingTarget; i += bldStep) {
+        const s = samples[i];
+        const side = (i + pass) % 2 === 0 ? 1 : -1;
+        const localBar = side > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth);
+        const tierDist = isStreet ? 24.0 + pass * 26.0 + rand() * 20.0 : 40.0 + pass * 32.0 + rand() * 34.0;
+        const alongJ = (rand() - 0.5) * 14.0;
+        const cx = s.x + s.nx * side * (localBar + tierDist) + s.tx * alongJ;
+        const cz = s.z + s.nz * side * (localBar + tierDist) + s.tz * alongJ;
+        const style = skylinePool[(i + pass + Math.floor(rand() * skylinePool.length)) % skylinePool.length];
+        const isTower = style === 'modern_glass' || style === 'skyline_campus' || style === 'vegas_resort';
+        const w = isTower ? 18 + rand() * 12 : style === 'paddock_club' || style === 'media_center' ? 24 + rand() * 8 : 16 + rand() * 10;
+        const d = isTower ? 18 + rand() * 10 : 14 + rand() * 6;
+        const h =
+          style === 'alpine'
+            ? 10 + rand() * 6
+            : isTower
+              ? 24 + pass * 10 + rand() * 22
+              : 13 + rand() * 11;
+        const yaw = Math.atan2(-side * s.nx, -side * s.nz) + (rand() - 0.5) * 0.16;
+        tryPlaceCityBuilding(cx, cz, yaw, w, h, d, style, (i + pass) % 2);
+      }
+    }
+  }
+
+  // 1c. Passerelle Pedonali Coperte FIA (`footbridge_arch.glb`) su rettilinei veloci fuori pit lane
+  const bridgeFracs = [0.28, 0.62, 0.79];
+  for (const bFrac of bridgeFracs) {
+    if (footBridges.length >= 2) break;
+    const idx = Math.floor(bFrac * sampleCount) % sampleCount;
+    const s = samples[idx];
+    if (!s || (s.radius ?? 9999) < 280) continue;
+    const prevS = samples[(idx - 6 + sampleCount) % sampleCount];
+    const nextS = samples[(idx + 6) % sampleCount];
+    const slope = Math.abs(((nextS?.y ?? 0) - (prevS?.y ?? 0)) / 12.0);
+    if (slope > 0.04) continue;
+    if (isInsidePitFootprint(pitLane, s.x, s.z, 22.0)) continue;
+    const barL = s.leftBarrierOffset ?? barrierHalfWidth;
+    const barR = s.rightBarrierOffset ?? barrierHalfWidth;
+    const pierLx = s.x + s.nx * (barL + 2.8);
+    const pierLz = s.z + s.nz * (barL + 2.8);
+    const pierRx = s.x - s.nx * (barR + 2.8);
+    const pierRz = s.z - s.nz * (barR + 2.8);
+    if (!isSafePropPoint(trackSurface, pierLx, pierLz, 1.8, 14.0)) continue;
+    if (!isSafePropPoint(trackSurface, pierRx, pierRz, 1.8, 14.0)) continue;
+    const gL = sampleTerrainHeight(trackSurface, pierLx, pierLz);
+    const gR = sampleTerrainHeight(trackSurface, pierRx, pierRz);
+    if (Math.abs(gL - (s.y ?? 0)) > 1.8 || Math.abs(gR - (s.y ?? 0)) > 1.8) continue;
+    if (isInsideAnyBox(pierLx, pierLz, buildingBoxes, 2.5) || isInsideAnyBox(pierRx, pierRz, buildingBoxes, 2.5)) continue;
+    if (isTooCloseToPlaced(s.x, s.z, [...sponsorBridges, ...footBridges], 140 * 140)) continue;
+    footBridges.push({
+      x: s.x,
+      y: s.y ?? 0,
+      z: s.z,
+      yaw: Math.atan2(s.tx, s.tz),
+      span: barL + barR + 5.6,
+    });
   }
 
   if (Array.isArray(envData?.paddockUnits)) {
@@ -891,6 +1025,7 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
   return {
     grandstands,
     sponsorBridges,
+    footBridges,
     cityBuildings,
     paddockUnits,
     bigScreens,
@@ -1833,7 +1968,7 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
         );
       }
 
-      // 2a-ter. Ponti Sponsor F1 sopra la pista (`sponsor_bridge.glb`)
+      // 2a-ter. Ponti Sponsor F1 sopra la pista (`sponsor_bridge.glb`) & Passerelle Pedonali (`footbridge_arch.glb`)
       if (activeLayout.sponsorBridges?.length > 0) {
         const bridgeTransforms = activeLayout.sponsorBridges.map((br) => ({
           x: br.x,
@@ -1854,6 +1989,32 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
               receiveShadow: true,
             })) {
               inst.name = 'TrackSponsorBridges';
+              asyncGroup.add(inst);
+            }
+          })
+        );
+      }
+
+      if (activeLayout.footBridges?.length > 0) {
+        const fbTransforms = activeLayout.footBridges.map((br) => ({
+          x: br.x,
+          y: br.y ?? 0,
+          z: br.z,
+          yaw: br.yaw ?? 0,
+          scale: 1.0,
+          scaleX: Math.max(0.95, (br.span || 22.4) / 22.4),
+          scaleZ: 1.0,
+        }));
+        subTasks.push(
+          assetManager3D.loadModel('track', 'footbridge_arch').then((gltf) => {
+            if (cancelled || !gltf) return;
+            const tpl = extractNormalizedParts(gltf, null, { envMapIntensity: 0.38, preserveOriginY: true });
+            if (!tpl) return;
+            for (const inst of buildInstancedFromParts(tpl.parts, fbTransforms, {
+              castShadow: true,
+              receiveShadow: true,
+            })) {
+              inst.name = 'TrackFootBridges';
               asyncGroup.add(inst);
             }
           })
@@ -1913,6 +2074,9 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
         const pickModelKey = (b) => {
           const st = b.style || 'historic_euro';
           const v = (b.variant ?? 0) % 2;
+          if (st === 'media_center') return 'bld_media_center';
+          if (st === 'paddock_club') return 'bld_paddock_club';
+          if (st === 'skyline_campus') return 'bld_skyline_campus';
           if (st === 'riviera') return v === 0 ? 'bld_riviera_a' : 'bld_riviera_b';
           if (st === 'vegas_resort') return v === 0 ? 'bld_vegas_resort' : 'bld_modern_tower_a';
           if (st === 'alpine') return 'bld_chalet_alpine';

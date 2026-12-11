@@ -42,6 +42,13 @@ export const KEYBIND_ACTIONS = [
     defaultCode: 'KeyC',
   },
   {
+    id: 'cycleHud',
+    group: 'actions',
+    label: 'Cambia Layout HUD',
+    desc: 'Scorre i 4 stili HUD (F1 Broadcast / Lama / F1-Like / Minimale)',
+    defaultCode: 'KeyH',
+  },
+  {
     id: 'pitRequest',
     group: 'actions',
     label: 'Prenota Pit Stop (BOX)',
@@ -91,6 +98,7 @@ export const DEFAULT_KEYBINDINGS = Object.freeze({
   steerLeft: 'KeyA',
   steerRight: 'KeyD',
   camera: 'KeyC',
+  cycleHud: 'KeyH',
   pitRequest: 'KeyP',
   cyclePitCompound: 'KeyT',
   resetToTrack: 'Backspace',

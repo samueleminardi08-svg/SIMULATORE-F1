@@ -27,6 +27,7 @@ import { SceneManager } from './rendering/SceneManager.js';
 import { loadRealRacelineData } from './ai/RealRacelineLoader.js';
 import { initGraphicsDebugPane } from './rendering/GraphicsDebugPane.js';
 import { loadDefaultCameraMode } from './rendering/CameraController.js';
+import { loadSavedHudLayout } from './config/hudLayouts.js';
 import { loadDynamicRacingLineMode } from './rendering/DynamicRacingLine.js';
 import {
   getNightQualityConfig,
@@ -60,6 +61,7 @@ function initGame() {
   const hudQuickPitReturnBtn = document.getElementById('hud-quick-pit-return-btn');
   const hudResetTrackBtn = document.getElementById('hud-reset-track-btn');
   const hudBoxRequestBtn = document.getElementById('hud-box-request-btn');
+  const hudCycleLayoutBtn = document.getElementById('hud-cycle-layout-btn');
   const hudNextCompoundBtns = [...document.querySelectorAll('[data-next-compound]')];
   const qualiNextBtn = document.getElementById('quali-next-btn');
   const qualiSkipToRaceBtn = document.getElementById('quali-skip-to-race-btn');
@@ -103,11 +105,13 @@ function initGame() {
   const initialNightQuality = loadSavedNightQuality();
   const initialSkyPreset = loadSavedSkyPresetOption();
   const initialCameraMode = loadDefaultCameraMode();
+  const initialHudLayout = loadSavedHudLayout();
   const initialRacingLineMode = loadDynamicRacingLineMode();
   const sceneManager = new SceneManager(canvas, activeTrack, {
     nightQuality: initialNightQuality,
     skyPreset: initialSkyPreset,
     defaultCameraMode: initialCameraMode,
+    hudLayout: initialHudLayout,
     racingLineMode: initialRacingLineMode,
     onNightQualityAutoFallback: (nextQuality, info = {}) => {
       // Il fallback automatico vale per la sessione corrente senza sovrascrivere la preferenza salvata dall'utente
@@ -209,6 +213,7 @@ function initGame() {
             worldState.startSession(sessionConfig, roomManager.getLocalCarId());
           }
         },
+        compileFn: () => sceneManager.compileSceneShaders(),
       });
     },
     onSnapshot: (snapshot) => {
@@ -240,6 +245,7 @@ function initGame() {
   hudOverlay = new HudOverlay({
     modalManager,
     keybindings: initialKeybindings,
+    hudLayoutId: initialHudLayout,
     onTrackRecordUpdated: () => {
       if (menuManager) menuManager.refreshTrackRecords();
     },
@@ -454,6 +460,7 @@ function initGame() {
         startConfiguredSession(config);
         onPrepared?.();
       },
+      compileFn: () => sceneManager.compileSceneShaders(),
       onAfterReveal: () => {
         openPreSessionCompoundModal();
       },
@@ -597,6 +604,7 @@ function initGame() {
     skyPreset: initialSkyPreset,
     physicsSettings: initialPhysicsSettings,
     defaultCameraMode: initialCameraMode,
+    hudLayout: initialHudLayout,
     racingLineMode: initialRacingLineMode,
     keybindings: initialKeybindings,
     onKeybindingsChange: (nextBindings) => {
@@ -610,6 +618,9 @@ function initGame() {
     onDefaultCameraChange: (nextCamId) => {
       const mode = sceneManager.setCameraMode(nextCamId);
       hudOverlay?.setCameraMode(mode);
+    },
+    onHudLayoutChange: (nextHudId) => {
+      hudOverlay?.setHudLayout(nextHudId, { persist: true, silent: true });
     },
     onRacingLineModeChange: (nextMode) => {
       sceneManager.setRacingLineMode(nextMode);
@@ -866,6 +877,16 @@ function initGame() {
     });
   }
 
+  if (hudCycleLayoutBtn) {
+    hudCycleLayoutBtn.addEventListener('click', () => {
+      hudCycleLayoutBtn.blur?.();
+      const nextHudId = hudOverlay?.cycleHudLayout();
+      if (nextHudId && menuManager) {
+        menuManager.setHudLayout(nextHudId);
+      }
+    });
+  }
+
   hudNextCompoundBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       btn.blur?.();
@@ -1047,11 +1068,18 @@ function initGame() {
           const mode = sceneManager.cycleCameraMode();
           hudOverlay.setCameraMode(mode);
         }
+        if (inputManager.consumeHudCycleToggle()) {
+          const nextHudId = hudOverlay.cycleHudLayout();
+          if (menuManager) {
+            menuManager.setHudLayout(nextHudId);
+          }
+        }
         if (inputManager.consumePhysicsDebugToggle()) {
           hudOverlay.togglePhysicsDebugPanel();
         }
       } else {
         inputManager.consumeCameraToggle();
+        inputManager.consumeHudCycleToggle();
         inputManager.consumePhysicsDebugToggle();
       }
 

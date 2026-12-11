@@ -27,6 +27,7 @@ export class InputManager {
     /** @type {Set<string>} */
     this._pressedCodes = new Set();
     this._cameraToggleQueued = false;
+    this._hudCycleQueued = false;
     this._weatherToggleQueued = false;
     this._pitToggleQueued = false;
     this._pitCompoundCycleQueued = false;
@@ -58,6 +59,7 @@ export class InputManager {
       b.steerLeft,
       b.steerRight,
       b.camera,
+      b.cycleHud,
       b.pitRequest,
       b.cyclePitCompound,
       b.resetToTrack,
@@ -132,6 +134,11 @@ export class InputManager {
       return;
     }
 
+    if (isPressed && code === b.cycleHud && !event.repeat) {
+      this._hudCycleQueued = true;
+      return;
+    }
+
     if (isPressed && code === b.weather && !event.repeat) {
       this._weatherToggleQueued = true;
       return;
@@ -179,6 +186,15 @@ export class InputManager {
   consumeCameraToggle() {
     if (!this._cameraToggleQueued) return false;
     this._cameraToggleQueued = false;
+    return true;
+  }
+
+  /**
+   * Restituisce true se il tasto Layout HUD è stato premuto dall'ultimo controllo (one-shot).
+   */
+  consumeHudCycleToggle() {
+    if (!this._hudCycleQueued) return false;
+    this._hudCycleQueued = false;
     return true;
   }
 
@@ -253,6 +269,7 @@ export class InputManager {
   reset() {
     this._pressedCodes.clear();
     this._cameraToggleQueued = false;
+    this._hudCycleQueued = false;
     this._weatherToggleQueued = false;
     this._pitToggleQueued = false;
     this._pitCompoundCycleQueued = false;

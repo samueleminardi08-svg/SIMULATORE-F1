@@ -568,6 +568,152 @@ def build_paddock_hospitality(out_name):
     export_raw(f"{out_name}.glb")
 
 
+def build_media_center(out_name):
+    reset_scene()
+    tex_fac = os.path.join(TMP_TEX, "media_facade.png")
+    tex_em = os.path.join(TMP_TEX, "media_em.png")
+    tex_pod = os.path.join(TMP_TEX, "concrete_podium.png")
+
+    mat_glass = make_mat("MediaGlass", (0.78, 0.86, 0.94, 1.0), 0.18, 0.62, tex_fac, tex_em, 0.78)
+    mat_pod = make_mat("MediaConcrete", (0.58, 0.62, 0.68, 1.0), 0.76, 0.08, tex_pod)
+    mat_steel = make_mat("MediaTruss", (0.16, 0.20, 0.26, 1.0), 0.38, 0.76)
+    mat_accent = make_mat("MediaFIA", (0.82, 0.12, 0.14, 1.0), 0.45, 0.12)
+
+    me = bpy.data.meshes.new(out_name)
+    obj = bpy.data.objects.new(out_name, me)
+    bpy.context.collection.objects.link(obj)
+    for m in (mat_glass, mat_pod, mat_steel, mat_accent):
+        obj.data.materials.append(m)
+
+    bm = bmesh.new()
+    # Fondazione profonda (-0.55..0.05) + podio broadcast
+    box_uv(bm, 0.0, 0.0, -0.25, 1.02, 1.02, 0.60, mat_idx=1, uv_scale=(2.0, 2.0))
+    box_uv(bm, 0.0, 0.0, 0.16, 0.98, 0.96, 0.22, mat_idx=1, uv_scale=(2.0, 1.0))
+    # Corpo sala stampa vetrato + piano superiore regia TV a sbalzo verso -Y (pista)
+    box_uv(bm, 0.0, 0.04, 0.46, 0.92, 0.84, 0.42, mat_idx=0, uv_scale=(2.0, 1.5))
+    box_uv(bm, 0.0, -0.06, 0.76, 0.96, 0.94, 0.22, mat_idx=0, uv_scale=(2.0, 1.0))
+    # Fascia marcapiano rossa F1 e costole exo-strutturali in acciaio
+    box_uv(bm, 0.0, -0.06, 0.65, 1.00, 0.98, 0.035, mat_idx=3)
+    for px in (-0.42, -0.14, 0.14, 0.42):
+        box_uv(bm, px, -0.49, 0.50, 0.04, 0.06, 0.80, mat_idx=2)
+        box_uv(bm, px, 0.49, 0.50, 0.04, 0.06, 0.80, mat_idx=2)
+    # Tettoia frangisole & parabole/antenne broadcast
+    box_uv(bm, 0.0, -0.04, 0.91, 1.04, 1.02, 0.05, mat_idx=2)
+    box_uv(bm, -0.22, 0.10, 0.97, 0.36, 0.32, 0.08, mat_idx=1)
+    box_uv(bm, 0.25, 0.12, 1.01, 0.04, 0.04, 0.18, mat_idx=2)
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    export_raw(f"{out_name}.glb")
+
+
+def build_paddock_club(out_name):
+    reset_scene()
+    tex_hosp = os.path.join(TMP_TEX, "paddock_hosp.png")
+    tex_em = os.path.join(TMP_TEX, "paddock_em.png")
+    tex_stone = os.path.join(TMP_TEX, "stone_base.png")
+
+    mat_glass = make_mat("ClubGlass", (0.90, 0.93, 0.97, 1.0), 0.22, 0.45, tex_hosp, tex_em, 0.62)
+    mat_base = make_mat("ClubStone", (0.76, 0.72, 0.66, 1.0), 0.78, 0.06, tex_stone)
+    mat_dark = make_mat("ClubFrame", (0.14, 0.17, 0.23, 1.0), 0.36, 0.72)
+    mat_canopy = make_mat("ClubCanopy", (0.94, 0.95, 0.97, 1.0), 0.42, 0.22)
+
+    me = bpy.data.meshes.new(out_name)
+    obj = bpy.data.objects.new(out_name, me)
+    bpy.context.collection.objects.link(obj)
+    for m in (mat_glass, mat_base, mat_dark, mat_canopy):
+        obj.data.materials.append(m)
+
+    bm = bmesh.new()
+    box_uv(bm, 0.0, 0.0, -0.25, 1.02, 1.02, 0.58, mat_idx=1, uv_scale=(2.0, 2.0))
+    # Suite vetrate su 3 livelli con terrazza VIP aggettante
+    box_uv(bm, 0.0, 0.02, 0.22, 0.94, 0.88, 0.34, mat_idx=0, uv_scale=(2.5, 1.0))
+    box_uv(bm, 0.0, -0.04, 0.42, 1.02, 1.02, 0.04, mat_idx=2)
+    box_uv(bm, 0.0, 0.04, 0.60, 0.88, 0.82, 0.32, mat_idx=0, uv_scale=(2.5, 1.0))
+    box_uv(bm, 0.0, -0.02, 0.78, 1.00, 0.98, 0.035, mat_idx=2)
+    # Tettoia pergola aerodinamica bianca a lame frangisole
+    box_uv(bm, 0.0, -0.04, 0.93, 1.06, 1.08, 0.045, mat_idx=3)
+    for lx in (-0.38, -0.19, 0.0, 0.19, 0.38):
+        box_uv(bm, lx, -0.04, 0.86, 0.035, 1.00, 0.12, mat_idx=2)
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    export_raw(f"{out_name}.glb")
+
+
+def build_skyline_campus(out_name):
+    reset_scene()
+    tex_fac = os.path.join(TMP_TEX, "campus_facade.png")
+    tex_em = os.path.join(TMP_TEX, "campus_em.png")
+    tex_pod = os.path.join(TMP_TEX, "concrete_podium.png")
+
+    mat_glass = make_mat("CampusGlass", (0.80, 0.88, 0.95, 1.0), 0.18, 0.66, tex_fac, tex_em, 0.82)
+    mat_pod = make_mat("CampusPodium", (0.44, 0.48, 0.54, 1.0), 0.64, 0.20, tex_pod)
+    mat_fin = make_mat("CampusAlum", (0.84, 0.87, 0.91, 1.0), 0.32, 0.82)
+
+    me = bpy.data.meshes.new(out_name)
+    obj = bpy.data.objects.new(out_name, me)
+    bpy.context.collection.objects.link(obj)
+    for m in (mat_glass, mat_pod, mat_fin):
+        obj.data.materials.append(m)
+
+    bm = bmesh.new()
+    box_uv(bm, 0.0, 0.0, -0.24, 1.02, 1.02, 0.56, mat_idx=1, uv_scale=(2.0, 2.0))
+    # Complesso a doppio padiglione collegato da atrio vetrato (look padiglioni Fiera/CBD)
+    box_uv(bm, -0.25, 0.0, 0.44, 0.44, 0.92, 0.80, mat_idx=0, uv_scale=(2.0, 3.0))
+    box_uv(bm, 0.25, 0.0, 0.38, 0.44, 0.92, 0.68, mat_idx=0, uv_scale=(2.0, 2.5))
+    box_uv(bm, 0.0, 0.0, 0.32, 0.18, 0.72, 0.52, mat_idx=1)
+    for fx in (-0.45, -0.05, 0.05, 0.45):
+        box_uv(bm, fx, 0.0, 0.44, 0.03, 0.96, 0.82, mat_idx=2)
+    box_uv(bm, -0.25, 0.0, 0.87, 0.48, 0.96, 0.05, mat_idx=2)
+    box_uv(bm, 0.25, 0.0, 0.75, 0.48, 0.96, 0.05, mat_idx=2)
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    export_raw(f"{out_name}.glb")
+
+
+def build_footbridge_arch(out_name):
+    reset_scene()
+    mat_steel = make_mat("BridgeSteel", (0.20, 0.24, 0.30, 1.0), 0.38, 0.78)
+    mat_cladding = make_mat("BridgeCladding", (0.90, 0.92, 0.96, 1.0), 0.34, 0.28)
+    mat_glass = make_mat("BridgeGlass", (0.22, 0.36, 0.52, 1.0), 0.14, 0.72)
+    mat_accent = make_mat("BridgeAccent", (0.86, 0.12, 0.14, 1.0), 0.42, 0.12)
+
+    me = bpy.data.meshes.new(out_name)
+    obj = bpy.data.objects.new(out_name, me)
+    bpy.context.collection.objects.link(obj)
+    for m in (mat_steel, mat_cladding, mat_glass, mat_accent):
+        obj.data.materials.append(m)
+
+    bm = bmesh.new()
+    # Campata standard 22.4m (come sponsor_bridge) lungo asse X, luce libera >= 6.4m sopra la pista
+    span = 22.4
+    half_s = span * 0.5
+    for sx in (-half_s, half_s):
+        # Pilastri reticolari con plinto interrato (-3m..0m)
+        box_uv(bm, sx, 0.0, -1.5, 1.6, 2.8, 3.0, mat_idx=0)
+        box_uv(bm, sx, 0.0, 4.1, 1.2, 2.4, 8.2, mat_idx=1)
+        box_uv(bm, sx, -1.25, 4.1, 1.26, 0.14, 8.2, mat_idx=3)
+    # Tunnel passerella sopraelevata vetrata a z = 7.4..9.4m
+    box_uv(bm, 0.0, 0.0, 6.95, span + 1.4, 2.6, 0.42, mat_idx=0)
+    box_uv(bm, 0.0, 0.0, 8.15, span + 1.0, 2.3, 1.95, mat_idx=2)
+    box_uv(bm, 0.0, -1.20, 7.20, span + 1.0, 0.18, 0.44, mat_idx=3)
+    box_uv(bm, 0.0, 1.20, 7.20, span + 1.0, 0.18, 0.44, mat_idx=3)
+    # Copertura superiore & arcata di controventamento
+    box_uv(bm, 0.0, 0.0, 9.28, span + 1.6, 2.8, 0.34, mat_idx=1)
+    for rx in range(-9, 10, 3):
+        box_uv(bm, float(rx), 0.0, 8.20, 0.22, 2.52, 2.20, mat_idx=0)
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    export_raw(f"{out_name}.glb")
+
+
 # ==============================================================================
 # 3. ARREDO PISTA FIA & SUPERYACHT
 # ==============================================================================
@@ -748,6 +894,9 @@ if __name__ == "__main__":
     build_chalet_alpine("bld_chalet_alpine")
     build_vegas_resort("bld_vegas_resort")
     build_paddock_hospitality("paddock_hospitality")
+    build_media_center("bld_media_center")
+    build_paddock_club("bld_paddock_club")
+    build_skyline_campus("bld_skyline_campus")
 
     # 3. Arredo Pista FIA & Superyacht
     build_tecpro_barrier("tecpro_barrier")
@@ -755,3 +904,4 @@ if __name__ == "__main__":
     build_marshal_post("marshal_post")
     build_tv_camera_tower("tv_camera_tower")
     build_yacht_luxury("yacht_luxury")
+    build_footbridge_arch("footbridge_arch")

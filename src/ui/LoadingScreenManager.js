@@ -229,7 +229,7 @@ export class LoadingScreenManager {
             ? getSkyPresetById(skyPresetId)?.hdriKey || (biome.isNight ? 'night_clear' : biome.hdriDry)
             : biome.isNight
               ? 'night_clear'
-              : 'sunset';
+              : 'clear_day';
         if (hdriKey && renderer) {
           tasks.push(assetManager3D.loadHDRIBundle(hdriKey, renderer));
         }
@@ -263,6 +263,7 @@ export class LoadingScreenManager {
     renderer = null,
     playerTeamId = 'ferrari',
     prepareFn,
+    compileFn = null,
     onBeforeReveal = null,
     onAfterReveal = null,
     maxTimeoutMs = 3500,
@@ -312,7 +313,10 @@ export class LoadingScreenManager {
     await this._awaitCoreAssets(trackData, skyPresetId, renderer, maxTimeoutMs, playerTeamId);
     if (token !== this._runToken) return;
 
-    this._setProgress(88, 'Preparazione monoposto & illuminazione…');
+    this._setProgress(86, 'Compilazione shader WebGL & illuminazione…');
+    if (compileFn) {
+      await Promise.race([Promise.resolve().then(() => compileFn()), sleepMs(1400)]);
+    }
     await nextAnimationFrame();
     await nextAnimationFrame();
     if (token !== this._runToken) return;

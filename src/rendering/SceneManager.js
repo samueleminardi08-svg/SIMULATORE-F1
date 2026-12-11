@@ -58,37 +58,37 @@ export const SCENE_VISUAL_CONFIG = {
     frustumHalfSize: 35,     // ±35m stretto attorno alla monoposto del giocatore
     overviewFrustumSize: 165,// frustum più ampio solo nella panoramica Track Select
     mapSize: 2048,           // 2048×2048 nitido con PCFSoftShadowMap
-    bias: -0.0004,
-    normalBias: 0.02,
+    bias: -0.00035,
+    normalBias: 0.018,
     lightDistance: 120,
     near: 10,
     far: 320,
   },
   pbrEnvIntensity: {
-    car: 0.58,
-    trackHard: 0.14,         // asfalto / cordoli / barriere opachi e realistici
-    nature: 0.18,            // terreno / alberi / natura
+    car: 0.78,
+    trackHard: 0.16,         // asfalto / cordoli / barriere opachi e realistici
+    nature: 0.22,            // terreno / alberi / natura
   },
   fog: {
-    dryDensity: 0.00046,
+    dryDensity: 0.00038,
     rainDensity: 0.00090,
-    nightDensity: 0.00060,
+    nightDensity: 0.00058,
     nightRainDensity: 0.00116,
   },
   postProcessing: {
     enabled: true,
     maxPixelRatio: 1.5,
     dayBloom: {
-      threshold: 1.12,
-      strength: 0.20,
-      radius: 0.30,
+      threshold: 1.15,
+      strength: 0.16,
+      radius: 0.28,
       resolutionScale: 0.5,
     },
-    exposureDry: 0.89,
-    exposureWarm: 0.88,
-    exposureRain: 0.86,
-    exposureNight: 0.91,
-    vignetteOpacity: 0.12,
+    exposureDry: 0.94,
+    exposureWarm: 0.92,
+    exposureRain: 0.88,
+    exposureNight: 0.92,
+    vignetteOpacity: 0.10,
   },
 };
 
@@ -738,7 +738,7 @@ export class SceneManager {
       }
       if (req === 'auto') {
         if (isRain) return SKY_PRESETS.rain;
-        return isNightTrack ? SKY_PRESETS.night_clear : SKY_PRESETS.sunset;
+        return isNightTrack ? SKY_PRESETS.night_clear : SKY_PRESETS.clear_day;
       }
       return getSkyPresetById(req);
     }
@@ -749,8 +749,8 @@ export class SceneManager {
     }
 
     if (req === 'auto') {
-      // Sui 6 GP notturni mantiene il cielo notturno stellato; sui 18 diurni esalta di default il Tramonto realistico
-      return isNightTrack ? SKY_PRESETS.night_clear : SKY_PRESETS.sunset;
+      // Sui 6 GP notturni mantiene il cielo stellato; sui 18 diurni garantisce illuminazione simulatore nitida diurna
+      return isNightTrack ? SKY_PRESETS.night_clear : SKY_PRESETS.clear_day;
     }
 
     if (req === 'random') {
@@ -1080,6 +1080,24 @@ export class SceneManager {
 
   setRacingLineMode(modeId) {
     return this.dynamicRacingLine?.setMode(modeId) || 'off';
+  }
+
+  /**
+   * Pre-compila tutti i programmi shader WebGL (pista, monoposto, edifici, cielo)
+   * durante la schermata di caricamento per eliminare micro-scatti al primo frame.
+   */
+  async compileSceneShaders(cameraOverride = null) {
+    if (!this.renderer || !this.scene) return;
+    const cam = cameraOverride || this.camera;
+    try {
+      if (typeof this.renderer.compileAsync === 'function') {
+        await this.renderer.compileAsync(this.scene, cam);
+      } else if (typeof this.renderer.compile === 'function') {
+        this.renderer.compile(this.scene, cam);
+      }
+    } catch {
+      // Fallback silenzioso se il driver WebGL non supporta KHR_parallel_shader_compile
+    }
   }
 
   getRacingLineMode() {

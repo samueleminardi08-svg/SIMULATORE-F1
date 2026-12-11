@@ -75,6 +75,13 @@ import {
   saveDefaultCameraMode,
 } from '../rendering/CameraController.js';
 import {
+  DEFAULT_HUD_LAYOUT_ID,
+  getHudLayoutConfig,
+  loadSavedHudLayout,
+  normalizeHudLayoutId,
+  saveHudLayout,
+} from '../config/hudLayouts.js';
+import {
   DEFAULT_DYNAMIC_RACING_LINE_MODE,
   getDynamicRacingLineModeConfig,
   loadDynamicRacingLineMode,
@@ -215,6 +222,8 @@ export class MenuManager {
     onPhysicsSettingsChange = null,
     defaultCameraMode = null,
     onDefaultCameraChange = null,
+    hudLayout = null,
+    onHudLayoutChange = null,
     racingLineMode = null,
     onRacingLineModeChange = null,
     keybindings = null,
@@ -242,6 +251,7 @@ export class MenuManager {
     this.onSkyPresetChange = onSkyPresetChange;
     this.onPhysicsSettingsChange = onPhysicsSettingsChange;
     this.onDefaultCameraChange = onDefaultCameraChange;
+    this.onHudLayoutChange = onHudLayoutChange;
     this.onRacingLineModeChange = onRacingLineModeChange;
     this.onKeybindingsChange = onKeybindingsChange;
     this.onKeybindCaptureChange = onKeybindCaptureChange;
@@ -473,6 +483,8 @@ export class MenuManager {
     this.physicsSummaryEl = document.getElementById('menu-physics-summary');
     this.defaultCameraButtons = [...document.querySelectorAll('[data-menu-default-camera]')];
     this.defaultCameraDescEl = document.getElementById('menu-default-camera-desc');
+    this.hudLayoutButtons = [...document.querySelectorAll('[data-menu-hud-layout]')];
+    this.hudLayoutDescEl = document.getElementById('menu-hud-layout-desc');
     this.settingsTabBtns = [...document.querySelectorAll('[data-settings-tab]')];
     this.settingsPanelEls = [...document.querySelectorAll('[data-settings-panel]')];
     this.resetPhysicsBtn = document.getElementById('settings-reset-physics-btn');
@@ -508,6 +520,9 @@ export class MenuManager {
     const resolvedDefaultCamera = normalizeCameraModeId(
       defaultCameraMode || loadDefaultCameraMode() || DEFAULT_CAMERA_MODE_ID
     );
+    const resolvedHudLayout = normalizeHudLayoutId(
+      hudLayout || loadSavedHudLayout() || DEFAULT_HUD_LAYOUT_ID
+    );
     const resolvedRacingLineMode = normalizeDynamicRacingLineMode(
       racingLineMode || loadDynamicRacingLineMode() || DEFAULT_DYNAMIC_RACING_LINE_MODE
     );
@@ -518,6 +533,7 @@ export class MenuManager {
       difficultyId: 'custom',
       physicsSettings: resolvedPhysicsSettings,
       defaultCameraMode: resolvedDefaultCamera,
+      hudLayout: resolvedHudLayout,
       racingLineMode: resolvedRacingLineMode,
       keybindings: resolvedKeybindings,
       withBots: false,
@@ -1484,6 +1500,17 @@ export class MenuManager {
         this.state.defaultCameraMode = nextCam;
         if (this.onDefaultCameraChange) {
           this.onDefaultCameraChange(nextCam);
+        }
+        this._syncUI();
+      });
+    });
+
+    this.hudLayoutButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextHud = saveHudLayout(btn.dataset.menuHudLayout);
+        this.state.hudLayout = nextHud;
+        if (this.onHudLayoutChange) {
+          this.onHudLayoutChange(nextHud);
         }
         this._syncUI();
       });
@@ -2704,6 +2731,17 @@ export class MenuManager {
           ? `Ogni sessione inizierà in Prima Persona (Abitacolo) con Halo centrale, specchietti e volante F1 LCD live (premi ${camKey} in pista per cambiare).`
           : `Ogni sessione inizierà in Onboard (T-Cam) con Halo Telemetry HUD broadcast (premi ${camKey} in pista per passare in Prima Persona).`;
     }
+    this.hudLayoutButtons.forEach((btn) => {
+      btn.classList.toggle(
+        'is-selected',
+        btn.dataset.menuHudLayout === this.state.hudLayout
+      );
+    });
+    if (this.hudLayoutDescEl) {
+      const hudKey = formatKeyCodeLabel(this.state.keybindings?.cycleHud || 'KeyH');
+      const hudCfg = getHudLayoutConfig(this.state.hudLayout);
+      this.hudLayoutDescEl.textContent = `${hudCfg.description} (Premi [${hudKey}] o il tasto HUD in pista per cambiare stile al volo.)`;
+    }
     this.weatherButtons.forEach((btn) => {
       btn.classList.toggle('is-selected', btn.dataset.menuWeather === this.state.weather);
     });
@@ -2781,6 +2819,11 @@ export class MenuManager {
   setPhysicsSettings(nextSettings) {
     this.state.physicsSettings = normalizePhysicsSettings(nextSettings);
     this._syncPhysicsUI();
+  }
+
+  setHudLayout(nextHudId) {
+    this.state.hudLayout = normalizeHudLayoutId(nextHudId);
+    this._syncUI();
   }
 
   _syncPhysicsUI() {

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-10T22:21:19.523Z",
+  "generatedAt": "2026-12-11T19:43:10.523Z",
   "dracoDecoderPath": "draco/",
   "textures": {
     "asphalt_pit_lane": {
@@ -146,6 +146,12 @@
         "sizeBytes": 369108,
         "draco": true
       },
+      "footbridge_arch": {
+        "path": "assets/3d/models/track/footbridge_arch.glb",
+        "format": "glb",
+        "sizeBytes": 4456,
+        "draco": true
+      },
       "grandstand_bay": {
         "path": "assets/3d/models/track/grandstand_bay.glb",
         "format": "glb",
@@ -232,6 +238,12 @@
         "sizeBytes": 39332,
         "draco": true
       },
+      "bld_media_center": {
+        "path": "assets/3d/models/buildings/bld_media_center.glb",
+        "format": "glb",
+        "sizeBytes": 32620,
+        "draco": true
+      },
       "bld_modern_tower_a": {
         "path": "assets/3d/models/buildings/bld_modern_tower_a.glb",
         "format": "glb",
@@ -244,6 +256,12 @@
         "sizeBytes": 41452,
         "draco": true
       },
+      "bld_paddock_club": {
+        "path": "assets/3d/models/buildings/bld_paddock_club.glb",
+        "format": "glb",
+        "sizeBytes": 26084,
+        "draco": true
+      },
       "bld_riviera_a": {
         "path": "assets/3d/models/buildings/bld_riviera_a.glb",
         "format": "glb",
@@ -254,6 +272,12 @@
         "path": "assets/3d/models/buildings/bld_riviera_b.glb",
         "format": "glb",
         "sizeBytes": 51364,
+        "draco": true
+      },
+      "bld_skyline_campus": {
+        "path": "assets/3d/models/buildings/bld_skyline_campus.glb",
+        "format": "glb",
+        "sizeBytes": 31908,
         "draco": true
       },
       "bld_vegas_resort": {
