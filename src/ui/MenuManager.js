@@ -348,6 +348,11 @@ export class MenuManager {
     this.trackRecQualiMetaEl = document.getElementById('track-rec-quali-meta');
     this.trackRecRaceTimeEl = document.getElementById('track-rec-race-time');
     this.trackRecRaceMetaEl = document.getElementById('track-rec-race-meta');
+    this.trackRecExtraEls = ['practice', 'dry', 'wet'].map((k) => ({
+      key: k,
+      timeEl: document.getElementById(`track-rec-${k}-time`),
+      metaEl: document.getElementById(`track-rec-${k}-meta`),
+    }));
     this.trackRecSectorTimeEls = [
       document.getElementById('track-rec-s1-time'),
       document.getElementById('track-rec-s2-time'),
@@ -1433,7 +1438,7 @@ export class MenuManager {
 
     if (this.homeOpenSeasonModalBtn) {
       this.homeOpenSeasonModalBtn.addEventListener('click', () => {
-        this._syncCareerSeasonModal(this.careerState);
+        this._syncCareerSeasonModal(this.careerState, null, null, true);
         this.modalManager.open('career-season-modal');
       });
     }
@@ -1566,6 +1571,23 @@ export class MenuManager {
     if (typeof window !== 'undefined') {
       window.addEventListener('keydown', this._onCaptureKeyDown, true);
     }
+
+    const bindDelegatedKeybindClick = (containerEl) => {
+      if (!containerEl) return;
+      containerEl.addEventListener('click', (e) => {
+        const btn = e.target?.closest?.('[data-rebind-action]');
+        if (!btn) return;
+        const id = btn.dataset.rebindAction;
+        if (!id) return;
+        if (this._capturingActionId === id) {
+          this._cancelKeybindCapture('Modifica tasto annullata.');
+        } else {
+          this._startKeybindCapture(id);
+        }
+      });
+    };
+    bindDelegatedKeybindClick(this.keybindsDrivingEl);
+    bindDelegatedKeybindClick(this.keybindsActionsEl);
 
     this.botsButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2079,9 +2101,11 @@ export class MenuManager {
   _syncCareerSeasonModal(
     career,
     precomputedDrivers = null,
-    precomputedTeams = null
+    precomputedTeams = null,
+    force = false
   ) {
     if (!this.careerSeasonModalEl) return;
+    if (!force && !this.modalManager?.isOpen('career-season-modal')) return;
     const seasonNum = Math.max(1, Number(career?.seasonNumber) || 1);
     const roundIdx = Math.max(
       0,
@@ -2237,8 +2261,9 @@ export class MenuManager {
     return res;
   }
 
-  _syncTrophiesScreen(career) {
+  _syncTrophiesScreen(career, force = false) {
     if (!career) return;
+    if (!force && this.activeTab !== 'trophies') return;
     const mState = this._getMuseumState();
     const room = mState?.room || 'corridor';
     const careersList = Array.isArray(mState?.careers) && mState.careers.length > 0
@@ -2529,6 +2554,15 @@ export class MenuManager {
         : 'Nessun tempo';
     }
 
+    const extraFields = { practice: 'practiceBestLap', dry: 'dryBestLap', wet: 'wetBestLap' };
+    for (const { key, timeEl, metaEl } of this.trackRecExtraEls || []) {
+      const entry = rec[extraFields[key]];
+      if (timeEl) timeEl.textContent = entry ? formatLapTime(entry.time) : '--:--.---';
+      if (metaEl) {
+        metaEl.textContent = entry ? `${entry.driverCode} • ${entry.teamName}` : 'Nessun tempo';
+      }
+    }
+
     for (let i = 0; i < 3; i++) {
       const sec = rec.bestSectors?.[i] || null;
       const timeEl = this.trackRecSectorTimeEls?.[i];
@@ -2783,6 +2817,9 @@ export class MenuManager {
     this.settingsPanelEls.forEach((panel) => {
       panel.classList.toggle('is-active', panel.dataset.settingsPanel === active);
     });
+    if (active === 'controls') {
+      this._syncKeybindingsUI(true);
+    }
   }
 
   _startKeybindCapture(actionId) {
@@ -2808,9 +2845,14 @@ export class MenuManager {
     this._syncKeybindingsUI();
   }
 
-  _syncKeybindingsUI() {
+  _syncKeybindingsUI(force = false) {
     const bindings = normalizeKeybindings(this.state.keybindings);
     this.state.keybindings = bindings;
+    const isControlsPanelVisible =
+      this.isOpen && this.activeTab === 'settings' && this.activeSettingsTab === 'controls';
+    if (!force && !isControlsPanelVisible && !this._capturingActionId) {
+      return;
+    }
 
     const renderGroup = (containerEl, groupKey) => {
       if (!containerEl) return;
@@ -2837,18 +2879,6 @@ export class MenuManager {
           `;
         })
         .join('');
-
-      containerEl.querySelectorAll('[data-rebind-action]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const id = btn.dataset.rebindAction;
-          if (!id) return;
-          if (this._capturingActionId === id) {
-            this._cancelKeybindCapture('Modifica tasto annullata.');
-          } else {
-            this._startKeybindCapture(id);
-          }
-        });
-      });
     };
 
     renderGroup(this.keybindsDrivingEl, 'driving');

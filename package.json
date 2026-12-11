@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "test": "node scripts/run-tests.mjs",
     "assets:fetch-cc0": "node scripts/fetch-cc0-assets.mjs",
     "assets:import": "node scripts/import-and-optimize-glbs.mjs",
     "fetch-racelines": "node scripts/fetch-real-racelines.mjs"
@@ -22,6 +23,7 @@
     "@gltf-transform/extensions": "^4.5.1",
     "@gltf-transform/functions": "^4.5.1",
     "draco3dgltf": "^1.5.9",
+    "meshoptimizer": "^1.3.0",
     "sharp": "^0.35.5",
     "vite": "^6.0.0"
   }

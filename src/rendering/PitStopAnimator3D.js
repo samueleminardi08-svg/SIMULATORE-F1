@@ -237,6 +237,8 @@ export class PitStopAnimator3D {
       return rig;
     });
     this._activePitCarIds = new Set();
+    this._nextActiveIds = new Set();
+    this._pittingCarsScratch = [];
   }
 
   setVisible(visible) {
@@ -254,9 +256,13 @@ export class PitStopAnimator3D {
     }
 
     // Trova tutte le vetture attualmente in fase PIT_STOPPING (priorità al giocatore)
-    const pittingCars = [];
-    const nextActiveIds = new Set();
-    for (const car of Object.values(worldState.cars)) {
+    const pittingCars = this._pittingCarsScratch;
+    pittingCars.length = 0;
+    const nextActiveIds = this._nextActiveIds;
+    nextActiveIds.clear();
+    const carsMap = worldState.cars;
+    for (const id in carsMap) {
+      const car = carsMap[id];
       if (car && car.pitState === 'PIT_STOPPING') {
         pittingCars.push(car);
         nextActiveIds.add(car.id);
@@ -270,7 +276,10 @@ export class PitStopAnimator3D {
         prevModel?.setPitStopVisualState?.({ jackLiftM: 0, wheelOutOffsetM: 0 });
       }
     }
-    this._activePitCarIds = nextActiveIds;
+    this._activePitCarIds.clear();
+    for (const id of nextActiveIds) {
+      this._activePitCarIds.add(id);
+    }
 
     if (pittingCars.length === 0) {
       this.group.visible = false;

@@ -414,7 +414,7 @@ function runScenario5RainAndGrass() {
  *  - la contaminazione e il raffreddamento battistrada accumulino sull'erba;
  *  - subito dopo il rientro su asfalto il grip resti ridotto (nessuno snap istantaneo al 100%);
  *  - lo slittamento laterale non venga azzerato istantaneamente;
- *  - il grip recuperi progressivamente su ~90-160m (~1.5-3.5s in velocità).
+ *  - il grip recuperi progressivamente poco dopo il rientro (~0.6-1.5s / ~25-65m).
  */
 function runScenario6GrassToAsphaltRecovery() {
   const grassSurface = makeRealTrackSurfaceForGrass();
@@ -463,6 +463,8 @@ function runScenario6GrassToAsphaltRecovery() {
   let contamAt3_5s = null;
   let recoveryTimeTo90PctS = null;
   let recoveryDistTo90PctM = null;
+  let fullCleanTimeS = null;
+  let fullCleanDistM = null;
   let rolledDistM = 0;
 
   const asphaltSteps = Math.round(4.5 / FIXED_DT);
@@ -502,25 +504,34 @@ function runScenario6GrassToAsphaltRecovery() {
       recoveryTimeTo90PctS = t;
       recoveryDistTo90PctM = rolledDistM;
     }
+    if (fullCleanTimeS === null && snap.contaminationLevel <= 0.05) {
+      fullCleanTimeS = t;
+      fullCleanDistM = rolledDistM;
+    }
   }
 
   const assertions = {
     accumulatedContaminationOnGrass: contamAtReentry >= 0.45,
     treadCooledOnGrass: tempAfterGrassC < initialTempC - 1.5,
-    gripReducedImmediatelyOnReentry: gripAt0_1s !== null && gripAt0_1s < 0.78,
+    gripReducedImmediatelyOnReentry: gripAt0_1s !== null && gripAt0_1s < 0.75,
     noInstantSnapGlue: latSlipAt0_15s !== null && latSlipAt0_15s > 0.65,
     gradualRecoveryMonotonic:
       gripAt0_1s !== null &&
+      gripAt0_5s !== null &&
       gripAt1_5s !== null &&
-      gripAt3_5s !== null &&
-      gripAt1_5s > gripAt0_1s + 0.08 &&
-      gripAt3_5s > gripAt1_5s,
+      gripAt2_5s !== null &&
+      gripAt0_5s > gripAt0_1s + 0.08 &&
+      gripAt1_5s > gripAt0_5s + 0.08 &&
+      gripAt2_5s > gripAt1_5s + 0.05,
     recoveryWindowRealistic:
       recoveryTimeTo90PctS !== null &&
       recoveryTimeTo90PctS >= 1.2 &&
-      recoveryTimeTo90PctS <= 3.8 &&
-      recoveryDistTo90PctM >= 75 &&
-      recoveryDistTo90PctM <= 200,
+      recoveryTimeTo90PctS <= 2.9 &&
+      fullCleanTimeS !== null &&
+      fullCleanTimeS >= 1.5 &&
+      fullCleanTimeS <= 3.5 &&
+      recoveryDistTo90PctM >= 55 &&
+      recoveryDistTo90PctM <= 135,
   };
   const passed = Object.values(assertions).every(Boolean);
 
@@ -540,6 +551,8 @@ function runScenario6GrassToAsphaltRecovery() {
     latSlipAt0_15sMs: Number((latSlipAt0_15s ?? 0).toFixed(2)),
     recoveryTimeTo90PctS: recoveryTimeTo90PctS !== null ? Number(recoveryTimeTo90PctS.toFixed(2)) : null,
     recoveryDistTo90PctM: recoveryDistTo90PctM !== null ? Number(recoveryDistTo90PctM.toFixed(1)) : null,
+    fullCleanTimeS: fullCleanTimeS !== null ? Number(fullCleanTimeS.toFixed(2)) : null,
+    fullCleanDistM: fullCleanDistM !== null ? Number(fullCleanDistM.toFixed(1)) : null,
     reentryDeltaM: Number(Math.hypot(car.x - reentryX, car.z - reentryZ).toFixed(1)),
   };
 }
@@ -675,6 +688,33 @@ function runScenario7LockupAsymmetricAndHysteresis() {
   const stopDistLockedM = brake300.realistic.stopDistM;
   const stopDistAbsM = brake300.beginner.stopDistM;
 
+  // Parte D: bloccaggio posteriore (bias arretrato 43% F / 57% R in staccata con leggero sterzo) -> sovrasterzo / instabilità
+  const carRearLock = makeTestCar(200 / 3.6);
+  const carRearAbs = makeTestCar(200 / 3.6);
+  carRearLock.brakeBiasFront = 0.43;
+  carRearAbs.brakeBiasFront = 0.43;
+  let rearLockOccurred = false;
+  let maxRearYawReal = 0;
+  let maxRearYawAbs = 0;
+  const rearSteps = Math.round(0.85 / FIXED_DT);
+  for (let s = 1; s <= rearSteps; s++) {
+    const rInp = {
+      forward: false,
+      backward: true,
+      left: true,
+      right: false,
+      analogBrake: 0.96,
+      analogSteer: 0.25,
+    };
+    stepCarPhysics(carRearLock, rInp, FIXED_DT, null, 'dry', 'realistic');
+    stepCarPhysics(carRearAbs, rInp, FIXED_DT, null, 'dry', 'beginner');
+    if (carRearLock.aeroTire.wheelLocked.rl || carRearLock.aeroTire.wheelLocked.rr) {
+      rearLockOccurred = true;
+    }
+    if (carRearLock.yawRate > maxRearYawReal) maxRearYawReal = carRearLock.yawRate;
+    if (carRearAbs.yawRate > maxRearYawAbs) maxRearYawAbs = carRearAbs.yawRate;
+  }
+
   const assertions = {
     insideFrontUnloadedOnTurnIn:
       flLoadAtLockN !== null && frLoadAtLockN !== null && flLoadAtLockN < frLoadAtLockN * 0.65,
@@ -690,6 +730,8 @@ function runScenario7LockupAsymmetricAndHysteresis() {
       lockedPhaseReached && persistedAtSlightEase && slipAfterSlightEase >= 0.70,
     unlocksOnRealModulation:
       unlockedAfterModulation && slipAfterModulation < 0.30,
+    rearLockupInducesOversteer:
+      rearLockOccurred && maxRearYawReal > maxRearYawAbs + 0.15,
   };
   const passed = Object.values(assertions).every(Boolean);
 
@@ -721,6 +763,11 @@ function runScenario7LockupAsymmetricAndHysteresis() {
       absM: stopDistAbsM,
       lockedRealisticM: stopDistLockedM,
       extraDistPct: Number((((stopDistLockedM - stopDistAbsM) / Math.max(1, stopDistAbsM)) * 100).toFixed(1)),
+    },
+    rearLockOversteer200: {
+      rearLockOccurred,
+      maxRearYawReal: Number(maxRearYawReal.toFixed(3)),
+      maxRearYawAbs: Number(maxRearYawAbs.toFixed(3)),
     },
   };
 }

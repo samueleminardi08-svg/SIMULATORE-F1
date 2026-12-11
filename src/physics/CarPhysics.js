@@ -12,246 +12,16 @@ import {
   WEATHER_CONFIG,
 } from '../config/constants.js';
 import { getDifficultyConfig } from '../config/difficulty.js';
-import { queryTrackSurface } from '../tracks/TrackSurface.js';
-import { createInitialAeroTireState, resetWheelLockupState, updateAeroAndTires } from './AeroAndTires.js';
+import { queryTrackSurfaceInto } from '../tracks/TrackSurface.js';
+import {
+  createInitialAeroTireState,
+  resetWheelLockupState,
+  updateAeroAndTires,
+} from './AeroAndTires.js';
 import { createInitialSuspensionState, updateSuspension } from './Suspension.js';
 import { stepVirtualInput } from '../input/VirtualInputFilter.js';
-
-function clamp(value, min, max) {
-  return Math.max(min, Math.min(max, value));
-}
-
-function wrapAngleRad(angle) {
-  return Math.atan2(Math.sin(angle), Math.cos(angle));
-}
-
-function lerpAngleRad(from, to, t) {
-  return from + wrapAngleRad(to - from) * clamp(t, 0, 1);
-}
-
-function evalCubicBezier(p0, p1, p2, p3, t) {
-  const mt = 1 - t;
-  const mt2 = mt * mt;
-  const t2 = t * t;
-  return mt2 * mt * p0 + 3 * mt2 * t * p1 + 3 * mt * t2 * p2 + t2 * t * p3;
-}
-
-function evalCubicBezierDeriv(p0, p1, p2, p3, t) {
-  const mt = 1 - t;
-  return 3 * mt * mt * (p1 - p0) + 6 * mt * t * (p2 - p1) + 3 * t * t * (p3 - p2);
-}
-
-/**
- * Gestisce l'allineamento automatico di precisione nel rettangolo dipinto del proprio box
- * (blocco comandi pilota appena si arriva vicino alla freccia verde del box -> parcheggio esatto
- * nel rettangolo -> breve sosta -> rilascio pulito premendo W).
- * Restituisce true se questo tick è gestito interamente dall'auto-box (saltando la fisica libera).
- */
-function handleAutoPitBoxControl(car, input, dt, trackSurface, pitQuery) {
-  const pitLane = trackSurface?.pitLane || null;
-  if (!pitLane || car.isBot) {
-    car.pitControlsLocked = false;
-    return false;
-  }
-
-  if (car.pitBoxLeaveCooldown > 0) {
-    car.pitBoxLeaveCooldown = Math.max(0, car.pitBoxLeaveCooldown - dt);
-  }
-
-  const cfg = CAR_PHYSICS_CONFIG;
-  const ownGarage = pitLane.garageByTeamId?.[car.teamId] || null;
-
-  // 1. Fase di auto-posizionamento attivo verso il centro esatto del rettangolo dipinto
-  if (car.pitState === 'AUTO_BOX_STOP' && car.pitAutoAlign) {
-    const a = car.pitAutoAlign;
-    car.pitControlsLocked = true;
-    car.pitLimiterActive = true;
-    car.pitLimitKmh = pitLane.speedLimitKmh;
-    car.throttleInput = 0;
-    car.brakeInput = 0.35;
-    car.steerInput = 0;
-    car.surface = 'pitlane';
-    if (car.aeroTire) {
-      resetWheelLockupState(car.aeroTire);
-    }
-
-    const prevX = car.x;
-    const prevZ = car.z;
-    const prevHeading = car.heading;
-
-    a.elapsed = Math.min(a.duration, a.elapsed + dt);
-    const u = a.duration > 1e-4 ? clamp(a.elapsed / a.duration, 0, 1) : 1;
-    // Curva di decelerazione fluida stile frenata F1 sulle proprie marche pit-stop
-    const s = 1 - Math.pow(1 - u, 2.35);
-
-    const nextX = evalCubicBezier(a.p0x, a.p1x, a.p2x, a.p3x, s);
-    const nextZ = evalCubicBezier(a.p0z, a.p1z, a.p2z, a.p3z, s);
-    const dBx = evalCubicBezierDeriv(a.p0x, a.p1x, a.p2x, a.p3x, s);
-    const dBz = evalCubicBezierDeriv(a.p0z, a.p1z, a.p2z, a.p3z, s);
-    const tangentHeading =
-      Math.hypot(dBx, dBz) > 1e-3 ? Math.atan2(dBx, dBz) : a.targetHeading;
-
-    const blendToFinal = u * u * (3 - 2 * u);
-    const nextHeading = lerpAngleRad(
-      lerpAngleRad(a.startHeading, tangentHeading, Math.min(1, u * 1.4)),
-      a.targetHeading,
-      blendToFinal
-    );
-
-    const vx = (nextX - prevX) / Math.max(1e-4, dt);
-    const vz = (nextZ - prevZ) / Math.max(1e-4, dt);
-    const spd = Math.hypot(vx, vz);
-
-    car.x = nextX;
-    car.z = nextZ;
-    car.y = a.targetY;
-    car.heading = nextHeading;
-    car.vx = vx;
-    car.vz = vz;
-    car.forwardSpeed = spd;
-    car.lateralSpeed = 0;
-    car.speed = spd;
-    car.yawRate = wrapAngleRad(nextHeading - prevHeading) / Math.max(1e-4, dt);
-    car.steerAngle = clamp(car.yawRate * 0.45, -cfg.maxSteerAngle * 0.85, cfg.maxSteerAngle * 0.85);
-
-    updateAutomaticGearbox(car, spd, false, false, dt, cfg);
-    updateSuspension(car, -0.35 * (1 - u), (car.yawRate * spd) / 9.81, dt);
-
-    const wheelDelta = (spd / cfg.wheelRadius) * dt;
-    car.wheelRotation += wheelDelta;
-    car.frontWheelRotation += wheelDelta;
-
-    if (a.elapsed >= a.duration - 1e-5) {
-      // Snap di precisione millimetrica al centro e orientamento esatto del rettangolo dipinto
-      car.x = a.p3x;
-      car.z = a.p3z;
-      car.y = a.targetY;
-      car.heading = a.targetHeading;
-      car.vx = 0;
-      car.vz = 0;
-      car.forwardSpeed = 0;
-      car.lateralSpeed = 0;
-      car.speed = 0;
-      car.yawRate = 0;
-      car.steerAngle = 0;
-      car.gear = 0;
-      car.gearLabel = 'N';
-      car.brakeInput = 0;
-      car.pitState = 'IN_PIT_BOX';
-      car.pitBoxHoldTimer = 2.0;
-      car.pitAutoAlign = null;
-    }
-
-    const postQ = queryTrackSurface(trackSurface, car.x, car.z, car.trackSampleIndex);
-    car.trackSampleIndex = postQ.sampleIndex;
-    return true;
-  }
-
-  // 2. Fase di sosta precisa dentro il rettangolo del box
-  if (car.pitState === 'IN_PIT_BOX') {
-    car.pitLimiterActive = true;
-    car.pitLimitKmh = pitLane.speedLimitKmh;
-    car.surface = 'pitlane';
-    car.pitBoxHoldTimer = Math.max(0, (car.pitBoxHoldTimer ?? 0) - dt);
-
-    if (ownGarage) {
-      car.x = ownGarage.pitStopPos.x;
-      car.z = ownGarage.pitStopPos.z;
-      car.y = ownGarage.pitStopPos.y ?? 0;
-      car.heading = ownGarage.pitStopPos.heading;
-    }
-
-    // Rilascio pulito al termine della sosta quando il pilota preme W
-    if (car.pitBoxHoldTimer <= 0 && Boolean(input?.forward)) {
-      car.pitState = 'PIT_EXIT_LANE';
-      car.pitControlsLocked = false;
-      car.pitBoxLeaveCooldown = 5.5;
-      return false;
-    }
-
-    car.pitControlsLocked = true;
-    car.vx = 0;
-    car.vz = 0;
-    car.forwardSpeed = 0;
-    car.lateralSpeed = 0;
-    car.speed = 0;
-    car.yawRate = 0;
-    car.steerAngle = 0;
-    car.throttleInput = 0;
-    car.brakeInput = 0;
-    car.steerInput = 0;
-    car.gear = 0;
-    car.gearLabel = 'N';
-    car.rpm += (cfg.idleRpm - car.rpm) * Math.min(1, 10 * dt);
-    if (car.aeroTire) {
-      resetWheelLockupState(car.aeroTire);
-    }
-    updateSuspension(car, 0, 0, dt);
-    return true;
-  }
-
-  // 3. Rilevamento ingresso nell'area antistante il proprio box (dove c'è la freccia verde)
-  if (
-    ownGarage &&
-    pitQuery &&
-    pitQuery.inPitLane &&
-    pitQuery.zone === 'speed_zone' &&
-    car.pitBoxLeaveCooldown <= 0 &&
-    car.pitState !== 'IN_GARAGE' &&
-    car.pitState !== 'EXITING_GARAGE' &&
-    car.pitState !== 'AUTO_PARKING' &&
-    car.pitState !== 'PARKED_STAGE_END'
-  ) {
-    const target = ownGarage.pitStopPos;
-    const distToBox = Math.hypot(car.x - target.x, car.z - target.z);
-    const longToBox = ownGarage.sCenterM - pitQuery.sMeters;
-
-    if (distToBox <= 13.0 && longToBox >= -3.5 && longToBox <= 13.0) {
-      const chord = Math.max(0.1, distToBox);
-      const handleLen = clamp(chord * 0.42, 1.0, 5.2);
-      const curFwdX = Math.sin(car.heading);
-      const curFwdZ = Math.cos(car.heading);
-      const tgtFwdX = Math.sin(target.heading);
-      const tgtFwdZ = Math.cos(target.heading);
-
-      // Se la vettura è leggermente oltre il centro box, punta dolcemente verso il centro
-      const toTargetX = target.x - car.x;
-      const toTargetZ = target.z - car.z;
-      const forwardDot = toTargetX * curFwdX + toTargetZ * curFwdZ;
-      const p1DirX = forwardDot >= 0 ? curFwdX : toTargetX / chord;
-      const p1DirZ = forwardDot >= 0 ? curFwdZ : toTargetZ / chord;
-
-      const entrySpeed = Math.max(4.2, Math.hypot(car.vx, car.vz));
-      const duration = clamp(chord / Math.max(4.2, entrySpeed * 0.62), 0.75, 2.0);
-
-      car.pitState = 'AUTO_BOX_STOP';
-      car.pitControlsLocked = true;
-      car.pitAutoAlign = {
-        p0x: car.x,
-        p0z: car.z,
-        p1x: car.x + p1DirX * handleLen,
-        p1z: car.z + p1DirZ * handleLen,
-        p2x: target.x - tgtFwdX * handleLen,
-        p2z: target.z - tgtFwdZ * handleLen,
-        p3x: target.x,
-        p3z: target.z,
-        startHeading: car.heading,
-        targetHeading: target.heading,
-        targetY: target.y ?? 0,
-        elapsed: 0,
-        duration,
-      };
-      return handleAutoPitBoxControl(car, input, dt, trackSurface, pitQuery);
-    }
-  }
-
-  // Ritorno allo stato ON_TRACK una volta usciti completamente dalla pit lane
-  if (car.pitState === 'PIT_EXIT_LANE' && (!pitQuery || !pitQuery.inPitLane)) {
-    car.pitState = 'ON_TRACK';
-  }
-  car.pitControlsLocked = false;
-  return false;
-}
+import { handleAutoPitBoxControl } from '../race/PitLaneManager.js';
+import { clamp } from '../utils/math.js';
 
 /**
  * Crea lo stato iniziale serializzabile di una monoposto.
@@ -442,10 +212,11 @@ export function stepCarPhysics(
   const forward = Boolean(input?.forward);
   const backward = Boolean(input?.backward);
 
-  // 0. Rilevamento superficie sotto la vettura (asfalto, pitlane, cordolo, erba)
+  // 0. Rilevamento superficie sotto la vettura (riusa buffer preallocato sulla vettura)
   let surfaceQuery = null;
   if (trackSurface) {
-    surfaceQuery = queryTrackSurface(trackSurface, car.x, car.z, car.trackSampleIndex);
+    const qBuf = car._cachedTrackQuery || (car._cachedTrackQuery = {});
+    surfaceQuery = queryTrackSurfaceInto(trackSurface, car.x, car.z, car.trackSampleIndex, qBuf);
     car.surface = surfaceQuery.surface;
     car.trackSampleIndex = surfaceQuery.sampleIndex;
   } else {
@@ -453,7 +224,7 @@ export function stepCarPhysics(
   }
 
   // 0b. Blocco comandi e auto-allineamento di precisione nel rettangolo dipinto del proprio box
-  if (handleAutoPitBoxControl(car, input, dt, trackSurface, surfaceQuery?.pitQuery || null)) {
+  if (handleAutoPitBoxControl(car, input, dt, trackSurface, surfaceQuery?.pitQuery || null, updateAutomaticGearbox)) {
     return;
   }
 
@@ -985,7 +756,8 @@ export function stepCarPhysics(
   car.x += car.vx * dt;
   car.z += car.vz * dt;
   if (trackSurface) {
-    const postQuery = queryTrackSurface(trackSurface, car.x, car.z, car.trackSampleIndex);
+    const qBuf = car._cachedTrackQuery || (car._cachedTrackQuery = {});
+    const postQuery = queryTrackSurfaceInto(trackSurface, car.x, car.z, car.trackSampleIndex, qBuf);
     car.surface = postQuery.surface;
     car.y = postQuery.elevation ?? 0;
     car.trackSampleIndex = postQuery.sampleIndex;
@@ -993,17 +765,10 @@ export function stepCarPhysics(
     car.y = 0;
   }
 
-  // 10. Rotazione visiva ruote (rallentate/fermate in base allo slip/bloccaggio per-ruota)
+  // 10. Rotazione ruote: wheelRotation avanza a velocità di rotolamento libera (usata per delta ruote sbloccate
+  //     in CarModel3D e fase cordoli), mentre CarModel3D ferma individualmente ogni ruota con wheelLocked[w].
   const wheelDelta = (newForwardSpeed / cfg.wheelRadius) * dt;
-  const rlLocked = Boolean(car.aeroTire.wheelLocked?.rl);
-  const rrLocked = Boolean(car.aeroTire.wheelLocked?.rr);
-  const rearSpinMult =
-    rlLocked && rrLocked
-      ? 0
-      : rlLocked || rrLocked
-        ? 0.5
-        : 1.0;
-  car.wheelRotation += wheelDelta * rearSpinMult;
+  car.wheelRotation += wheelDelta;
 
   const flLocked = Boolean(car.aeroTire.wheelLocked?.fl);
   const frLocked = Boolean(car.aeroTire.wheelLocked?.fr);

@@ -141,6 +141,10 @@ export class SceneManager {
     this._debugPostOverrides = null;
     this._activePostMode = 'garage';
     this._floodlightFocusVec = new THREE.Vector3();
+    this._tmpMoonDir = new THREE.Vector3();
+    this._interpPoseScratch = { x: 0, y: 0, z: 0, heading: 0 };
+    this._activeInterpPose = { x: 0, y: 0, z: 0, heading: 0 };
+    this._carSyncOptionsScratch = { trackSurface: null, dt: 1 / 60, x: 0, y: 0, z: 0, heading: 0 };
     this._nightFallbackState = {
       warmupSec: 0,
       lowFpsSec: 0,
@@ -1229,7 +1233,7 @@ export class SceneManager {
     this.garageScene.resetOrbit();
   }
 
-  setTrack(trackData) {
+  setTrack(trackData, options = {}) {
     if (!trackData || (this.trackData?.id === trackData.id && this.trackGroup)) {
       return;
     }
@@ -1250,7 +1254,7 @@ export class SceneManager {
             ? [obj.material]
             : [];
         for (const mat of mats) {
-          for (const texKey of ['map', 'normalMap', 'roughnessMap']) {
+          for (const texKey of ['map', 'normalMap', 'roughnessMap', 'alphaMap', 'emissiveMap']) {
             if (mat[texKey] && !mat[texKey].userData?.sharedCache && !disposed.has(mat[texKey])) {
               disposed.add(mat[texKey]);
               mat[texKey].dispose();
@@ -1267,6 +1271,7 @@ export class SceneManager {
     this.trackData = trackData;
     const builtTrack = buildTrackMeshGroup(this.trackData, {
       maxAnisotropy: this._maxAnisotropy,
+      trackSurface: options?.trackSurface || null,
     });
     this.trackGroup = builtTrack.group;
     this.trackSurface = builtTrack.trackSurface;
@@ -1304,11 +1309,19 @@ export class SceneManager {
   }
 
   /**
+   * Aggiorna la DynamicRacingLine quando la raceline reale JSON viene caricata in modo asincrono.
+   */
+  refreshTrackRacingLine(trackId) {
+    if (!this.trackSurface || (trackId && this.trackData?.id !== trackId)) return;
+    this.dynamicRacingLine?.setTrackSurface(this.trackSurface);
+  }
+
+  /**
    * Sincronizza tutte le vetture presenti in WorldState, meteo, particelle e camera.
    * @param {import('../core/WorldState.js').WorldState} worldState
    * @param {string} followedCarId
    */
-  render(worldState, followedCarId) {
+  render(worldState, followedCarId, interpolationAlpha = 1) {
     const nowMs = performance.now();
     const renderDt = Math.min(0.05, Math.max(0.001, (nowMs - this._lastRenderMs) / 1000));
     this._lastRenderMs = nowMs;
@@ -1394,6 +1407,7 @@ export class SceneManager {
         const usePreviewPost = this._isNightActive
           ? getNightQualityConfig(this.nightQuality).bloomEnabled
           : SCENE_VISUAL_CONFIG.postProcessing.enabled;
+        this.trackGroup?.userData?.updateWater?.(renderDt);
         this._renderFrame(this.menuCamera, usePreviewPost, 'track', renderDt);
         return;
       }
@@ -1436,8 +1450,33 @@ export class SceneManager {
     const activeCar = worldState.getCar(followedCarId);
     const focusX = activeCar ? activeCar.x : 0;
     const focusZ = activeCar ? activeCar.z : 0;
+    const alpha = Math.max(0, Math.min(1, Number.isFinite(interpolationAlpha) ? interpolationAlpha : 1));
+    const computeInterpolatedPose = (carState, out) => {
+      const px = carState.prevX;
+      const pz = carState.prevZ;
+      if (alpha < 0.999 && Number.isFinite(px) && Number.isFinite(pz)) {
+        const dx = carState.x - px;
+        const dz = carState.z - pz;
+        if (dx * dx + dz * dz < 36) {
+          out.x = px + dx * alpha;
+          out.y = (carState.prevY ?? carState.y) + (carState.y - (carState.prevY ?? carState.y)) * alpha;
+          out.z = pz + dz * alpha;
+          const prevH = carState.prevHeading ?? carState.heading;
+          const dH = Math.atan2(Math.sin(carState.heading - prevH), Math.cos(carState.heading - prevH));
+          out.heading = prevH + dH * alpha;
+          return out;
+        }
+      }
+      out.x = carState.x;
+      out.y = carState.y;
+      out.z = carState.z;
+      out.heading = carState.heading;
+      return out;
+    };
 
-    for (const [carId, carState] of Object.entries(worldState.cars)) {
+    const carsMap = worldState.cars;
+    for (const carId in carsMap) {
+      const carState = carsMap[carId];
       const isPlayerCar = carId === followedCarId;
       let carModel = this.carMeshes.get(carId);
       if (
@@ -1524,10 +1563,14 @@ export class SceneManager {
         }
       }
 
-      carModel.syncFromState(carState, {
-        trackSurface: this.trackSurface,
-        dt: renderDt,
-      });
+      const pose = computeInterpolatedPose(carState, this._interpPoseScratch);
+      this._carSyncOptionsScratch.trackSurface = this.trackSurface;
+      this._carSyncOptionsScratch.dt = renderDt;
+      this._carSyncOptionsScratch.x = pose.x;
+      this._carSyncOptionsScratch.y = pose.y;
+      this._carSyncOptionsScratch.z = pose.z;
+      this._carSyncOptionsScratch.heading = pose.heading;
+      carModel.syncFromState(carState, this._carSyncOptionsScratch);
     }
 
     // Rimuove eventuali mesh di vetture non più presenti in WorldState
@@ -1540,20 +1583,28 @@ export class SceneManager {
     }
 
     if (activeCar) {
+      this.trackGroup?.userData?.updatePropsVisibility?.(activeCar.x, activeCar.z);
+      this.trackGroup?.userData?.updateWater?.(renderDt);
+      const activePose = computeInterpolatedPose(activeCar, this._activeInterpPose);
       this._setShadowFrustumHalfSize(SCENE_VISUAL_CONFIG.shadow.frustumHalfSize);
       const sunDist = SCENE_VISUAL_CONFIG.shadow.lightDistance;
+      // Texel-snap a 0.5 m per stabilizzare i bordi delle ombre ed evitare shimmering in movimento
+      const snapX = Math.round(activePose.x * 2) * 0.5;
+      const snapY = Math.round((activePose.y || 0) * 2) * 0.5;
+      const snapZ = Math.round(activePose.z * 2) * 0.5;
       this.sunLight.position.set(
-        activeCar.x + this._sunDir.x * sunDist,
-        (activeCar.y || 0) + Math.max(0.22, this._sunDir.y) * sunDist,
-        activeCar.z + this._sunDir.z * sunDist
+        snapX + this._sunDir.x * sunDist,
+        snapY + Math.max(0.22, this._sunDir.y) * sunDist,
+        snapZ + this._sunDir.z * sunDist
       );
-      this.sunLight.target.position.set(activeCar.x, activeCar.y || 0, activeCar.z);
+      this.sunLight.target.position.set(snapX, snapY, snapZ);
       this.sunLight.target.updateMatrixWorld();
       this.cameraController.update(
         activeCar,
         this.carMeshes.get(followedCarId),
         renderDt,
-        this.trackSurface
+        this.trackSurface,
+        activePose
       );
     }
 
@@ -1561,7 +1612,7 @@ export class SceneManager {
       this.nightSky?.update(this.camera, this._nightElapsedSec);
       if (activeCar) {
         if (this.moonLight && this.nightSky) {
-          const moonDir = this.nightSky.getMoonDirection();
+          const moonDir = this.nightSky.getMoonDirection(this._tmpMoonDir);
           this.moonLight.position.set(
             activeCar.x + moonDir.x * 220,
             activeCar.y + moonDir.y * 220,
@@ -1645,6 +1696,8 @@ export class SceneManager {
     this._nightComposer = null;
     this._disposeTrackPbr?.();
     this._disposeTrackPbr = null;
+    this.garageScene?.dispose?.();
+    this.trophyMuseumScene?.dispose?.();
     for (const carModel of this.carMeshes.values()) {
       carModel?.dispose?.();
     }

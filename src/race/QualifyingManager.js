@@ -8,6 +8,10 @@ import { F1_2026_DRIVERS, F1_2026_TEAMS } from '../config/f1_2026_data.js';
 import { getDifficultyConfig } from '../config/difficulty.js';
 import { formatLapTime } from './TimingSystem.js';
 
+const _driverByIdMap = new Map(F1_2026_DRIVERS.map((d) => [d.id, d]));
+const _qualiCarsByDriverScratch = new Map();
+const _qualiEntriesScratch = [];
+
 export const QUALIFYING_STAGES = {
   Q1: {
     id: 'Q1',
@@ -141,7 +145,12 @@ export function computeSimulatedQualifyingLap(driverId, car, worldState, stageIn
   const isRain = worldState.weather === 'rain' && diff.rainPhysicsEnabled !== false;
 
   const sectorSum = worldState.sessionTiming?.overallBestSectors?.reduce((s, v) => s + v, 0);
-  const baseRefLap = Number.isFinite(sectorSum) && sectorSum > 65 ? Math.min(108, Math.max(68, sectorSum)) : 81.2;
+  const trackLen = worldState.trackSurface?.totalLength || 5200;
+  const minTrackLap = Math.max(48.0, (trackLen / 5200) * 66.0);
+  const baseRefLap =
+    Number.isFinite(sectorSum) && sectorSum > 45
+      ? Math.min(115, Math.max(minTrackLap, sectorSum))
+      : Math.max(minTrackLap, (trackLen / 5200) * 81.2);
 
   const stageFactor = stageIndex === 0 ? 1.006 : stageIndex === 1 ? 1.001 : 0.996;
   const perfSpread = (0.98 - rawPerf) * 28.0; // ~0.1s..3.2s tra top team e fondo griglia
@@ -150,21 +159,28 @@ export function computeSimulatedQualifyingLap(driverId, car, worldState, stageIn
   const difficultyPace = 1.0 / Math.max(0.75, botPace);
 
   return Math.max(
-    72.0,
+    minTrackLap,
     (baseRefLap * stageFactor + perfSpread + jitter) * weatherFactor * difficultyPace
   );
 }
 
 function buildQualifyingStandings(worldState, qualifyingState) {
   const stage = QUALIFYING_STAGES[qualifyingState.stageId] || QUALIFYING_STAGES.Q1;
-  const carsByDriverId = new Map();
-  for (const car of Object.values(worldState.cars)) {
+  const carsByDriverId = _qualiCarsByDriverScratch;
+  carsByDriverId.clear();
+  const carsMap = worldState.cars;
+  for (const id in carsMap) {
+    const car = carsMap[id];
     carsByDriverId.set(car.driverId ?? car.id, car);
   }
 
-  const entries = qualifyingState.activeDriverIds.map((driverId) => {
+  const activeIds = qualifyingState.activeDriverIds;
+  const entries = _qualiEntriesScratch;
+  entries.length = activeIds.length;
+  for (let i = 0; i < activeIds.length; i++) {
+    const driverId = activeIds[i];
     const car = carsByDriverId.get(driverId) || null;
-    const driver = F1_2026_DRIVERS.find((d) => d.id === driverId);
+    const driver = _driverByIdMap.get(driverId);
     const team = driver ? F1_2026_TEAMS[driver.teamId] : null;
     const bestLapTime = car?.timing?.bestLapTime ?? null;
     const perf = car?.skillFactor ?? ((driver?.skill ?? 0.94) * (team?.pace ?? 0.96));
@@ -173,26 +189,29 @@ function buildQualifyingStandings(worldState, qualifyingState) {
     const customName = isPlayerDriver ? worldState.sessionConfig?.playerCustomName : null;
     const customCode = isPlayerDriver ? worldState.sessionConfig?.playerCustomCode : null;
 
-    return {
-      car,
-      id: car?.id ?? `bot_${driverId}`,
-      driverId,
-      code:
-        car?.code ??
-        (isPlayerDriver && customCode ? `${customCode}*` : driver?.code ?? driverId.slice(0, 3).toUpperCase()),
-      driverName: car?.driverName ?? customName ?? driver?.name ?? driverId,
-      driverNumber: car?.driverNumber ?? driver?.number ?? 1,
-      teamId: car?.teamId ?? driver?.teamId ?? 'ferrari',
-      teamName: car?.teamName ?? team?.name ?? 'F1 Team',
-      color: car?.color ?? team?.primaryColor ?? '#38bdf8',
-      isBot: car ? Boolean(car.isBot) : driverId !== qualifyingState.playerDriverId,
-      bestLapTime,
-      completedLaps: car?.timing?.completedLaps ?? 0,
-      trackLimitsCount: car?.timing?.trackLimitsCount ?? 0,
-      currentLapInvalidated: Boolean(car?.timing?.currentLapInvalidated),
-      perf,
-    };
-  });
+    let entry = entries[i];
+    if (!entry) {
+      entry = {};
+      entries[i] = entry;
+    }
+    entry.car = car;
+    entry.id = car?.id ?? `bot_${driverId}`;
+    entry.driverId = driverId;
+    entry.code =
+      car?.code ??
+      (isPlayerDriver && customCode ? `${customCode}*` : driver?.code ?? driverId.slice(0, 3).toUpperCase());
+    entry.driverName = car?.driverName ?? customName ?? driver?.name ?? driverId;
+    entry.driverNumber = car?.driverNumber ?? driver?.number ?? 1;
+    entry.teamId = car?.teamId ?? driver?.teamId ?? 'ferrari';
+    entry.teamName = car?.teamName ?? team?.name ?? 'F1 Team';
+    entry.color = car?.color ?? team?.primaryColor ?? '#38bdf8';
+    entry.isBot = car ? Boolean(car.isBot) : driverId !== qualifyingState.playerDriverId;
+    entry.bestLapTime = bestLapTime;
+    entry.completedLaps = car?.timing?.completedLaps ?? 0;
+    entry.trackLimitsCount = car?.timing?.trackLimitsCount ?? 0;
+    entry.currentLapInvalidated = Boolean(car?.timing?.currentLapInvalidated);
+    entry.perf = perf;
+  }
 
   entries.sort((a, b) => {
     const hasA = a.bestLapTime !== null;
@@ -203,8 +222,14 @@ function buildQualifyingStandings(worldState, qualifyingState) {
   });
 
   const leaderBest = entries[0]?.bestLapTime ?? null;
+  if (!Array.isArray(qualifyingState.standings)) {
+    qualifyingState.standings = [];
+  }
+  const standings = qualifyingState.standings;
+  standings.length = entries.length;
 
-  return entries.map((entry, idx) => {
+  for (let idx = 0; idx < entries.length; idx++) {
+    const entry = entries[idx];
     const pos = idx + 1;
     const ps = entry.car?.pitState || null;
     let gapToLeader = 'IN PISTA';
@@ -228,27 +253,32 @@ function buildQualifyingStandings(worldState, qualifyingState) {
       entry.car.gapToLeader = gapToLeader;
     }
 
-    return {
-      id: entry.id,
-      driverId: entry.driverId,
-      position: pos,
-      code: entry.code,
-      driverName: entry.driverName,
-      driverNumber: entry.driverNumber,
-      teamId: entry.teamId,
-      teamName: entry.teamName,
-      color: entry.color,
-      isBot: entry.isBot,
-      bestLapTime: entry.bestLapTime,
-      completedLaps: entry.completedLaps,
-      trackLimitsCount: entry.trackLimitsCount,
-      penaltySeconds: 0,
-      currentLapInvalidated: entry.currentLapInvalidated,
-      gapToLeader,
-      inEliminationZone: stage.advanceCount < stage.activeCount && pos > stage.advanceCount,
-      stageEliminated: qualifyingState.stageId,
-    };
-  });
+    let row = standings[idx];
+    if (!row) {
+      row = {};
+      standings[idx] = row;
+    }
+    row.id = entry.id;
+    row.driverId = entry.driverId;
+    row.position = pos;
+    row.code = entry.code;
+    row.driverName = entry.driverName;
+    row.driverNumber = entry.driverNumber;
+    row.teamId = entry.teamId;
+    row.teamName = entry.teamName;
+    row.color = entry.color;
+    row.isBot = entry.isBot;
+    row.bestLapTime = entry.bestLapTime;
+    row.completedLaps = entry.completedLaps;
+    row.trackLimitsCount = entry.trackLimitsCount;
+    row.penaltySeconds = 0;
+    row.currentLapInvalidated = entry.currentLapInvalidated;
+    row.gapToLeader = gapToLeader;
+    row.inEliminationZone = stage.advanceCount < stage.activeCount && pos > stage.advanceCount;
+    row.stageEliminated = qualifyingState.stageId;
+  }
+
+  return standings;
 }
 
 function isCarParkedInBox(car) {
@@ -446,11 +476,11 @@ export function finalizeQualifyingStage(
       stageEliminated: 'Q1',
     }));
     q.nextActiveDriverIds = q.standings.slice(0, 16).map((row) => row.driverId);
-    if (q.eliminatedAfterQ1.some((row) => row.driverId === q.playerDriverId)) {
+    const humanIds = q.humanDriverIds || [q.playerDriverId];
+    if (q.eliminatedAfterQ1.some((row) => humanIds.includes(row.driverId))) {
       q.playerEliminated = true;
       q.playerEliminatedInStage = 'Q1';
     }
-    const humanIds = q.humanDriverIds || [q.playerDriverId];
     q.allHumansEliminated = humanIds.every((id) => !q.nextActiveDriverIds.includes(id));
     q.status = 'stage_complete';
   } else if (q.stageId === 'Q2') {
@@ -460,11 +490,11 @@ export function finalizeQualifyingStage(
       stageEliminated: 'Q2',
     }));
     q.nextActiveDriverIds = q.standings.slice(0, 10).map((row) => row.driverId);
-    if (q.eliminatedAfterQ2.some((row) => row.driverId === q.playerDriverId)) {
+    const humanIds = q.humanDriverIds || [q.playerDriverId];
+    if (q.eliminatedAfterQ2.some((row) => humanIds.includes(row.driverId))) {
       q.playerEliminated = true;
       q.playerEliminatedInStage = 'Q2';
     }
-    const humanIds = q.humanDriverIds || [q.playerDriverId];
     q.allHumansEliminated = humanIds.every((id) => !q.nextActiveDriverIds.includes(id));
     q.status = 'stage_complete';
   } else {

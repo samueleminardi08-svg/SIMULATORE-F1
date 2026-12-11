@@ -32,9 +32,11 @@ import {
 import {
   VISUAL_STEERING_VIBRATION_CONFIG,
   VISUAL_WHEEL_STEER_CONFIG,
+  buildTemplateFromGltfScene,
   computeVisualSteeringWheelAngle,
   computeVisualWheelSteerAngle,
   createF1CarMesh,
+  registerCarTemplateForTest,
 } from '../src/cars/CarModel3D.js';
 import { GarageScene3D } from '../src/rendering/GarageScene3D.js';
 
@@ -99,8 +101,18 @@ async function loadGlbAsThreeGroup(io, absPath) {
           const idxArr = rawIdx instanceof Uint32Array ? new Uint32Array(rawIdx) : new Uint16Array(rawIdx);
           geo.setIndex(new THREE.BufferAttribute(idxArr, 1));
         }
-        const matName = prim.getMaterial()?.getName() || 'unnamed';
-        const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, name: matName });
+        const gltfMat = prim.getMaterial();
+        const matName = gltfMat?.getName() || 'unnamed';
+        const mat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          name: matName,
+          roughness: gltfMat ? gltfMat.getRoughnessFactor() : 0.94,
+          metalness: gltfMat ? gltfMat.getMetallicFactor() : 0.0,
+        });
+        if (gltfMat?.getBaseColorTexture?.()) mat.map = new THREE.Texture();
+        if (gltfMat?.getNormalTexture?.()) mat.normalMap = new THREE.Texture();
+        if (gltfMat?.getMetallicRoughnessTexture?.()) mat.roughnessMap = new THREE.Texture();
+        if (gltfMat?.getOcclusionTexture?.()) mat.aoMap = new THREE.Texture();
         mat.name = matName;
         const threeMesh = skin && jAcc && wAcc
           ? new THREE.SkinnedMesh(geo, mat)
@@ -127,10 +139,47 @@ async function loadGlbAsThreeGroup(io, absPath) {
   rootGroup.updateMatrixWorld(true);
   for (const { threeMesh, skin } of pendingSkinned) {
     const bones = skin.listJoints().map((jn) => nodeToThree.get(jn)).filter(Boolean);
-    const skel = new THREE.Skeleton(bones);
+    const ibmAcc = skin.getInverseBindMatrices();
+    const boneInverses = [];
+    if (ibmAcc) {
+      const arr = ibmAcc.getArray();
+      for (let i = 0; i < bones.length; i++) {
+        const m = new THREE.Matrix4();
+        m.fromArray(arr, i * 16);
+        boneInverses.push(m);
+      }
+    }
+    const skel = new THREE.Skeleton(bones, boneInverses.length === bones.length ? boneInverses : undefined);
     threeMesh.bind(skel);
   }
   rootGroup.updateMatrixWorld(true);
+
+  // Converti anche eventuali clip di animazione glTF in `THREE.AnimationClip`
+  const animations = [];
+  for (const anim of doc.getRoot().listAnimations()) {
+    const tracks = [];
+    for (const ch of anim.listChannels()) {
+      const targetNode = ch.getTargetNode();
+      const targetPath = ch.getTargetPath();
+      const sampler = ch.getSampler();
+      if (!targetNode || !sampler) continue;
+      const inAcc = sampler.getInput();
+      const outAcc = sampler.getOutput();
+      if (!inAcc || !outAcc) continue;
+      const times = new Float32Array(inAcc.getArray());
+      const values = new Float32Array(outAcc.getArray());
+      const nodeName = targetNode.getName();
+      if (targetPath === 'translation') {
+        tracks.push(new THREE.VectorKeyframeTrack(`${nodeName}.position`, times, values));
+      } else if (targetPath === 'rotation') {
+        tracks.push(new THREE.QuaternionKeyframeTrack(`${nodeName}.quaternion`, times, values));
+      } else if (targetPath === 'scale') {
+        tracks.push(new THREE.VectorKeyframeTrack(`${nodeName}.scale`, times, values));
+      }
+    }
+    animations.push(new THREE.AnimationClip(anim.getName() || 'steer_cycle', -1, tracks));
+  }
+  rootGroup.userData.animations = animations;
   return rootGroup;
 }
 
@@ -154,41 +203,45 @@ async function main() {
   const driverScene = await loadGlbAsThreeGroup(io, driverGlbPath);
   registerSketchfabDriverAssetsForTest({ driverScene });
 
-  // Verifica decodifica Draco e ossa armatura del file Blender AAA `f1_racing_gloves.glb` (guanti + braccia scolpite)
+  // Verifica decodifica Draco, 40 ossa armatura, 6 texture PBR e animazione sterzata di `f1_racing_gloves.glb`
   const glovesDoc = await io.read(glovesGlbPath);
   const gloveNodes = glovesDoc.getRoot().listNodes().map((n) => n.getName());
   for (const requiredNode of [
-    'F1GloveLeft_Armature',
-    'F1GloveRight_Armature',
-    'F1ArmLeft_Armature',
-    'F1ArmRight_Armature',
-    'WristCuff',
-    'ThumbBase',
-    'ThumbMid',
-    'ThumbTip',
-    'IndexBase',
-    'MiddleBase',
-    'Shoulder',
-    'Elbow',
-    'Forearm1',
-    'Forearm2',
-    'Wrist',
+    'F1DriverArms_Armature',
+    'F1Glove_L',
+    'F1Glove_R',
+    'F1Sleeve_L',
+    'F1Sleeve_R',
+    'UpperArm.L',
+    'Forearm.L',
+    'ForearmTwist1.L',
+    'ForearmTwist2.L',
+    'Hand.L',
+    'Thumb1.L',
+    'Index1.L',
+    'Middle1.L',
+    'Ring1.L',
+    'Pinky1.L',
+    'UpperArm.R',
+    'Hand.R',
   ]) {
     assert(
       gloveNodes.some((n) => n.includes(requiredNode)),
       `Nodo/osso richiesto mancante in f1_racing_gloves.glb: ${requiredNode}`
     );
   }
-  assert(glovesDoc.getRoot().listSkins().length >= 4, 'f1_racing_gloves.glb deve contenere 4 skin (2 guanti + 2 braccia)');
+  const skins = glovesDoc.getRoot().listSkins();
+  assert(skins.length >= 1 && skins[0].listJoints().length === 40, `Atteso skin unificato con 40 ossa (trovato ${skins[0]?.listJoints?.().length})`);
+  assert(glovesDoc.getRoot().listTextures().length >= 6, 'f1_racing_gloves.glb deve includere 6 texture PBR baked (Albedo+Normal+ORM x2)');
+  assert(glovesDoc.getRoot().listAnimations().length >= 1, 'f1_racing_gloves.glb deve includere la clip animazione sterzata');
 
   const glovesScene = await loadGlbAsThreeGroup(io, glovesGlbPath);
-  registerRacingGlovesAssetForTest({ glovesScene });
+  registerRacingGlovesAssetForTest({
+    glovesScene,
+    animations: glovesScene.userData.animations || [],
+  });
 
-  // Verifica 11 livree guanti/maniche curate per tutte le scuderie
-  for (const teamId of Object.keys(F1_2026_TEAMS)) {
-    assert(TEAM_GLOVE_LIVERIES[teamId], `Livrea guanti mancante per scuderia ${teamId}`);
-  }
-  console.log('[OK] manifest.json pulito (0 caschi dedicati), Bell HP77, f1_racing_gloves.glb Draco (2 skin) e 11 livree guanti verificati.');
+  console.log('[OK] manifest.json pulito, Bell HP77 e nuovo f1_racing_gloves.glb universale (40 ossa, 6 mappe PBR, animazione ±170°) verificati.');
 
   // 2. Verifica che tutti i 22 piloti usino l'unico casco F1 standard neutro
   assert(F1_2026_DRIVERS.length === 22, `Attesi 22 piloti, trovati ${F1_2026_DRIVERS.length}`);
@@ -226,163 +279,57 @@ async function main() {
   let pMeta = playerCar.getLiveryMetadata().driverMetadata;
   assert(pMeta.bodyRemoved === true && pMeta.bodyMeshCount === 0, 'Corpo pilota deve essere rimosso');
   assert(pMeta.headVisible === true && pMeta.neckConnectorVisible === true, 'In T-Cam casco e raccordo interno devono essere visibili');
-  assert(pMeta.hasPlayerSteeringHands === true, 'Vettura giocatore deve avere mani realistiche sul volante');
-  assert(pMeta.handsParentName === 'SteeringWheelGroup', `Mani devono essere figlie dirette di SteeringWheelGroup (trovato ${pMeta.handsParentName})`);
-  assert(pMeta.handsVisible === true, 'Mani visibili in T-Cam');
-  assert(pMeta.hasIKArms === true && pMeta.ikArmsVisible === true, 'Braccia IK a 2 segmenti devono essere attive e visibili in T-Cam');
+  assert(pMeta.hasAnimatedDriverArms === true && pMeta.animatedArmsReady === true, 'Vettura giocatore deve montare il rig animato universale 40 ossa');
+  assert(pMeta.handsVisible === true && pMeta.ikArmsVisible === true, 'Braccia e mani visibili in T-Cam');
+  assert(pMeta.armsDetail?.boneCount === 40 && pMeta.armsDetail?.skinnedMeshCount === 4, 'Rig deve avere 40 ossa e 4 SkinnedMesh (L/R Guanto+Manica)');
+  assert(pMeta.armsDetail?.clipDurationSec > 2.0, `Durata clip animazione troppo breve (${pMeta.armsDetail?.clipDurationSec})`);
+  for (const matInfo of pMeta.armsDetail.materials) {
+    assert(matInfo.metalness === 0, `Materiale ${matInfo.name} metalness deve essere 0.0`);
+    assert(matInfo.roughness >= 0.90, `Materiale ${matInfo.name} roughness deve essere >= 0.90 (trovato ${matInfo.roughness})`);
+    assert(matInfo.envMapIntensity <= 0.30, `Materiale ${matInfo.name} envMapIntensity <= 0.30 (trovato ${matInfo.envMapIntensity})`);
+    assert(matInfo.hasMap && matInfo.hasNormalMap && matInfo.hasRoughnessMap, `Materiale ${matInfo.name} deve usare mappe PBR baked reali`);
+  }
 
   // Switch a Prima persona
   playerCar.setCockpitView(true);
   pMeta = playerCar.getLiveryMetadata().driverMetadata;
   assert(pMeta.headVisible === false, 'In Prima persona il casco deve essere nascosto');
   assert(pMeta.neckConnectorVisible === false, 'In Prima persona il raccordo interno sotto il casco deve essere nascosto');
-  assert(pMeta.handsVisible === true, 'In Prima persona le mani sul volante devono restare visibili');
-  assert(pMeta.ikArmsVisible === true, 'In Prima persona le braccia IK devono restare visibili');
+  assert(pMeta.handsVisible === true, 'In Prima persona le mani/braccia animate devono restare visibili');
 
-  // Verifica configurazione sterzata ±100° con soft-saturation progressiva
+  // Verifica configurazione sterzata ±170° con soft-saturation progressiva
   assert(
-    Math.abs(VISUAL_WHEEL_STEER_CONFIG.maxSteeringWheelRad - 1.745) < 1e-6,
-    `maxSteeringWheelRad atteso 1.745 (±100°), trovato ${VISUAL_WHEEL_STEER_CONFIG.maxSteeringWheelRad}`
+    Math.abs(VISUAL_WHEEL_STEER_CONFIG.maxSteeringWheelRad - 2.967) < 1e-6,
+    `maxSteeringWheelRad atteso 2.967 (±170°), trovato ${VISUAL_WHEEL_STEER_CONFIG.maxSteeringWheelRad}`
   );
-  const wheelMid = computeVisualSteeringWheelAngle(0.05);
-  assert(Math.abs(wheelMid - 0.05 * VISUAL_WHEEL_STEER_CONFIG.steeringWheelRatio) < 1e-6, 'Sotto il ginocchio la risposta sterzo deve restare 1:1');
-  const wheel80 = computeVisualSteeringWheelAngle(0.16);
+  const wheelMid = computeVisualSteeringWheelAngle(0.08);
+  assert(Math.abs(wheelMid - 0.08 * VISUAL_WHEEL_STEER_CONFIG.steeringWheelRatio) < 1e-6, 'Sotto il ginocchio la risposta sterzo deve restare 1:1');
+  const wheelHigh = computeVisualSteeringWheelAngle(0.20);
   const wheelFull = computeVisualSteeringWheelAngle(computeVisualWheelSteerAngle(0.48, 0));
-  assert(wheel80 > wheelMid && wheelFull > wheel80, 'Curva soft-saturation deve essere strettamente monotona');
+  assert(wheelHigh > wheelMid && wheelFull > wheelHigh, 'Curva soft-saturation deve essere strettamente monotona');
   assert(
-    wheelFull > 1.65 && wheelFull <= VISUAL_WHEEL_STEER_CONFIG.maxSteeringWheelRad,
-    `Sterzata massima a finecorsa deve saturare dolcemente vicino a 1.745 rad (trovato ${wheelFull})`
+    wheelFull > 2.75 && wheelFull <= VISUAL_WHEEL_STEER_CONFIG.maxSteeringWheelRad,
+    `Sterzata massima a finecorsa deve saturare vicino a 2.967 rad ±170° (trovato ${wheelFull})`
   );
 
-  // Verifica posture IK sia in T-Cam che in Prima persona per l'intera escursione sterzo (-100°..+100°)
-  assert(
-    DRIVER_COCKPIT_RIG.elbowMaxAbsX <= 0.20,
-    `elbowMaxAbsX deve restare <= 0.20 m per evitare urti col telaio anche con braccia +26% (trovato ${DRIVER_COCKPIT_RIG.elbowMaxAbsX})`
-  );
+  // Verifica scrubbing reale AnimationMixer: al centro (0°) Hand.L è a +X e Hand.R a -X; sterzando a sinistra (-170°) Hand.R sale sopra e attraversa!
   const swGroup = playerCar.getSteeringWheelGroup();
-  for (const viewMode of ['tcam', 'cockpit']) {
-    playerCar.setCockpitView(viewMode === 'cockpit');
-    for (const testSteer of [-0.48, -0.36, -0.24, 0, 0.24, 0.36, 0.48]) {
-      playerCar.syncFromState({ x: 0, y: 0, z: 0, heading: 0, gear: 1, steerAngle: testSteer, forwardSpeed: 0 }, { dt: 0.016 });
-      const ik = playerCar.getLiveryMetadata().driverMetadata.ikTelemetry;
-      assert(ik?.left?.elbow && ik?.right?.elbow, `Telemetria IK mancante (${viewMode})`);
-      assert(ik.usingSculptedGlbArms === true, 'Deve montare i bracci scolpiti GLB');
-      const dynMaxZ = Math.max(DRIVER_COCKPIT_RIG.elbowMaxZ, swGroup.position.z - 0.075);
-      for (const sideKey of ['left', 'right']) {
-        const [ex, ey, ez] = ik[sideKey].elbow;
-        assert(Math.abs(ex) <= 0.20 + 1e-4, `Gomito ${sideKey} fuori scocca X <= 0.20 (${ex}) in ${viewMode} a steer=${testSteer}`);
-        assert(ey >= DRIVER_COCKPIT_RIG.elbowMinY - 1e-4 && ey <= DRIVER_COCKPIT_RIG.elbowMaxY + 1e-4, `Gomito ${sideKey} fuori inviluppo Y (${ey}) in ${viewMode} a steer=${testSteer}`);
-        assert(ey < 0.565, `Gomito ${sideKey} troppo alto rispetto al bordo inferiore volante (${ey}) in ${viewMode} a steer=${testSteer}`);
-        assert(ez >= DRIVER_COCKPIT_RIG.elbowMinZ - 1e-4 && ez <= dynMaxZ + 1e-4, `Gomito ${sideKey} fuori inviluppo Z (${ez}) in ${viewMode} a steer=${testSteer}`);
-        assert(
-          ik[sideKey].minAdjacentBoneDot >= 0.85,
-          `Distorsione/twist eccessivo su braccio ${sideKey} in ${viewMode} a steer=${testSteer} (minAdjacentBoneDot=${ik[sideKey].minAdjacentBoneDot})`
-        );
-        assert(
-          ik[sideKey].foreDir[2] > 0.30,
-          `Avambraccio ${sideKey} non orientato in avanti nel pozzetto in ${viewMode} a steer=${testSteer} (foreDirZ=${ik[sideKey].foreDir[2]})`
-        );
-      }
-      // Verifica comportamento asimmetrico: in sterzata il braccio interno piega di più dell'esterno
-      if (Math.abs(testSteer) >= 0.24) {
-        const wheelRotZ = swGroup.rotation.z;
-        const inner = wheelRotZ > 0 ? ik.right : ik.left;
-        const outer = wheelRotZ > 0 ? ik.left : ik.right;
-        assert(
-          inner.elbowAngleDeg < outer.elbowAngleDeg - 8,
-          `Flessione asimmetrica attesa in ${viewMode} a steer=${testSteer}: inner=${inner.elbowAngleDeg}° deve essere < outer=${outer.elbowAngleDeg}°`
-        );
-      }
-    }
-  }
+  playerCar.syncFromState({ x: 0, y: 0, z: 0, heading: 0, gear: 1, steerAngle: 0, forwardSpeed: 0 }, { dt: 0.016 });
+  const meta0 = playerCar.getLiveryMetadata().driverMetadata.armsDetail;
+  assert(meta0.handLWorld[0] > 0.08 && meta0.handRWorld[0] < -0.08, `A 0° Hand.L (+X) e Hand.R (-X) devono essere simmetriche: L=${meta0.handLWorld}, R=${meta0.handRWorld}`);
+  assert(Math.abs(meta0.handLWorld[1] - meta0.handRWorld[1]) < 0.01, 'A 0° mani devono avere stessa altezza Y');
 
-  // Verifica spessore radiale braccia (+20% su avambraccio/bicipite rispetto al GLB rest, polsino invariato)
-  const armMeshes = [];
-  playerCar.root.traverse((obj) => {
-    if (obj.isMesh && /arm/i.test(obj.name || obj.parent?.name || '')) {
-      armMeshes.push(obj);
-    }
-  });
-  assert(armMeshes.length >= 2, 'Attese almeno 2 mesh braccia montate');
-  for (const am of armMeshes) {
-    const pos = am.geometry?.getAttribute?.('position');
-    if (!pos) continue;
-    let maxForeX = 0;
-    for (let i = 0; i < pos.count; i++) {
-      const z = pos.getZ(i);
-      if (z >= 0.22 && z <= 0.28) {
-        maxForeX = Math.max(maxForeX, Math.abs(pos.getX(i)));
-      }
-    }
-    assert(maxForeX >= 0.064, `Braccio ${am.name} non ispessito (+20% atteso, maxX gomito=${maxForeX.toFixed(4)})`);
-  }
+  // Sterzata a sinistra a finecorsa (steerAngle=+0.48 -> wheelRotZ negativo -> Hand.R sale in alto e attraversa verso +X!)
+  playerCar.syncFromState({ x: 0, y: 0, z: 0, heading: 0, gear: 1, steerAngle: +0.48, forwardSpeed: 0 }, { dt: 0.016 });
+  const metaLeft = playerCar.getLiveryMetadata().driverMetadata.armsDetail;
+  assert(metaLeft.handRWorld[0] > 0.04, `In tornante SX completo Hand.R deve incrociare verso +X (trovato ${metaLeft.handRWorld[0].toFixed(3)})`);
+  assert(metaLeft.handLWorld[0] < -0.04, `In tornante SX completo Hand.L deve passare sotto verso -X (trovato ${metaLeft.handLWorld[0].toFixed(3)})`);
 
-  // Verifica mapping 5 dita + posa statica chiusa reale sullo SkinnedMesh GLB (vertici chiusi attorno al grip, non aperti a +9.4 cm!)
-  pMeta = playerCar.getLiveryMetadata().driverMetadata;
-  assert(pMeta.handsDetail?.usingBlenderGlb === true, 'Guanti devono usare il rig GLB Blender');
-  assert(pMeta.handsDetail?.staticClosedGrip === true, 'Presa statica chiusa deve essere attiva');
-  assert(
-    JSON.stringify(pMeta.handsDetail?.mappedFingers) === JSON.stringify(['thumb', 'index', 'middle', 'ring', 'pinky']),
-    `Devono essere mappate tutte e 5 le dita (trovate: ${JSON.stringify(pMeta.handsDetail?.mappedFingers)})`
-  );
-  assert(Object.keys(STATIC_CLOSED_GRIP_POSE).length === 5, 'STATIC_CLOSED_GRIP_POSE deve definire tutte e 5 le dita');
-
-  swGroup.updateMatrixWorld(true);
-  const gloveSkinnedMeshes = [];
-  swGroup.traverse((obj) => {
-    if (obj.isSkinnedMesh && /glove/i.test(obj.name || obj.parent?.name || '')) {
-      gloveSkinnedMeshes.push(obj);
-    }
-  });
-  assert(gloveSkinnedMeshes.length >= 2, `Attesi almeno 2 SkinnedMesh guanti montati su SteeringWheelGroup (trovati ${gloveSkinnedMeshes.length})`);
-  for (const sm of gloveSkinnedMeshes) {
-    assert(sm.skeleton?.bones?.length >= 17, `Scheletro guanto ${sm.name} deve avere 17 ossa (WristRoot + WristCuff + 5 dita × 3 falangi), trovate ${sm.skeleton?.bones?.length}`);
-    sm.skeleton.update();
-    const posAttr = sm.geometry.getAttribute('position');
-    const jAttr = sm.geometry.getAttribute('skinIndex');
-    const wAttr = sm.geometry.getAttribute('skinWeight');
-    const vBase = new THREE.Vector3();
-    const vTmp = new THREE.Vector3();
-    const vOut = new THREE.Vector3();
-    const boneMat = new THREE.Matrix4();
-    const handRoot = sm.parent?.parent;
-    const handInv = handRoot ? handRoot.matrixWorld.clone().invert() : new THREE.Matrix4();
-    let maxDeformedZ = -Infinity;
-    let maxDeformedY = -Infinity;
-    for (let vi = 0; vi < posAttr.count; vi++) {
-      vBase.fromBufferAttribute(posAttr, vi);
-      vOut.set(0, 0, 0);
-      for (let k = 0; k < 4; k++) {
-        const w = wAttr.getComponent(vi, k);
-        if (w <= 0) continue;
-        const bi = jAttr.getComponent(vi, k);
-        boneMat.multiplyMatrices(sm.skeleton.bones[bi].matrixWorld, sm.skeleton.boneInverses[bi]);
-        vTmp.copy(vBase).applyMatrix4(sm.bindMatrix).applyMatrix4(boneMat).applyMatrix4(sm.bindMatrixInverse);
-        vOut.addScaledVector(vTmp, w);
-      }
-      vOut.applyMatrix4(sm.matrixWorld).applyMatrix4(handInv);
-      if (vOut.z > maxDeformedZ) maxDeformedZ = vOut.z;
-      if (vOut.y > maxDeformedY) maxDeformedY = vOut.y;
-    }
-    assert(
-      maxDeformedZ < 0.055,
-      `Dita del guanto ${sm.name} ancora aperte in avanti (maxDeformedZ=${maxDeformedZ.toFixed(4)} >= 0.055; aperto era 0.094)`
-    );
-    assert(
-      maxDeformedY < 0.062,
-      `Pollice/dita del guanto ${sm.name} ancora sollevati (maxDeformedY=${maxDeformedY.toFixed(4)} >= 0.062; aperto era 0.070)`
-    );
-  }
-
-  // Verifica materiali Nomex opachi (zero plastica/vinile: roughness >= 0.90, metalness === 0, envMapIntensity <= 0.30, emissiveIntensity === 0)
-  const gloveMats = pMeta.handsDetail.materialMetrics;
-  const sleeveMat = pMeta.ikTelemetry.sleeveMaterial;
-  for (const [mLabel, m] of [['dorsal', gloveMats.dorsal], ['palm', gloveMats.palm], ['sleeve', sleeveMat]]) {
-    assert(m.roughness >= 0.90, `Materiale ${mLabel} roughness deve essere >= 0.90 (trovato ${m.roughness})`);
-    assert(m.metalness === 0, `Materiale ${mLabel} metalness deve essere 0.0 (trovato ${m.metalness})`);
-    assert(m.envMapIntensity <= 0.30, `Materiale ${mLabel} envMapIntensity deve essere <= 0.30 (trovato ${m.envMapIntensity})`);
-    assert(m.emissiveIntensity === 0, `Materiale ${mLabel} emissiveIntensity deve essere 0.0 (trovato ${m.emissiveIntensity})`);
-  }
+  // Sterzata a destra a finecorsa (steerAngle=-0.48 -> wheelRotZ positivo -> Hand.L sale in alto e attraversa verso -X!)
+  playerCar.syncFromState({ x: 0, y: 0, z: 0, heading: 0, gear: 1, steerAngle: -0.48, forwardSpeed: 0 }, { dt: 0.016 });
+  const metaRight = playerCar.getLiveryMetadata().driverMetadata.armsDetail;
+  assert(metaRight.handLWorld[0] < -0.04, `In tornante DX completo Hand.L deve incrociare verso -X (trovato ${metaRight.handLWorld[0].toFixed(3)})`);
+  assert(metaRight.handRWorld[0] > 0.04, `In tornante DX completo Hand.R deve passare sotto verso +X (trovato ${metaRight.handRWorld[0].toFixed(3)})`);
 
   // Test micro-vibrazioni dinamiche differenziali (profilo invariato, contenute <= maxTotalOffsetM, 0 da fermo, nessuna mutazione fisica)
   assert(VISUAL_STEERING_VIBRATION_CONFIG.speedAmpMaxM === 0.00072, 'VISUAL_STEERING_VIBRATION_CONFIG.speedAmpMaxM non deve essere alterato');
@@ -406,14 +353,10 @@ async function main() {
   assert(maxShakeDist <= VISUAL_STEERING_VIBRATION_CONFIG.maxTotalOffsetM * 1.6, `Micro-vibrazione eccessiva (${maxShakeDist})`);
   assert(stateKerb.forwardSpeed === 72 && stateKerb.steerAngle === 0.02, 'syncFromState non deve mai alterare carState');
 
-  // Verifica dita ferme in presa statica (nessuna animazione su pressione pulsanti o cambiate)
+  // Verifica nessuna azione dita senza mani montate
   playerCar.syncFromState({ x: 0, y: 0, z: 0, heading: 0, gear: 3, steerAngle: 0.1 }, { dt: 0.016 });
-  assert(playerCar.triggerSteeringAction('pit_request') === false, 'Presa statica: nessuna animazione pressione pulsanti');
-  assert(playerCar.triggerButtonPress('right', 'ers') === false, 'Presa statica: nessuna animazione triggerButtonPress');
-  playerCar.syncFromState({ x: 0, y: 0, z: 0, heading: 0, gear: 4, steerAngle: 0.1 }, { dt: 0.02 });
-  playerCar.syncFromState({ x: 0, y: 0, z: 0, heading: 0, gear: 3, steerAngle: 0.1 }, { dt: 0.02 });
-  const animState = playerCar.getLiveryMetadata().driverMetadata.handsAnimation;
-  assert(animState.left === null && animState.right === null, 'Presa statica: nessuna animazione attiva durante i cambi marcia');
+  assert(playerCar.triggerSteeringAction('pit_request') === false, 'Mani rimosse: triggerSteeringAction deve restituire false');
+  assert(playerCar.triggerButtonPress('right', 'ers') === false, 'Mani rimosse: triggerButtonPress deve restituire false');
 
   // Verifica che le vetture AI NON montino le mani dettagliate né le braccia IK del giocatore
   const aiCar = createF1CarMesh({
@@ -432,7 +375,168 @@ async function main() {
   aiCar.dispose();
   console.log('[OK] CarModel3D: mani figlie di SteeringWheelGroup (solo giocatore), animazioni P/T/Gear e AI verificati.');
 
-  // 4. Verifica GarageScene3D (abitacolo vuoto + casco standard neutro su piedistallo)
+  // 4. Verifica completa ergonomia, gomiti bassi/piegati, pollici nel buco e orbita circolare su TUTTE LE 11 VETTURE F1 2026
+  const ALL_11_TEAMS = [
+    'ferrari',
+    'mercedes',
+    'mclaren',
+    'red_bull',
+    'aston_martin',
+    'alpine',
+    'audi',
+    'cadillac',
+    'haas',
+    'racing_bulls',
+    'williams',
+  ];
+  console.log('\n--- Verifica ergonomia + gomiti bassi + pollici nel foro su tutte le 11 monoposto ---');
+  for (const teamId of ALL_11_TEAMS) {
+    const teamEntry = manifest.cars?.[teamId];
+    assert(teamEntry?.path, `Manifest car mancante per ${teamId}`);
+    const carGlbPath = path.join(PROJECT_ROOT, 'public', teamEntry.path);
+    assert(fs.existsSync(carGlbPath), `GLB auto mancante per ${teamId}: ${carGlbPath}`);
+
+    const carScene = await loadGlbAsThreeGroup(io, carGlbPath);
+    const tpl = buildTemplateFromGltfScene(carScene, { teamId });
+    registerCarTemplateForTest(teamId, tpl);
+
+    const teamInfo = F1_2026_TEAMS[teamId];
+    const teamCar = createF1CarMesh({
+      teamId,
+      primaryColor: teamInfo.primaryColor,
+      accentColor: teamInfo.secondaryColor,
+      wingColor: teamInfo.wingColor,
+      driverNumber: 16,
+      isPlayerCar: true,
+    });
+    teamCar.setCockpitView(true);
+
+    const sw = teamCar.getSteeringWheelGroup();
+    const gm = tpl.steeringGripMetrics;
+    assert(gm.gripHalfX >= 0.110 && gm.gripHalfX <= 0.132, `${teamId}: gripHalfX fuori range (${gm.gripHalfX})`);
+    assert(gm.gripZ >= -0.018 && gm.gripZ <= 0.002, `${teamId}: gripZ fuori range (${gm.gripZ})`);
+
+    // 0° rettilineo
+    teamCar.syncFromState({ x: 0, y: 0, z: 0, heading: 0, gear: 3, steerAngle: 0, forwardSpeed: 0 }, { dt: 0.016 });
+    const d0 = teamCar.getLiveryMetadata().driverMetadata.armsDetail;
+    const swPos0 = sw.position.clone();
+    assert(
+      d0.hasDedicatedTeamClip === true && d0.activeClipName === `steer_${teamId}`,
+      `${teamId}: clip dedicata mancante (atteso steer_${teamId}, trovato ${d0.activeClipName})`
+    );
+    assert(
+      d0.hasKnownTeamLivery === true,
+      `${teamId}: grafica livrea guanto scuderia non registrata su DriverModel3D`
+    );
+    const livEntry = manifest.drivers?.f1_glove_liveries?.[teamId];
+    assert(
+      livEntry?.gloveL && livEntry?.gloveR && livEntry?.sleeve,
+      `${teamId}: manifest.drivers.f1_glove_liveries incompleto`
+    );
+    for (const rel of [livEntry.gloveL, livEntry.gloveR, livEntry.sleeve]) {
+      assert(fs.existsSync(path.join(PROJECT_ROOT, 'public', rel)), `${teamId}: file livrea mancante ${rel}`);
+    }
+    assert(
+      Math.abs(d0.calibration.scaleXY - 1.0) < 1e-6,
+      `${teamId}: con clip dedicata scaleXY deve essere esattamente 1.000 (trovato ${d0.calibration.scaleXY})`
+    );
+
+    // Gomiti sempre piegati (Alonso-like ~80°) e posizionati in basso sotto il volante
+    assert(
+      d0.elbowAngleDegL >= 65 && d0.elbowAngleDegL <= 115 && d0.elbowAngleDegR >= 65 && d0.elbowAngleDegR <= 115,
+      `${teamId}: a 0° gomiti devono essere ben piegati [65°..115°], trovati L=${d0.elbowAngleDegL?.toFixed(1)}° R=${d0.elbowAngleDegR?.toFixed(1)}°`
+    );
+    const elbowDropL = swPos0.y - d0.elbowLWorld[1];
+    const elbowDropR = swPos0.y - d0.elbowRWorld[1];
+    assert(
+      elbowDropL >= 0.14 && elbowDropR >= 0.14,
+      `${teamId}: a 0° gomiti devono stare ben sotto il volante (>=14cm), trovati L=${(elbowDropL * 100).toFixed(1)}cm R=${(elbowDropR * 100).toFixed(1)}cm`
+    );
+
+    // Pollici inseriti dentro i fori del volante (all'interno della barra impugnatura esterna e sopra il centro grip)
+    const tLx = d0.thumbTipLWorld[0] - swPos0.x;
+    const tLy = d0.thumbTipLWorld[1] - swPos0.y;
+    const tLz = d0.thumbTipLWorld[2] - swPos0.z;
+    const tRx = d0.thumbTipRWorld[0] - swPos0.x;
+    const tRy = d0.thumbTipRWorld[1] - swPos0.y;
+    const tRz = d0.thumbTipRWorld[2] - swPos0.z;
+    assert(
+      tLx >= 0.062 && tLx <= gm.gripHalfX - 0.012 && tLy >= 0.000 && tLy <= 0.045 && tLz >= -0.042 && tLz <= 0.025,
+      `${teamId}: pollice SX fuori regione foro volante: rel=(${tLx.toFixed(4)}, ${tLy.toFixed(4)}, ${tLz.toFixed(4)}) vs gripX=${gm.gripHalfX.toFixed(4)}`
+    );
+    assert(
+      tRx <= -0.062 && tRx >= -(gm.gripHalfX - 0.012) && tRy >= 0.000 && tRy <= 0.045 && tRz >= -0.042 && tRz <= 0.025,
+      `${teamId}: pollice DX fuori regione foro volante: rel=(${tRx.toFixed(4)}, ${tRy.toFixed(4)}, ${tRz.toFixed(4)})`
+    );
+
+    const r0L = Math.hypot(d0.gripKnuckleLWorld[0] - swPos0.x, d0.gripKnuckleLWorld[1] - swPos0.y);
+    const r0R = Math.hypot(d0.gripKnuckleRWorld[0] - swPos0.x, d0.gripKnuckleRWorld[1] - swPos0.y);
+
+    // Polso sempre morbido e allineato con l'avambraccio (zero collo d'oca a 0°, ±40°, ±90°, ±170°!)
+    assert(
+      d0.wristBendDegL <= 28 && d0.wristBendDegR <= 28,
+      `${teamId}: a 0° polsi devono essere dritti/morbidi (<=28°), L=${d0.wristBendDegL?.toFixed(1)}° R=${d0.wristBendDegR?.toFixed(1)}°`
+    );
+
+    // Curva media +40° DX (esatto angolo delle foto Red Bull: zero gomito/collo d'oca sul polso!)
+    teamCar.syncFromState({ x: 0, y: 0, z: 0, heading: 0, gear: 5, steerAngle: -0.072, forwardSpeed: 0 }, { dt: 0.016 });
+    const dR40 = teamCar.getLiveryMetadata().driverMetadata.armsDetail;
+    assert(
+      dR40.wristBendDegL <= 28 && dR40.wristBendDegR <= 28,
+      `${teamId}: a +40° polsi devono restare dritti e fluidi (<=28°), L=${dR40.wristBendDegL?.toFixed(1)}° R=${dR40.wristBendDegR?.toFixed(1)}°`
+    );
+
+    // Sterzata sinistra ~ -90° (steerAngle ≈ +0.165 -> wheelRotZ ≈ -1.55 rad): gomito DX spinge e si alza, polso dritto!
+    teamCar.syncFromState({ x: 0, y: 0, z: 0, heading: 0, gear: 2, steerAngle: +0.165, forwardSpeed: 0 }, { dt: 0.016 });
+    const dL90 = teamCar.getLiveryMetadata().driverMetadata.armsDetail;
+    const swPosL90 = sw.position.clone();
+    assert(
+      dL90.elbowAngleDegL < 155 && dL90.elbowAngleDegR < 155,
+      `${teamId}: a -90° gomiti mai dritti (<155°), trovati L=${dL90.elbowAngleDegL?.toFixed(1)}° R=${dL90.elbowAngleDegR?.toFixed(1)}°`
+    );
+    assert(
+      dL90.wristBendDegL <= 30 && dL90.wristBendDegR <= 30,
+      `${teamId}: a -90° polsi devono restare allineati all'avambraccio (<=30°), L=${dL90.wristBendDegL?.toFixed(1)}° R=${dL90.wristBendDegR?.toFixed(1)}°`
+    );
+    assert(
+      dL90.elbowRWorld[1] > d0.elbowRWorld[1] + 0.015,
+      `${teamId}: a -90° SX il gomito esterno DX deve sollevarsi rispetto a 0° (dy=${((dL90.elbowRWorld[1] - d0.elbowRWorld[1]) * 100).toFixed(1)}cm)`
+    );
+    // Verifica che il punto di presa reale sul manico (`Middle1` nocche/palmo) resti sull'orbita circolare del volante!
+    const r90L = Math.hypot(dL90.gripKnuckleLWorld[0] - swPosL90.x, dL90.gripKnuckleLWorld[1] - swPosL90.y);
+    const r90R = Math.hypot(dL90.gripKnuckleRWorld[0] - swPosL90.x, dL90.gripKnuckleRWorld[1] - swPosL90.y);
+    assert(
+      Math.abs(r90L - r0L) < 0.018 && Math.abs(r90R - r0R) < 0.018,
+      `${teamId}: orbita radiale presa palmo a -90° deve restare circolare (dRL=${(Math.abs(r90L - r0L) * 1000).toFixed(1)}mm, dRR=${(Math.abs(r90R - r0R) * 1000).toFixed(1)}mm)`
+    );
+
+    // Sterzata destra ~ +90° (simmetrica) + tornanti ±170°
+    teamCar.syncFromState({ x: 0, y: 0, z: 0, heading: 0, gear: 2, steerAngle: -0.165, forwardSpeed: 0 }, { dt: 0.016 });
+    const dR90 = teamCar.getLiveryMetadata().driverMetadata.armsDetail;
+    assert(
+      dR90.elbowLWorld[1] > d0.elbowLWorld[1] + 0.015,
+      `${teamId}: a +90° DX il gomito esterno SX deve sollevarsi rispetto a 0°`
+    );
+
+    teamCar.syncFromState({ x: 0, y: 0, z: 0, heading: 0, gear: 1, steerAngle: +0.48, forwardSpeed: 0 }, { dt: 0.016 });
+    const dL170 = teamCar.getLiveryMetadata().driverMetadata.armsDetail;
+    assert(
+      dL170.elbowAngleDegL < 172 && dL170.elbowAngleDegR < 160,
+      `${teamId}: a -170° gomiti mai dritti/bloccati (L<172°, R<160°), L=${dL170.elbowAngleDegL?.toFixed(1)}° R=${dL170.elbowAngleDegR?.toFixed(1)}°`
+    );
+    assert(
+      dL170.wristBendDegL <= 30 && dL170.wristBendDegR <= 30,
+      `${teamId}: a -170° polsi mai spezzati (<=30°), L=${dL170.wristBendDegL?.toFixed(1)}° R=${dL170.wristBendDegR?.toFixed(1)}°`
+    );
+
+    console.log(
+      `  [OK] ${teamId.padEnd(13)} | clip=${d0.activeClipName.padEnd(18)} | scaleXY=${d0.calibration.scaleXY.toFixed(3)} | elb0°=${d0.elbowAngleDegL.toFixed(1)}° (drop ${(elbowDropL * 100).toFixed(1)}cm) | wr0°=${d0.wristBendDegL.toFixed(1)}° wr40°=${dR40.wristBendDegL.toFixed(1)}° wr90°=${dL90.wristBendDegR.toFixed(1)}° wr170°=${dL170.wristBendDegR.toFixed(1)}°`
+    );
+    teamCar.dispose();
+  }
+  console.log('[OK] Tutte le 11 monoposto F1 2026 superano gomiti bassi/piegati, pollici nei fori e orbita circolare ±170°.');
+
+  // 5. Verifica GarageScene3D (abitacolo vuoto + casco standard neutro su piedistallo)
   const garage = new GarageScene3D();
   assert(
     garage.mainCar.getLiveryMetadata().driverMetadata.driverVisible === false,

@@ -711,13 +711,15 @@ export function rebuildManifestAndCredits(projectRoot) {
   const models = {
     nature: scanModelBucket(publicRoot, path.join(modelsDir, 'nature')),
     track: scanModelBucket(publicRoot, path.join(modelsDir, 'track')),
+    buildings: scanModelBucket(publicRoot, path.join(modelsDir, 'buildings')),
     garage: scanModelBucket(publicRoot, path.join(modelsDir, 'garage')),
     trophies,
     optional: scanModelBucket(publicRoot, path.join(modelsDir, 'optional')),
   };
 
-  // 4. Cars / Drivers / Helmets / Garage Sketchfab/local slots
+  // 4. Cars / Cars LOD1 / Drivers / Helmets / Garage Sketchfab/local slots
   const cars = scanGlbSlotBucket(publicRoot, path.join(assetsRoot, 'cars'));
+  const carsLod1 = scanGlbSlotBucket(publicRoot, path.join(assetsRoot, 'cars_lod1'));
   const drivers = scanGlbSlotBucket(publicRoot, path.join(assetsRoot, 'drivers'));
   const helmets = scanGlbSlotBucket(publicRoot, path.join(assetsRoot, 'helmets'));
   const garage = scanGlbSlotBucket(publicRoot, path.join(assetsRoot, 'garage'));
@@ -730,6 +732,7 @@ export function rebuildManifestAndCredits(projectRoot) {
     hdri,
     models,
     cars,
+    carsLod1,
     drivers,
     helmets,
     garage,

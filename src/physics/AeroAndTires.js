@@ -374,20 +374,21 @@ export function updateAeroAndTires(
       }
     }
   } else {
-    // Asfalto o Pit Lane: pulizia progressiva basata sulla distanza percorsa (~90-160m)
-    const baseCleanDistM = cfg.contaminationCleanDistanceM ?? 125.0;
+    // Asfalto o Pit Lane: pulizia progressiva basata sui metri percorsi / rotolamento (~1.5-3.5s pulizia completa)
+    const baseCleanDistM = cfg.contaminationCleanDistanceM ?? 105.0;
     const rainCleanMult = isRain && rainPhysEnabled ? 1.12 : 1.0;
     const cleanDistM = baseCleanDistM * rainCleanMult;
+    const effectiveCleanDistM = Math.max(rolledDistM, 8.0 * dt);
     // Scivolare/spinnare sull'asfalto spalma lo sporco e rallenta leggermente la pulizia
     const slipCleanEfficiency = clamp(1.0 - clamp(slideIntensity * 0.28, 0, 0.55), 0.42, 1.0);
 
     for (let i = 0; i < WHEEL_KEYS.length; i++) {
       const w = WHEEL_KEYS[i];
       const c = aero.wheelContamination[w];
-      if (c > 0 && rolledDistM > 0) {
+      if (c > 0 && effectiveCleanDistM > 0) {
         const lockCleanMult = aero.wheelLocked[w] ? 0.25 : 1.0;
         const cleanDelta =
-          (rolledDistM / cleanDistM) * (0.55 + 0.75 * c) * slipCleanEfficiency * lockCleanMult;
+          (effectiveCleanDistM / cleanDistM) * (0.55 + 0.75 * c) * slipCleanEfficiency * lockCleanMult;
         const nextC = c - cleanDelta;
         aero.wheelContamination[w] = nextC < 0.004 ? 0 : clamp(nextC, 0, 1);
       }
@@ -442,11 +443,13 @@ export function updateAeroAndTires(
         ? baseSurfGrip * effKerbWeather
         : baseSurfGrip * effWeatherLockup;
 
-    const brakeBiasFront = cfg.brakeBiasFront ?? 0.56;
+    const brakeBiasFront = Number.isFinite(car.brakeBiasFront)
+      ? clamp(car.brakeBiasFront, 0.42, 0.70)
+      : (cfg.brakeBiasFront ?? 0.57);
     const effFrontBias = clamp(
       brakeBiasFront + (cfg.brakeMigrationFront ?? 0.06) * brakePressure,
-      0.52,
-      0.66
+      0.42,
+      0.68
     );
     const frontShare = effFrontBias * 2.0;        // 1.0 = 25% per ruota, 1.24 = 31% per ruota
     const rearShare = (1.0 - effFrontBias) * 2.0; // 0.76 = 19% per ruota
@@ -465,7 +468,7 @@ export function updateAeroAndTires(
     const rearFrictionCircleLong = Math.sqrt(Math.max(0.26, 1.0 - rearLatUtil * rearLatUtil * 0.65));
 
     const hydraulicBase = isBrakingForward
-      ? brakePressure * (0.94 + Math.min(0.24, aero.brakeHoldTime * 0.30)) * (cfg.brakeTorqueScale ?? 0.84)
+      ? Math.pow(brakePressure, 1.15) * (0.94 + Math.min(0.10, aero.brakeHoldTime * 0.12)) * (cfg.brakeTorqueScale ?? 0.62)
       : 0;
 
     const cadenceGrace = difficultyProps?.cadenceAssistGraceTime ?? 0;
@@ -482,6 +485,8 @@ export function updateAeroAndTires(
     const lockSlipThresh = cfg.lockupSlipThreshold ?? 0.42;
     const unlockRatio = cfg.lockupUnlockRatio ?? 0.66;
     const slideMuRatio = cfg.lockupSlideMuRatio ?? 0.74;
+    // Margine oltre il picco mu_peak prima che lo slip diverga (pedale a fondo in rettilineo con gomme in temperatura NON blocca)
+    const overloadMargin = cfg.lockupOverloadMargin ?? 1.08;
     const diffLockMult = difficultyProps?.lockupResistanceMultiplier ?? 1.0;
 
     let minFrontCap = Infinity;
@@ -536,14 +541,15 @@ export function updateAeroAndTires(
         aero.wheelLocked[w] = false;
       } else if (!wasLocked) {
         const demandRatio = wheelDemand / wheelCap;
-        if (demandRatio <= 1.0 || (car.forwardSpeed ?? 0) <= 6.8) {
-          const targetSlip = peakSlip * Math.pow(clamp(demandRatio, 0, 1), 1.35);
+        if (demandRatio <= overloadMargin || (car.forwardSpeed ?? 0) <= 6.8) {
+          // Sotto il picco: slip modulato lungo la curva (cresce fino a ~peakSlip, mai bloccaggio)
+          const targetSlip = peakSlip * Math.pow(clamp(demandRatio / overloadMargin, 0, 1), 1.35);
           slip += (targetSlip - slip) * Math.min(1, 16.0 * dt);
           aero.wheelLocked[w] = false;
         } else {
           // Coppia frenante oltre il picco mu_peak: lo slip esplode verso il bloccaggio
-          const overload = demandRatio - 1.0;
-          const lockAccel = (3.8 + overload * 11.5) * dt;
+          const overload = demandRatio - overloadMargin;
+          const lockAccel = (1.6 + overload * 9.0) * dt;
           slip = clamp(slip + lockAccel, 0, 1.0 + Math.min(0.2, overload * 0.25));
           if (slip >= lockSlipThresh) {
             aero.wheelLocked[w] = true;
@@ -670,11 +676,13 @@ export function updateAeroAndTires(
     const targetAmbient = car.surface === 'grass' ? grassCoolTemp : ambientTemp;
     const surfaceHeatMult = car.surface === 'grass' ? 0.38 : 1.0;
 
+    const totalLockedWheels = (aero.frontLockCount ?? 0) + (aero.rearLockCount ?? 0);
+    const lockedShareGlobal = totalLockedWheels / 4;
     const heatGain =
       (1.35 * vRatio +
         7.8 * cornerLoad * surfaceHeatMult +
         4.5 * brakePressure * vRatio * surfaceHeatMult +
-        (aero.wheelLockup ? 14.0 * aero.lockupIntensity : 0)) *
+        (aero.wheelLockup ? 6.5 * lockedShareGlobal * aero.lockupIntensity : 0)) *
       spec.heatRate *
       dryOnWetHeatBoost;
     const cooling = (aero.tireTempC - targetAmbient) * (0.042 + 0.025 * vRatio) * rainCoolFactor * grassCoolMult;
@@ -719,8 +727,8 @@ export function updateAeroAndTires(
       if (aero.wheelLocked[w] && absSpeed > 6.0) {
         const slip = clamp(aero.wheelSlipRatio[w], 0.4, 1.1);
         const loadRatio = clamp(aero.wheelLoadN[w] / refLoadN, 0.35, 1.8);
-        // Picco termico localizzato sulla ruota bloccata (fino a +25..40°C/s in scivolata ad alta velocità)
-        const localFlashHeat = 26.0 * slip * Math.max(0.25, vRatio) * spec.heatRate * dt;
+        // Picco termico localizzato sulla singola ruota bloccata (flash superficiale fino a +35..48°C/s ad alta velocità)
+        const localFlashHeat = 44.0 * slip * Math.max(0.32, vRatio) * spec.heatRate * dt;
         aero.wheelTempC[w] = clamp(aero.wheelTempC[w] + localFlashHeat, targetAmbient, 165.0);
         // Spiattellamento permanente fino al pit stop
         const flatDelta =

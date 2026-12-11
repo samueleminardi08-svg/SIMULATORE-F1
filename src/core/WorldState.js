@@ -24,7 +24,7 @@ import {
   resolveCarToCarCollisions,
   resolveTrackBarrierCollision,
 } from '../physics/Collisions.js';
-import { createTrackSurface, queryTrackSurface } from '../tracks/TrackSurface.js';
+import { createTrackSurface, queryTrackSurface, queryTrackSurfaceInto, refreshTrackRacingLine } from '../tracks/TrackSurface.js';
 import { DEFAULT_TRACK_ID, getTrackById } from '../tracks/calendar2026/index.js';
 import { computeBotInput } from '../ai/BotController.js';
 import { getDriverProfile } from '../ai/DriverProfiles.js';
@@ -148,6 +148,35 @@ export function getCarTrackRecoveryState(worldState, car) {
     (speed < 5 && headingDot < 0.35);
 
   return { eligible: true, showPrompt, reason };
+}
+
+function cloneCarForSnapshot(car) {
+  const { _cachedTrackQuery, ...rest } = car;
+  return {
+    ...rest,
+    driverProfile: car.driverProfile ? { ...car.driverProfile } : null,
+    pitAutoAlign: car.pitAutoAlign ? { ...car.pitAutoAlign } : null,
+    trackRecoveryAnim: car.trackRecoveryAnim ? { ...car.trackRecoveryAnim } : null,
+    aeroTire: car.aeroTire
+      ? {
+          ...car.aeroTire,
+          wheelHealth: car.aeroTire.wheelHealth ? { ...car.aeroTire.wheelHealth } : null,
+          wheelTempC: car.aeroTire.wheelTempC ? { ...car.aeroTire.wheelTempC } : null,
+          wheelLocked: car.aeroTire.wheelLocked ? { ...car.aeroTire.wheelLocked } : null,
+          wheelSlipRatio: car.aeroTire.wheelSlipRatio ? { ...car.aeroTire.wheelSlipRatio } : null,
+          wheelLoadN: car.aeroTire.wheelLoadN ? { ...car.aeroTire.wheelLoadN } : null,
+          wheelContamination: car.aeroTire.wheelContamination ? { ...car.aeroTire.wheelContamination } : null,
+          wheelFlatSpot: car.aeroTire.wheelFlatSpot ? { ...car.aeroTire.wheelFlatSpot } : null,
+        }
+      : null,
+    suspension: car.suspension
+      ? {
+          ...car.suspension,
+          wheelOffsetY: [...car.suspension.wheelOffsetY],
+        }
+      : null,
+    timing: cloneCarTiming(car.timing),
+  };
 }
 
 function cloneQualifyingState(qualifyingState) {
@@ -361,10 +390,25 @@ export class WorldState {
   }
 
   /**
+   * Aggiorna la traiettoria ideale della pista corrente se la telemetria JSON è stata caricata asincronamente.
+   * @param {string} trackId
+   * @param {object | null} [realRacelineData]
+   */
+  refreshTrackRacingLine(trackId, realRacelineData = null) {
+    if (!this.trackSurface || (trackId && this.trackData?.id !== trackId)) return false;
+    refreshTrackRacingLine(this.trackSurface, realRacelineData);
+    return true;
+  }
+
+  /**
    * Registra una nuova vettura nello stato della simulazione.
    */
   spawnCar(id, startTransform, meta = {}) {
     const carState = createInitialCarState(id, startTransform, meta);
+    carState.prevX = carState.x;
+    carState.prevY = carState.y;
+    carState.prevZ = carState.z;
+    carState.prevHeading = carState.heading;
     const finishLine = this.trackData?.startTransform ?? { x: 0, z: 0 };
     carState.timing = this.trackSurface
       ? createCarTimingState(this.trackSurface, startTransform, finishLine)
@@ -925,9 +969,10 @@ export class WorldState {
     if (!q) {
       return { approvedCount: 0, requiredCount: 0, executed: false, action };
     }
-    if (action === 'all') {
-      q.skipVotes.requestedAction = 'all';
-    } else if (!q.skipVotes.requestedAction) {
+    if (!q.skipVotes.requestedAction) {
+      q.skipVotes.requestedAction = action === 'all' ? 'all' : 'stage';
+    } else if (action === 'stage' && q.skipVotes.requestedAction === 'all') {
+      // Un voto esplicito 'stage' non viene mai forzato silenziosamente a 'all'
       q.skipVotes.requestedAction = 'stage';
     }
 
@@ -1251,6 +1296,10 @@ export class WorldState {
       carState.y = anim.targetY;
       carState.z = anim.targetZ;
       carState.heading = anim.targetHeading;
+      carState.prevX = anim.targetX;
+      carState.prevY = anim.targetY;
+      carState.prevZ = anim.targetZ;
+      carState.prevHeading = anim.targetHeading;
       carState.steerAngle = 0;
       carState.surface = 'asphalt';
       carState.collidingWithBarrier = false;
@@ -1302,7 +1351,12 @@ export class WorldState {
     ) {
       updateRaceState(this, dt, localPlayerId);
       // Durante attesa griglia (10s) e semaforo rosso le vetture restano ferme (consentendo sgasate in Folle)
-      for (const [carId, carState] of Object.entries(this.cars)) {
+      for (const carId in this.cars) {
+        const carState = this.cars[carId];
+        carState.prevX = carState.x;
+        carState.prevY = carState.y;
+        carState.prevZ = carState.z;
+        carState.prevHeading = carState.heading;
         const input = carState.isBot ? null : inputsByCarId[carId];
         const revving = Boolean(input?.forward);
         const targetRpm = revving ? 12400 : CAR_PHYSICS_CONFIG.idleRpm;
@@ -1312,10 +1366,26 @@ export class WorldState {
       return;
     }
 
+    // Registra posa pre-step per interpolazione sub-tick e pre-popola il track query cache
+    // condiviso da BotController radar e CarPhysics (azzerando centinaia di query ridondanti).
+    for (const carId in this.cars) {
+      const carState = this.cars[carId];
+      carState.prevX = carState.x;
+      carState.prevY = carState.y;
+      carState.prevZ = carState.z;
+      carState.prevHeading = carState.heading;
+      if (this.trackSurface) {
+        const qBuf = carState._cachedTrackQuery || (carState._cachedTrackQuery = {});
+        queryTrackSurfaceInto(this.trackSurface, carState.x, carState.z, carState.trackSampleIndex, qBuf);
+        carState.trackSampleIndex = qBuf.sampleIndex;
+      }
+    }
+
     // 1. Gestione stati box / uscita semi-automatica / parcheggio automatico (Step 3)
     const pitHandledCars = updatePitLaneManager(this, inputsByCarId, dt, localPlayerId);
 
-    for (const [carId, carState] of Object.entries(this.cars)) {
+    for (const carId in this.cars) {
+      const carState = this.cars[carId];
       if ((carState.resetToTrackCooldown ?? 0) > 0) {
         carState.resetToTrackCooldown = Math.max(0, carState.resetToTrackCooldown - dt);
       }
@@ -1327,13 +1397,10 @@ export class WorldState {
       let carInput;
       if (carState.isBot) {
         carInput = computeBotInput(carState, this);
-        if (carState.raceFinished) {
-          // Giro di rientro lento dopo la bandiera a scacchi
-          carInput = {
-            ...carInput,
-            forward: carState.forwardSpeed < 24,
-            backward: carState.forwardSpeed > 28,
-          };
+        if (carState.raceFinished && carInput) {
+          // Giro di rientro lento dopo la bandiera a scacchi (muta in-place il buffer locale)
+          carInput.forward = carState.forwardSpeed < 24;
+          carInput.backward = carState.forwardSpeed > 28;
         }
       } else {
         carInput = inputsByCarId[carId] || null;
@@ -1379,7 +1446,8 @@ export class WorldState {
     let activeOvertakes = 0;
     let latSum = 0;
     let latCount = 0;
-    for (const [carId, carState] of Object.entries(this.cars)) {
+    for (const carId in this.cars) {
+      const carState = this.cars[carId];
       if (!pitHandledCars.has(carId) && !carState.trackRecoveryAnim) {
         resolveTrackBarrierCollision(carState, this.trackSurface);
       }
@@ -1418,7 +1486,8 @@ export class WorldState {
     if (latCount > 1) {
       const meanLat = latSum / latCount;
       let absDevSum = 0;
-      for (const carState of Object.values(this.cars)) {
+      for (const carId in this.cars) {
+        const carState = this.cars[carId];
         if (
           carState.isBot &&
           carState.pitState !== 'IN_GARAGE' &&
@@ -1441,31 +1510,36 @@ export class WorldState {
   }
 
   /**
+   * Gestisce la disconnessione di un client remoto in multiplayer convertendo la sua
+   * vettura in AI ed evitando deadlock su traguardo gara o votazioni skip qualifica.
+   */
+  handleRemotePlayerDisconnect(carId) {
+    const car = this.getCar(carId);
+    let changed = false;
+    if (car && !car.isBot) {
+      car.isBot = true;
+      changed = true;
+      const q = this.qualifyingState;
+      if (q) {
+        if (Array.isArray(q.humanDriverIds) && car.driverId) {
+          q.humanDriverIds = q.humanDriverIds.filter((id) => id !== car.driverId);
+        }
+        if (q.skipVotes) {
+          q.skipVotes.requiredPlayers = (q.skipVotes.requiredPlayers || []).filter((id) => id !== carId);
+          q.skipVotes.approvedBy = (q.skipVotes.approvedBy || []).filter((id) => id !== carId);
+        }
+      }
+    }
+    return changed;
+  }
+
+  /**
    * Esporta uno snapshot JSON-safe dello stato (pronto per WebRTC/PeerJS).
    */
   getSnapshot() {
     const carsCopy = {};
-    for (const [id, car] of Object.entries(this.cars)) {
-      carsCopy[id] = {
-        ...car,
-        driverProfile: car.driverProfile ? { ...car.driverProfile } : null,
-        pitAutoAlign: car.pitAutoAlign ? { ...car.pitAutoAlign } : null,
-        trackRecoveryAnim: car.trackRecoveryAnim ? { ...car.trackRecoveryAnim } : null,
-        aeroTire: car.aeroTire
-          ? {
-              ...car.aeroTire,
-              wheelHealth: car.aeroTire.wheelHealth ? { ...car.aeroTire.wheelHealth } : null,
-              wheelTempC: car.aeroTire.wheelTempC ? { ...car.aeroTire.wheelTempC } : null,
-            }
-          : null,
-        suspension: car.suspension
-          ? {
-              ...car.suspension,
-              wheelOffsetY: [...car.suspension.wheelOffsetY],
-            }
-          : null,
-        timing: cloneCarTiming(car.timing),
-      };
+    for (const id in this.cars) {
+      carsCopy[id] = cloneCarForSnapshot(this.cars[id]);
     }
     return {
       tick: this.tick,
@@ -1564,27 +1638,8 @@ export class WorldState {
     }
     if (snapshot.cars) {
       this.cars = {};
-      for (const [id, carData] of Object.entries(snapshot.cars)) {
-        this.cars[id] = {
-          ...carData,
-          driverProfile: carData.driverProfile ? { ...carData.driverProfile } : null,
-          pitAutoAlign: carData.pitAutoAlign ? { ...carData.pitAutoAlign } : null,
-          trackRecoveryAnim: carData.trackRecoveryAnim ? { ...carData.trackRecoveryAnim } : null,
-          aeroTire: carData.aeroTire
-            ? {
-                ...carData.aeroTire,
-                wheelHealth: carData.aeroTire.wheelHealth ? { ...carData.aeroTire.wheelHealth } : null,
-                wheelTempC: carData.aeroTire.wheelTempC ? { ...carData.aeroTire.wheelTempC } : null,
-              }
-            : null,
-          suspension: carData.suspension
-            ? {
-                ...carData.suspension,
-                wheelOffsetY: [...carData.suspension.wheelOffsetY],
-              }
-            : null,
-          timing: cloneCarTiming(carData.timing),
-        };
+      for (const id in snapshot.cars) {
+        this.cars[id] = cloneCarForSnapshot(snapshot.cars[id]);
       }
     }
   }

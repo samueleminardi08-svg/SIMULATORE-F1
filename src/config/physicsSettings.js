@@ -173,15 +173,58 @@ export function savePhysicsSettings(settings, explicitStorage = null) {
   return normalized;
 }
 
+let _cachedRawAero = null;
+let _cachedRawWear = null;
+let _cachedRawLock = null;
+let _cachedRawTc = null;
+let _cachedRawBrake = null;
+let _cachedRawOff = null;
+let _cachedRawRain = null;
+let _cachedRawAi = null;
+let _cachedProfileObj = null;
+
 /**
  * Traduce i 7 toggle FISICA + slider Bot IA nei coefficienti numerici letti
  * da CarPhysics.js, AeroAndTires.js, BotController.js e VirtualInputFilter.js.
+ * Memoizzato zero-GC per evitare 86 allocazioni/tick.
  */
 export function resolveEffectivePhysicsProfile(physicsSettings) {
+  if (physicsSettings && typeof physicsSettings === 'object' && !Array.isArray(physicsSettings)) {
+    const rAero = physicsSettings.aerodynamics;
+    const rWear = physicsSettings.tireDegradation;
+    const rLock = physicsSettings.wheelLockup;
+    const rTc = physicsSettings.tractionControlOff;
+    const rBrake = physicsSettings.highSpeedBrakeInstability;
+    const rOff = physicsSettings.offTrackPenalties;
+    const rRain = physicsSettings.rainPhysics;
+    const rAi = physicsSettings.botAiLevel;
+    if (
+      _cachedProfileObj &&
+      rAero === _cachedRawAero &&
+      rWear === _cachedRawWear &&
+      rLock === _cachedRawLock &&
+      rTc === _cachedRawTc &&
+      rBrake === _cachedRawBrake &&
+      rOff === _cachedRawOff &&
+      rRain === _cachedRawRain &&
+      rAi === _cachedRawAi
+    ) {
+      return _cachedProfileObj;
+    }
+    _cachedRawAero = rAero;
+    _cachedRawWear = rWear;
+    _cachedRawLock = rLock;
+    _cachedRawTc = rTc;
+    _cachedRawBrake = rBrake;
+    _cachedRawOff = rOff;
+    _cachedRawRain = rRain;
+    _cachedRawAi = rAi;
+  }
+
   const s = normalizePhysicsSettings(physicsSettings);
   const activeCount = PHYSICS_TOGGLE_DEFS.reduce((acc, d) => acc + (s[d.key] ? 1 : 0), 0);
 
-  return {
+  const profile = {
     id: 'custom',
     settings: s,
     activeRealisticCount: activeCount,
@@ -209,4 +252,8 @@ export function resolveEffectivePhysicsProfile(physicsSettings) {
     botAiLevel: s.botAiLevel,
     botPaceMultiplier: s.botAiLevel / 100,
   };
+  if (physicsSettings && typeof physicsSettings === 'object' && !Array.isArray(physicsSettings)) {
+    _cachedProfileObj = profile;
+  }
+  return profile;
 }

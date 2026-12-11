@@ -7,9 +7,9 @@
  * - tangente e normale per la fisica delle collisioni.
  */
 
-import { buildPitLaneData, queryPitLane } from './PitLaneGeometry.js';
+import { buildPitLaneData, queryPitLaneInto } from './PitLaneGeometry.js';
 import { computeTrackRacingLine } from '../ai/RacingLineSolver.js';
-import { getRealRacelineData } from '../ai/data/realRacelines.js';
+import { getCachedRealRacelineData } from '../ai/RealRacelineLoader.js';
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -292,15 +292,38 @@ export function createTrackSurface(trackData, sampleCount = 1600) {
     barrierHalfWidth: maxBarrierHalfWidth,
     sectorSplits,
     bounds: { minX, maxX, minY, maxY, minZ, maxZ },
+    terrainHeightGrid: null,
+    sculptedGroundGrid: null,
     pitLane: null,
   };
 
   surfaceObj.pitLane = buildPitLaneData(surfaceObj, trackData);
-  surfaceObj.racingLine = computeTrackRacingLine(surfaceObj, getRealRacelineData(trackData?.id));
+  surfaceObj.racingLine = computeTrackRacingLine(surfaceObj, getCachedRealRacelineData(trackData?.id));
   return surfaceObj;
 }
 
-function searchClosestInRange(samples, x, z, startIdx, count, totalCount) {
+/**
+ * Aggiorna in-place la racingLine di una TrackSurface esistente quando la telemetria JSON è stata caricata.
+ * @param {object} trackSurface
+ * @param {object | null} [realRacelineData]
+ */
+export function refreshTrackRacingLine(trackSurface, realRacelineData = null) {
+  if (!trackSurface) return null;
+  const resolved = realRacelineData || getCachedRealRacelineData(trackSurface.id);
+  if (!resolved) return trackSurface.racingLine;
+  trackSurface.racingLine = computeTrackRacingLine(trackSurface, resolved);
+  return trackSurface.racingLine;
+}
+
+const _matchOut = {
+  bestDistSq: Infinity,
+  bestIdx: 0,
+  bestProjX: 0,
+  bestProjZ: 0,
+  bestTSeg: 0,
+};
+
+function searchClosestInRangeInto(samples, x, z, startIdx, count, totalCount, out = _matchOut) {
   let bestDistSq = Infinity;
   let bestIdx = 0;
   let bestProjX = 0;
@@ -333,37 +356,46 @@ function searchClosestInRange(samples, x, z, startIdx, count, totalCount) {
     }
   }
 
-  return { bestDistSq, bestIdx, bestProjX, bestProjZ, bestTSeg };
+  out.bestDistSq = bestDistSq;
+  out.bestIdx = bestIdx;
+  out.bestProjX = bestProjX;
+  out.bestProjZ = bestProjZ;
+  out.bestTSeg = bestTSeg;
+  return out;
 }
 
 /**
- * Interroga la superficie del tracciato sotto le coordinate globali (x, z).
- * @param {ReturnType<typeof createTrackSurface>} trackSurface
- * @param {number} x
- * @param {number} z
- * @param {number | null} [hintIndex=null]
+ * Variante zero-GC di queryTrackSurface che popola `outQuery` (e `outPitQuery`).
  */
-export function queryTrackSurface(trackSurface, x, z, hintIndex = null) {
+export function queryTrackSurfaceInto(
+  trackSurface,
+  x,
+  z,
+  hintIndex = null,
+  outQuery = {},
+  outPitQuery = null
+) {
   const { samples, sampleCount, halfTrackWidth, kerbWidth, barrierHalfWidth } = trackSurface;
 
   let match;
   if (hintIndex !== null && hintIndex >= 0 && hintIndex < sampleCount) {
     const windowRadius = 45;
-    match = searchClosestInRange(
+    match = searchClosestInRangeInto(
       samples,
       x,
       z,
       hintIndex - windowRadius,
       windowRadius * 2 + 1,
-      sampleCount
+      sampleCount,
+      _matchOut
     );
     // Fallback globale se la vettura è molto lontana dalla finestra locale
     const fallbackThresholdSq = (barrierHalfWidth * 2.2) ** 2;
     if (match.bestDistSq > fallbackThresholdSq) {
-      match = searchClosestInRange(samples, x, z, 0, sampleCount, sampleCount);
+      match = searchClosestInRangeInto(samples, x, z, 0, sampleCount, sampleCount, _matchOut);
     }
   } else {
-    match = searchClosestInRange(samples, x, z, 0, sampleCount, sampleCount);
+    match = searchClosestInRangeInto(samples, x, z, 0, sampleCount, sampleCount, _matchOut);
   }
 
   const a = samples[match.bestIdx];
@@ -415,7 +447,11 @@ export function queryTrackSurface(trackSurface, x, z, hintIndex = null) {
   let outNz = nz;
   let outHalfWidth = localHalfWidth;
 
-  const pitQuery = trackSurface.pitLane ? queryPitLane(trackSurface.pitLane, x, z) : null;
+  let pitQuery = null;
+  if (trackSurface.pitLane) {
+    const pitBuf = outPitQuery || outQuery._pitScratch || (outQuery._pitScratch = {});
+    pitQuery = queryPitLaneInto(trackSurface.pitLane, x, z, null, pitBuf);
+  }
   let inPitLane = false;
   let pitZone = null;
 
@@ -438,23 +474,80 @@ export function queryTrackSurface(trackSurface, x, z, hintIndex = null) {
     outHalfWidth = pitQuery.trackHalfWidth;
   }
 
-  return {
-    surface,
-    inPitLane,
-    pitZone,
-    pitQuery,
-    elevation: outElevation,
-    lateralOffset: outLateralOffset,
-    absOffset: outAbsOffset,
-    sampleIndex: outSampleIndex,
-    arcDistance,
-    closestX: outClosestX,
-    closestZ: outClosestZ,
-    tx: outTx,
-    tz: outTz,
-    nx: outNx,
-    nz: outNz,
-    halfTrackWidth: outHalfWidth,
-    barrierHalfWidth: localBarrierHalfWidth,
-  };
+  outQuery.surface = surface;
+  outQuery.inPitLane = inPitLane;
+  outQuery.pitZone = pitZone;
+  outQuery.pitQuery = pitQuery;
+  outQuery.elevation = outElevation;
+  outQuery.lateralOffset = outLateralOffset;
+  outQuery.absOffset = outAbsOffset;
+  outQuery.sampleIndex = outSampleIndex;
+  outQuery.arcDistance = arcDistance;
+  outQuery.closestX = outClosestX;
+  outQuery.closestZ = outClosestZ;
+  outQuery.tx = outTx;
+  outQuery.tz = outTz;
+  outQuery.nx = outNx;
+  outQuery.nz = outNz;
+  outQuery.halfTrackWidth = outHalfWidth;
+  outQuery.barrierHalfWidth = localBarrierHalfWidth;
+  return outQuery;
+}
+
+/**
+ * Interroga la superficie del tracciato sotto le coordinate globali (x, z).
+ * @param {ReturnType<typeof createTrackSurface>} trackSurface
+ * @param {number} x
+ * @param {number} z
+ * @param {number | null} [hintIndex=null]
+ */
+export function queryTrackSurface(trackSurface, x, z, hintIndex = null) {
+  return queryTrackSurfaceInto(trackSurface, x, z, hintIndex, {}, {});
+}
+
+/**
+ * Restituisce la quota esatta del terreno 3D scolpito (identica alla triangolazione di `grassMesh`)
+ * alle coordinate (x, z), o in fallback dalla griglia DEM pre-scultura.
+ */
+export function sampleTerrainHeight(trackSurface, x, z) {
+  const sg = trackSurface?.sculptedGroundGrid;
+  if (sg && sg.values && sg.segs >= 2) {
+    const segs = sg.segs;
+    const cols = segs + 1;
+    const u = clamp((x - sg.minX) / Math.max(1e-6, sg.maxX - sg.minX), 0, 1) * segs;
+    const v = clamp((z - sg.minZ) / Math.max(1e-6, sg.maxZ - sg.minZ), 0, 1) * segs;
+    const c0 = Math.min(segs - 1, Math.floor(u));
+    const r0 = Math.min(segs - 1, Math.floor(v));
+    const fx = u - c0;
+    const fz = v - r0;
+    const vals = sg.values;
+    const y00 = vals[r0 * cols + c0];
+    const y10 = vals[r0 * cols + (c0 + 1)];
+    const y01 = vals[(r0 + 1) * cols + c0];
+    const y11 = vals[(r0 + 1) * cols + (c0 + 1)];
+    if (fx + fz <= 1) {
+      return y00 + fx * (y10 - y00) + fz * (y01 - y00);
+    }
+    return y11 + (1 - fx) * (y01 - y11) + (1 - fz) * (y10 - y11);
+  }
+
+  const grid = trackSurface?.terrainHeightGrid;
+  if (!grid || !grid.values || grid.size < 2) {
+    return 0;
+  }
+  const n = grid.size;
+  const u = clamp((x - grid.minX) / Math.max(1e-3, grid.maxX - grid.minX), 0, 1) * (n - 1);
+  const v = clamp((z - grid.minZ) / Math.max(1e-3, grid.maxZ - grid.minZ), 0, 1) * (n - 1);
+  const c0 = Math.min(n - 2, Math.floor(u));
+  const r0 = Math.min(n - 2, Math.floor(v));
+  const fx = u - c0;
+  const fz = v - r0;
+  const vals = grid.values;
+  const h00 = vals[r0 * n + c0];
+  const h10 = vals[r0 * n + (c0 + 1)];
+  const h01 = vals[(r0 + 1) * n + c0];
+  const h11 = vals[(r0 + 1) * n + (c0 + 1)];
+  const h0 = h00 + (h10 - h00) * fx;
+  const h1 = h01 + (h11 - h01) * fx;
+  return h0 + (h1 - h0) * fz;
 }

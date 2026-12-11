@@ -210,6 +210,52 @@ const GLOVES_BUNDLE_LISTENERS = new Set();
 // Cache condivisa texture guanti & maniche per scuderia (zero allocazioni per frame)
 const GLOVE_TEXTURE_CACHE = new Map();
 const SLEEVE_TEXTURE_CACHE = new Map();
+const TEAM_LIVERY_WEBP_PROMISES = new Map();
+
+const KNOWN_GLOVE_LIVERY_TEAMS = new Set([
+  'ferrari',
+  'mercedes',
+  'mclaren',
+  'red_bull',
+  'aston_martin',
+  'williams',
+  'alpine',
+  'racing_bulls',
+  'haas',
+  'audi',
+  'cadillac',
+]);
+
+/**
+ * Carica in modo asincrono e condiviso le texture 2K WebP della grafica scuderia (guanto SX, guanto DX
+ * con logo non specchiato, manica tuta Nomex) per la sola scuderia attiva del giocatore.
+ */
+function loadTeamGloveLiveryMaps(teamKey) {
+  const key = String(teamKey || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (!KNOWN_GLOVE_LIVERY_TEAMS.has(key)) return Promise.resolve(null);
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  if (TEAM_LIVERY_WEBP_PROMISES.has(key)) return TEAM_LIVERY_WEBP_PROMISES.get(key);
+
+  const texOpts = {
+    colorSpace: THREE.SRGBColorSpace,
+    flipY: false,
+    wrapS: THREE.ClampToEdgeWrapping,
+    wrapT: THREE.ClampToEdgeWrapping,
+  };
+  const promise = Promise.all([
+    assetManager3D.loadTexture(`assets/3d/drivers/liveries/${key}_glove_l.webp`, texOpts),
+    assetManager3D.loadTexture(`assets/3d/drivers/liveries/${key}_glove_r.webp`, texOpts),
+    assetManager3D.loadTexture(`assets/3d/drivers/liveries/${key}_sleeve.webp`, texOpts),
+  ])
+    .then(([gloveL, gloveR, sleeve]) => {
+      if (!gloveL && !gloveR && !sleeve) return null;
+      return { teamKey: key, gloveL, gloveR, sleeve };
+    })
+    .catch(() => null);
+
+  TEAM_LIVERY_WEBP_PROMISES.set(key, promise);
+  return promise;
+}
 
 /**
  * Risolve il profilo visivo scuderia/pilota (colori dettagli guanti e metadati, senza livree casco).
@@ -468,9 +514,55 @@ export function loadSharedDriverBundle() {
  * `F1ArmLeft_Armature`, `F1ArmRight_Armature`) e le relative texture/normal map da studio
  * da `public/assets/3d/drivers/f1_racing_gloves.glb`.
  */
-function buildGlovesBundleFromGltfScene(gltfScene) {
+const UNIVERSAL_STEER_ANIM_MAX_RAD = (170 * Math.PI) / 180;
+const REF_WHEEL_GRIP_HALF_X = 0.1223;
+const REF_WHEEL_GRIP_Y = -0.0154;
+const REF_WHEEL_GRIP_Z = -0.0107;
+const REF_WHEEL_PITCH_RAD = -0.171; // Cant ergonomico barra impugnatura volante Ferrari SF-26 (-9.8°)
+
+function buildGlovesBundleFromGltfScene(gltfScene, animations = []) {
   if (!gltfScene) return null;
   gltfScene.updateMatrixWorld(true);
+
+  // Rileva il nuovo rig animato unificato derivato da Arm_format1.blend (40 ossa + 4 SkinnedMesh PBR + clip sterzata)
+  let hasUnifiedArmature = false;
+  let skinnedMeshCount = 0;
+  gltfScene.traverse((obj) => {
+    const n = String(obj.name || '');
+    if (n.includes('F1DriverArms_Armature') || n.includes('F1Glove_L') || n.includes('F1Sleeve_L')) {
+      hasUnifiedArmature = true;
+    }
+    if (obj.isSkinnedMesh) {
+      skinnedMeshCount++;
+    }
+  });
+
+  if (hasUnifiedArmature && skinnedMeshCount >= 4) {
+    const animList = Array.isArray(animations) ? animations : [];
+    const steerClipsByTeam = new Map();
+    let fallbackClip = null;
+    for (const a of animList) {
+      const aName = String(a?.name || '').trim().toLowerCase();
+      if (aName === 'steer_cycle') {
+        fallbackClip = a;
+      } else if (aName.startsWith('steer_')) {
+        const teamKey = aName.slice('steer_'.length);
+        if (teamKey) {
+          steerClipsByTeam.set(teamKey, a);
+        }
+      }
+    }
+    if (!fallbackClip) {
+      fallbackClip = steerClipsByTeam.get('ferrari') || animList[0] || null;
+    }
+    return {
+      isUnifiedAnimatedRig: true,
+      sceneTemplate: gltfScene,
+      steerClip: fallbackClip,
+      steerClipsByTeam,
+      maxSteerAnimRad: UNIVERSAL_STEER_ANIM_MAX_RAD,
+    };
+  }
 
   let leftTemplate = null;
   let rightTemplate = null;
@@ -519,6 +611,7 @@ function buildGlovesBundleFromGltfScene(gltfScene) {
 
   if (!leftTemplate || !rightTemplate) return null;
   return {
+    isUnifiedAnimatedRig: false,
     leftTemplate,
     rightTemplate,
     leftArmTemplate,
@@ -533,9 +626,9 @@ function buildGlovesBundleFromGltfScene(gltfScene) {
 /**
  * Registra manualmente `f1_racing_gloves.glb` in ambiente headless Node.js per test automatici.
  */
-export function registerRacingGlovesAssetForTest({ glovesScene = null } = {}) {
+export function registerRacingGlovesAssetForTest({ glovesScene = null, animations = [] } = {}) {
   if (glovesScene) {
-    cachedGlovesBundle = buildGlovesBundleFromGltfScene(glovesScene);
+    cachedGlovesBundle = buildGlovesBundleFromGltfScene(glovesScene, animations);
     for (const cb of GLOVES_BUNDLE_LISTENERS) {
       try {
         cb(cachedGlovesBundle);
@@ -547,7 +640,7 @@ export function registerRacingGlovesAssetForTest({ glovesScene = null } = {}) {
 }
 
 /**
- * Avvia il caricamento asincrono condiviso di `drivers/f1_racing_gloves.glb` (guanti organici riggati Blender).
+ * Avvia il caricamento asincrono condiviso di `drivers/f1_racing_gloves.glb` (braccia + mani F1 animate Blender PBR).
  */
 export function loadSharedGlovesBundle() {
   if (cachedGlovesBundle) return Promise.resolve(cachedGlovesBundle);
@@ -558,7 +651,7 @@ export function loadSharedGlovesBundle() {
     .loadDriverModel('f1_racing_gloves')
     .then((gltf) => {
       if (!gltf?.scene) return null;
-      cachedGlovesBundle = buildGlovesBundleFromGltfScene(gltf.scene);
+      cachedGlovesBundle = buildGlovesBundleFromGltfScene(gltf.scene, gltf.animations || []);
       for (const cb of GLOVES_BUNDLE_LISTENERS) {
         try {
           cb(cachedGlovesBundle);
@@ -3285,14 +3378,458 @@ function createIKArmsAssembly(options = {}) {
 }
 
 /**
+ * Crea l'assembly animato universale di mani, guanti, polsini e braccia (`f1_racing_gloves.glb`):
+ * - Derivato dallo sculpt anatomico `Arm_format1.blend` (40 ossa con doppio ForearmTwist + 5 dita L/R)
+ * - Texture PBR 2K/1K baked in Cycles (Albedo + Tangent Normal + ORM AO/Roughness), zero texture procedurali JS
+ * - Movimento guidato frame-exact da `THREE.AnimationMixer` su tutta la sterzata `-170° .. +170°`
+ * - Ancorato nello spazio non-rotante del pivot volante con micro-calibrazione automatica per tutte le 11 auto.
+ */
+export function createAnimatedDriverArmsAssembly(initialOptions = {}) {
+  const mountGroup = new THREE.Group();
+  mountGroup.name = 'F1UniversalAnimatedDriverArms';
+
+  const calibrationGroup = new THREE.Group();
+  calibrationGroup.name = 'F1ArmsGripCalibration';
+  mountGroup.add(calibrationGroup);
+
+  let rigRoot = null;
+  let mixer = null;
+  let steerAction = null;
+  let steerClip = null;
+  let mountedBundle = null;
+  let hasDedicatedTeamClip = false;
+  let activeClipName = null;
+  let maxAnimRad = UNIVERSAL_STEER_ANIM_MAX_RAD;
+  let mountedMaterials = [];
+  let gloveLMaterials = [];
+  let gloveRMaterials = [];
+  let sleeveMaterials = [];
+  let appliedLiveryTeamId = null;
+  let liveryRequestSeq = 0;
+  let boneMap = new Map();
+  let skinnedMeshes = [];
+  let disposed = false;
+
+  const normalizeTeamClipKey = (tid) =>
+    String(tid || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[\s-]+/g, '_');
+
+  let currentTeamId = normalizeTeamClipKey(initialOptions.teamId);
+
+  let lastWheelPivot = [0, 0.670, 0.326];
+  let lastWheelRotZ = 0;
+  let hasEvaluatedSteer = false;
+  let lastWheelRotX = 0;
+  let lastCalibration = { scaleXY: 1.0, offsetZ: 0.0, pitchDeltaX: 0.0 };
+  let lastGripMetrics = {
+    gripHalfX: clamp(Number(initialOptions.steeringGripHalfX) || REF_WHEEL_GRIP_HALF_X, 0.106, 0.134),
+    gripY: Number.isFinite(initialOptions.steeringGripY) ? initialOptions.steeringGripY : REF_WHEEL_GRIP_Y,
+    gripZ: Number.isFinite(initialOptions.steeringGripZ) ? initialOptions.steeringGripZ : REF_WHEEL_GRIP_Z,
+    wheelPitchRad: Number.isFinite(initialOptions.steeringWheelPitchRad)
+      ? initialOptions.steeringWheelPitchRad
+      : REF_WHEEL_PITCH_RAD,
+  };
+
+  const applyCalibration = (metrics) => {
+    if (metrics) {
+      const gx = clamp(Number(metrics.gripHalfX) || REF_WHEEL_GRIP_HALF_X, 0.106, 0.134);
+      const gy = Number.isFinite(metrics.gripY) ? metrics.gripY : REF_WHEEL_GRIP_Y;
+      const gz = Number.isFinite(metrics.gripZ) ? metrics.gripZ : REF_WHEEL_GRIP_Z;
+      const wp = Number.isFinite(metrics.wheelPitchRad) ? metrics.wheelPitchRad : REF_WHEEL_PITCH_RAD;
+      lastGripMetrics = { gripHalfX: gx, gripY: gy, gripZ: gz, wheelPitchRad: wp };
+    }
+
+    // Quando la scuderia usa la propria clip dedicata (`steer_<teamId>`) calibrata 1:1 in Blender
+    // sulla mesh reale di quel volante, NON applichiamo nessuno stretching o offset artificiale!
+    if (hasDedicatedTeamClip) {
+      lastCalibration = { scaleXY: 1.0, offsetZ: 0.0, pitchDeltaX: 0.0 };
+      calibrationGroup.scale.set(1.0, 1.0, 1.0);
+      calibrationGroup.position.set(0, 0, 0);
+      calibrationGroup.rotation.set(0, 0, 0);
+      return;
+    }
+
+    // Fallback parametrico solo per eventuali scuderie personalizzate prive di clip dedicata
+    const scaleXY = clamp(lastGripMetrics.gripHalfX / REF_WHEEL_GRIP_HALF_X, 0.91, 1.08);
+    const offsetZ = clamp(lastGripMetrics.gripZ - REF_WHEEL_GRIP_Z, -0.008, 0.008);
+    const pitchDeltaX = clamp((lastGripMetrics.wheelPitchRad - REF_WHEEL_PITCH_RAD) * 0.18, -0.0785, 0.0785);
+    lastCalibration = { scaleXY, offsetZ, pitchDeltaX };
+
+    calibrationGroup.scale.set(scaleXY, scaleXY, 1.0);
+    calibrationGroup.position.set(0, 0, offsetZ);
+    calibrationGroup.rotation.set(pitchDeltaX, 0, 0);
+  };
+
+  const applyTeamLiveryTextures = (teamKey) => {
+    const key = normalizeTeamClipKey(teamKey);
+    if (!key || !rigRoot || disposed) return;
+    if (!KNOWN_GLOVE_LIVERY_TEAMS.has(key)) return;
+    const reqId = ++liveryRequestSeq;
+    loadTeamGloveLiveryMaps(key).then((maps) => {
+      if (disposed || reqId !== liveryRequestSeq || !maps) return;
+      if (maps.gloveL) {
+        for (const m of gloveLMaterials) {
+          m.map = maps.gloveL;
+          m.needsUpdate = true;
+        }
+      }
+      if (maps.gloveR) {
+        for (const m of gloveRMaterials) {
+          m.map = maps.gloveR;
+          m.needsUpdate = true;
+        }
+      }
+      if (maps.sleeve) {
+        for (const m of sleeveMaterials) {
+          m.map = maps.sleeve;
+          m.needsUpdate = true;
+        }
+      }
+      appliedLiveryTeamId = key;
+    });
+  };
+
+  const activateClipForCurrentTeam = () => {
+    if (!mountedBundle || !rigRoot) return;
+    const dedicated =
+      currentTeamId && mountedBundle.steerClipsByTeam instanceof Map
+        ? mountedBundle.steerClipsByTeam.get(currentTeamId) || null
+        : null;
+    const nextClip = dedicated || mountedBundle.steerClip || null;
+    hasDedicatedTeamClip = Boolean(dedicated);
+    activeClipName = nextClip?.name || null;
+
+    if (nextClip && nextClip !== steerClip) {
+      if (mixer) {
+        mixer.stopAllAction();
+      } else {
+        mixer = new THREE.AnimationMixer(rigRoot);
+      }
+      steerClip = nextClip;
+      steerAction = mixer.clipAction(steerClip);
+      steerAction.enabled = true;
+      steerAction.setEffectiveWeight(1.0);
+      steerAction.setLoop(THREE.LoopOnce, 1);
+      steerAction.clampWhenFinished = true;
+      steerAction.play();
+      steerAction.paused = true;
+    } else if (nextClip && !steerAction) {
+      mixer = mixer || new THREE.AnimationMixer(rigRoot);
+      steerClip = nextClip;
+      steerAction = mixer.clipAction(steerClip);
+      steerAction.enabled = true;
+      steerAction.setEffectiveWeight(1.0);
+      steerAction.setLoop(THREE.LoopOnce, 1);
+      steerAction.clampWhenFinished = true;
+      steerAction.play();
+      steerAction.paused = true;
+    }
+    applyCalibration(null);
+    applyTeamLiveryTextures(currentTeamId);
+  };
+
+  const evaluateSteerPose = (wheelRotZ, force = false) => {
+    const nextRotZ = Number.isFinite(wheelRotZ) ? wheelRotZ : 0;
+    if (!force && hasEvaluatedSteer && Math.abs(nextRotZ - lastWheelRotZ) < 1e-4) return;
+    lastWheelRotZ = nextRotZ;
+    if (!mixer || !steerAction || !steerClip || !rigRoot) return;
+    hasEvaluatedSteer = true;
+    const norm = clamp((lastWheelRotZ + maxAnimRad) / (2 * maxAnimRad), 0, 1);
+    const targetTime = norm * steerClip.duration;
+    steerAction.time = targetTime;
+    mixer.update(0);
+    rigRoot.updateMatrixWorld(true);
+  };
+
+  const mountFromBundle = (bundle) => {
+    if (disposed || !bundle?.isUnifiedAnimatedRig || !bundle.sceneTemplate) return;
+
+    // Pulizia eventuale istanza precedente
+    if (rigRoot) {
+      mixer?.stopAllAction?.();
+      calibrationGroup.remove(rigRoot);
+      for (const m of mountedMaterials) m.dispose?.();
+      mountedMaterials = [];
+      gloveLMaterials = [];
+      gloveRMaterials = [];
+      sleeveMaterials = [];
+      appliedLiveryTeamId = null;
+      boneMap.clear();
+      skinnedMeshes = [];
+      rigRoot = null;
+      mixer = null;
+      steerAction = null;
+      steerClip = null;
+    }
+
+    mountedBundle = bundle;
+    rigRoot = SkeletonUtils.clone(bundle.sceneTemplate);
+    rigRoot.name = 'F1UniversalDriverArmsRig';
+
+    rigRoot.traverse((obj) => {
+      if (obj.isBone) {
+        boneMap.set(obj.name, obj);
+      }
+      if (obj.isMesh || obj.isSkinnedMesh) {
+        obj.frustumCulled = false;
+        obj.castShadow = false;
+        obj.receiveShadow = true;
+        if (obj.isSkinnedMesh) {
+          skinnedMeshes.push(obj);
+        }
+        const objNameStr = String(obj.name || '');
+        const isGloveMesh = /glove/i.test(objNameStr);
+        const isRightSide = /(_r\b|\.r\b|right)/i.test(objNameStr);
+        if (obj.material) {
+          const cloneOne = (srcMat) => {
+            const isGloveMat = isGloveMesh || /glove/i.test(String(srcMat?.name || ''));
+            let m;
+            if (isGloveMat) {
+              // Materiale fisico tessuto per la maglia Nomex 3D stile `guanti belli.jpg` (opaco con sheen morbido!)
+              m = new THREE.MeshPhysicalMaterial({
+                name: srcMat.name || 'F1Glove_PBR',
+                color: srcMat.color ? srcMat.color.clone() : new THREE.Color(0xffffff),
+                map: srcMat.map || null,
+                normalMap: srcMat.normalMap || null,
+                normalScale: new THREE.Vector2(1.18, 1.18),
+                roughnessMap: srcMat.roughnessMap || null,
+                aoMap: srcMat.aoMap || null,
+                aoMapIntensity: 0.90,
+                roughness: srcMat.roughnessMap ? 1.0 : Math.max(0.90, Number(srcMat.roughness) || 0.92),
+                metalness: 0.0,
+                envMapIntensity: 0.30,
+                sheen: 0.22,
+                sheenRoughness: 0.88,
+                sheenColor: new THREE.Color(0x9098a4),
+                side: THREE.FrontSide,
+              });
+              if (isRightSide) {
+                gloveRMaterials.push(m);
+              } else {
+                gloveLMaterials.push(m);
+              }
+            } else {
+              m = srcMat.clone();
+              m.metalness = 0.0;
+              if (m.roughnessMap) {
+                m.roughness = 1.0;
+              } else {
+                m.roughness = Math.max(0.92, Number(m.roughness) || 0.94);
+              }
+              m.envMapIntensity = 0.26;
+              if (m.aoMap) {
+                m.aoMapIntensity = 0.85;
+              }
+              if (m.emissiveIntensity !== undefined) {
+                m.emissiveIntensity = 0.0;
+              }
+              m.side = THREE.FrontSide;
+              sleeveMaterials.push(m);
+            }
+            m.needsUpdate = true;
+            mountedMaterials.push(m);
+            return m;
+          };
+          obj.material = Array.isArray(obj.material)
+            ? obj.material.map(cloneOne)
+            : cloneOne(obj.material);
+        }
+      }
+    });
+
+    calibrationGroup.add(rigRoot);
+
+    maxAnimRad = Number(bundle.maxSteerAnimRad) || UNIVERSAL_STEER_ANIM_MAX_RAD;
+    activateClipForCurrentTeam();
+    mountGroup.position.set(lastWheelPivot[0], lastWheelPivot[1], lastWheelPivot[2]);
+    mountGroup.rotation.set(lastWheelRotX, 0, 0);
+    hasEvaluatedSteer = false;
+    evaluateSteerPose(lastWheelRotZ, true);
+  };
+
+  applyCalibration(lastGripMetrics);
+
+  const onBundleReady = (bundle) => {
+    if (!disposed && bundle?.isUnifiedAnimatedRig) {
+      mountFromBundle(bundle);
+    }
+  };
+  GLOVES_BUNDLE_LISTENERS.add(onBundleReady);
+
+  if (cachedGlovesBundle?.isUnifiedAnimatedRig) {
+    mountFromBundle(cachedGlovesBundle);
+  } else {
+    loadSharedGlovesBundle();
+  }
+
+  return {
+    group: mountGroup,
+    isReady() {
+      return Boolean(rigRoot && steerAction);
+    },
+    setTeamId(teamId) {
+      const next = normalizeTeamClipKey(teamId);
+      if (next && next !== currentTeamId) {
+        currentTeamId = next;
+        activateClipForCurrentTeam();
+        evaluateSteerPose(lastWheelRotZ, true);
+      }
+    },
+    setGripMetrics(metrics) {
+      if (metrics?.teamId) {
+        const next = normalizeTeamClipKey(metrics.teamId);
+        if (next && next !== currentTeamId) {
+          currentTeamId = next;
+          activateClipForCurrentTeam();
+        }
+      }
+      applyCalibration(metrics);
+    },
+    sync(wheelPivot, wheelRotZ = 0, wheelRotX = 0, gripMetrics = null) {
+      if (disposed) return;
+      if (Array.isArray(wheelPivot) && wheelPivot.length >= 3) {
+        lastWheelPivot = [wheelPivot[0], wheelPivot[1], wheelPivot[2]];
+        mountGroup.position.set(wheelPivot[0], wheelPivot[1], wheelPivot[2]);
+      }
+      lastWheelRotX = Number.isFinite(wheelRotX) ? wheelRotX : 0;
+      mountGroup.rotation.set(lastWheelRotX, 0, 0);
+      if (gripMetrics) {
+        if (gripMetrics.teamId) {
+          const next = normalizeTeamClipKey(gripMetrics.teamId);
+          if (next && next !== currentTeamId) {
+            currentTeamId = next;
+            activateClipForCurrentTeam();
+          }
+        }
+        applyCalibration(gripMetrics);
+      }
+      evaluateSteerPose(wheelRotZ);
+    },
+    getMetadata() {
+      const getBone = (name) => boneMap.get(name) || boneMap.get(name.replace(/\./g, ''));
+      const worldPosOf = (name) => {
+        const b = getBone(name);
+        return b ? b.getWorldPosition(new THREE.Vector3()) : null;
+      };
+      const computeElbowAngleDeg = (shoulderV, elbowV, wristV) => {
+        if (!shoulderV || !elbowV || !wristV) return null;
+        const es = shoulderV.clone().sub(elbowV);
+        const ew = wristV.clone().sub(elbowV);
+        if (es.lengthSq() < 1e-8 || ew.lengthSq() < 1e-8) return null;
+        es.normalize();
+        ew.normalize();
+        return (Math.acos(clamp(es.dot(ew), -1, 1)) * 180) / Math.PI;
+      };
+      const computeWristBendDeg = (elbowV, wristV, knuckV) => {
+        if (!elbowV || !wristV || !knuckV) return null;
+        const fa = wristV.clone().sub(elbowV);
+        const hd = knuckV.clone().sub(wristV);
+        if (fa.lengthSq() < 1e-8 || hd.lengthSq() < 1e-8) return null;
+        fa.normalize();
+        hd.normalize();
+        return (Math.acos(clamp(fa.dot(hd), -1, 1)) * 180) / Math.PI;
+      };
+      const computeThumbTip = (t2V, t3V) => {
+        if (!t2V || !t3V) return null;
+        const dir = t3V.clone().sub(t2V);
+        if (dir.lengthSq() < 1e-8) return t3V.toArray();
+        dir.normalize().multiplyScalar(0.018 * lastCalibration.scaleXY);
+        return t3V.clone().add(dir).toArray();
+      };
+
+      const shL = worldPosOf('UpperArm.L');
+      const shR = worldPosOf('UpperArm.R');
+      const elL = worldPosOf('Forearm.L');
+      const elR = worldPosOf('Forearm.R');
+      const haL = worldPosOf('Hand.L');
+      const haR = worldPosOf('Hand.R');
+      const m1L = worldPosOf('Middle1.L');
+      const m1R = worldPosOf('Middle1.R');
+      const t2L = worldPosOf('Thumb2.L');
+      const t3L = worldPosOf('Thumb3.L');
+      const t2R = worldPosOf('Thumb2.R');
+      const t3R = worldPosOf('Thumb3.R');
+
+      return {
+        isUnifiedAnimatedRig: true,
+        ready: Boolean(rigRoot && steerAction),
+        teamId: currentTeamId || null,
+        activeClipName,
+        hasDedicatedTeamClip,
+        appliedLiveryTeamId,
+        hasKnownTeamLivery: KNOWN_GLOVE_LIVERY_TEAMS.has(currentTeamId),
+        availableTeamClips:
+          mountedBundle?.steerClipsByTeam instanceof Map
+            ? Array.from(mountedBundle.steerClipsByTeam.keys())
+            : [],
+        skinnedMeshCount: skinnedMeshes.length,
+        boneCount: boneMap.size,
+        clipDurationSec: steerClip?.duration || 0,
+        maxSteerAnimRad: maxAnimRad,
+        lastWheelRotZ,
+        calibration: { ...lastCalibration },
+        gripMetrics: { ...lastGripMetrics },
+        shoulderLWorld: shL ? shL.toArray() : null,
+        shoulderRWorld: shR ? shR.toArray() : null,
+        elbowLWorld: elL ? elL.toArray() : null,
+        elbowRWorld: elR ? elR.toArray() : null,
+        elbowAngleDegL: computeElbowAngleDeg(shL, elL, haL),
+        elbowAngleDegR: computeElbowAngleDeg(shR, elR, haR),
+        wristBendDegL: computeWristBendDeg(elL, haL, m1L),
+        wristBendDegR: computeWristBendDeg(elR, haR, m1R),
+        handLWorld: haL ? haL.toArray() : null,
+        handRWorld: haR ? haR.toArray() : null,
+        gripKnuckleLWorld: m1L ? m1L.toArray() : null,
+        gripKnuckleRWorld: m1R ? m1R.toArray() : null,
+        thumbJointLWorld: t3L ? t3L.toArray() : null,
+        thumbJointRWorld: t3R ? t3R.toArray() : null,
+        thumbTipLWorld: computeThumbTip(t2L, t3L),
+        thumbTipRWorld: computeThumbTip(t2R, t3R),
+        materialCount: mountedMaterials.length,
+        materials: mountedMaterials.map((m) => ({
+          name: m.name,
+          roughness: m.roughness,
+          metalness: m.metalness,
+          envMapIntensity: m.envMapIntensity,
+          hasMap: Boolean(m.map),
+          hasNormalMap: Boolean(m.normalMap),
+          hasRoughnessMap: Boolean(m.roughnessMap),
+          hasAoMap: Boolean(m.aoMap),
+        })),
+      };
+    },
+    dispose() {
+      disposed = true;
+      GLOVES_BUNDLE_LISTENERS.delete(onBundleReady);
+      mixer?.stopAllAction?.();
+      if (rigRoot) {
+        calibrationGroup.remove(rigRoot);
+      }
+      for (const m of mountedMaterials) m.dispose?.();
+      mountedMaterials = [];
+      gloveLMaterials = [];
+      gloveRMaterials = [];
+      sleeveMaterials = [];
+      appliedLiveryTeamId = null;
+      boneMap.clear();
+      skinnedMeshes = [];
+      rigRoot = null;
+      mixer = null;
+      steerAction = null;
+    },
+  };
+}
+
+/**
  * Crea l'assembly abitacolo del pilota:
  * - Nessun busto/spalle/gambe (`bodyGroup` vuoto e sempre nascosto in pista).
  * - Casco F1 standard neutro (`headGroup`) + raccordo scuro interno sotto il casco (`neckCollarGroup`)
  *   visibili solo dalle camere esterne / T-Cam e nascosti in `Prima persona`.
- * - Guanti F1 organici sul volante gestiti esclusivamente per la vettura del giocatore tramite
- *   `attachToSteeringWheel(steeringWheelGroup, metrics)` come figli diretti di `steeringWheelGroup`.
- * - Avambracci/braccia continui `SkinnedMesh` (`ikArmsAssembly`) con IK analitica a 2 segmenti
- *   ancorati alle spalle fisse nel pozzetto (`root`) e collegati 1:1 ai polsi sul volante.
+ * - Mani, guanti FIA, polsini e braccia Nomex universali derivati da `Arm_format1.blend` (solo vettura giocatore):
+ *   rig completo da 40 ossa con texture PBR 2K/1K baked in Cycles e animazione `steer_cycle` (`-170° .. +170°`)
+ *   riprodotta frame-exact via `THREE.AnimationMixer`.
  */
 export function createCockpitDriverAssembly(initialOptions = {}) {
   const detailedCar = initialOptions.detailedCar !== false;
@@ -3335,41 +3872,32 @@ export function createCockpitDriverAssembly(initialOptions = {}) {
   let driverVisible = true;
   let isCockpitFirstPerson = false;
   let isLodDetailed = detailedCar;
-  let steeringHandsAssembly = null;
-  let ikArmsAssembly = null;
+  let animatedArmsAssembly = null;
   let currentGripMetrics = {
-    gripHalfX: clamp(Number(initialOptions.steeringGripHalfX) || 0.116, 0.104, 0.132),
-    gripY: Number.isFinite(initialOptions.steeringGripY) ? initialOptions.steeringGripY : -0.014,
-    gripZ: Number.isFinite(initialOptions.steeringGripZ) ? initialOptions.steeringGripZ : -0.011,
+    gripHalfX: clamp(Number(initialOptions.steeringGripHalfX) || REF_WHEEL_GRIP_HALF_X, 0.106, 0.134),
+    gripY: Number.isFinite(initialOptions.steeringGripY) ? initialOptions.steeringGripY : REF_WHEEL_GRIP_Y,
+    gripZ: Number.isFinite(initialOptions.steeringGripZ) ? initialOptions.steeringGripZ : REF_WHEEL_GRIP_Z,
+    wheelPitchRad: Number.isFinite(initialOptions.steeringWheelPitchRad)
+      ? initialOptions.steeringWheelPitchRad
+      : REF_WHEEL_PITCH_RAD,
   };
 
   if (detailedCar) {
-    steeringHandsAssembly = createSteeringWheelHandsAssembly({
-      teamId: currentProfile.teamId,
-      primaryColor: currentProfile.suitPrimary,
-      wingColor: currentProfile.suitAccent,
-      gripHalfX: currentGripMetrics.gripHalfX,
-      gripY: currentGripMetrics.gripY,
-      gripZ: currentGripMetrics.gripZ,
+    animatedArmsAssembly = createAnimatedDriverArmsAssembly({
+      teamId: initialOptions.teamId || currentProfile?.teamId || '',
+      steeringGripHalfX: currentGripMetrics.gripHalfX,
+      steeringGripY: currentGripMetrics.gripY,
+      steeringGripZ: currentGripMetrics.gripZ,
+      steeringWheelPitchRad: currentGripMetrics.wheelPitchRad,
     });
-    ikArmsAssembly = createIKArmsAssembly({
-      teamId: currentProfile.teamId,
-      primaryColor: currentProfile.suitPrimary,
-      wingColor: currentProfile.suitAccent,
-      cockpitOffsetY,
-      cockpitOffsetZ,
-    });
-    root.add(ikArmsAssembly.group);
+    root.add(animatedArmsAssembly.group);
   }
 
   const syncVisibility = () => {
     root.visible = driverVisible;
     bodyGroup.visible = false;
-    if (steeringHandsAssembly) {
-      steeringHandsAssembly.group.visible = driverVisible;
-    }
-    if (ikArmsAssembly) {
-      ikArmsAssembly.group.visible = driverVisible;
+    if (animatedArmsAssembly) {
+      animatedArmsAssembly.group.visible = driverVisible;
     }
     if (!driverVisible) return;
     headGroup.visible = !isCockpitFirstPerson;
@@ -3383,48 +3911,41 @@ export function createCockpitDriverAssembly(initialOptions = {}) {
     torsoGroup: bodyGroup,
     neckCollarGroup: neckConnector.group,
     headGroup,
-    armsGroup: steeringHandsAssembly ? steeringHandsAssembly.group : null,
-    steeringHandsAssembly,
-    ikArmsAssembly,
+    armsGroup: animatedArmsAssembly ? animatedArmsAssembly.group : null,
+    animatedArmsAssembly,
+    steeringHandsAssembly: null,
+    ikArmsAssembly: null,
     helmetAssembly,
     attachToSteeringWheel(steeringWheelGroup, metrics = null) {
-      if (!steeringHandsAssembly || !steeringWheelGroup) return;
+      if (!animatedArmsAssembly || !steeringWheelGroup) return;
       if (metrics) {
         currentGripMetrics = {
-          gripHalfX: clamp(Number(metrics.gripHalfX) || currentGripMetrics.gripHalfX, 0.104, 0.132),
+          teamId: metrics.teamId || currentGripMetrics.teamId || '',
+          gripHalfX: clamp(Number(metrics.gripHalfX) || currentGripMetrics.gripHalfX, 0.106, 0.134),
           gripY: Number.isFinite(metrics.gripY) ? metrics.gripY : currentGripMetrics.gripY,
           gripZ: Number.isFinite(metrics.gripZ) ? metrics.gripZ : currentGripMetrics.gripZ,
+          wheelPitchRad: Number.isFinite(metrics.wheelPitchRad)
+            ? metrics.wheelPitchRad
+            : currentGripMetrics.wheelPitchRad,
         };
-        steeringHandsAssembly.setGripMetrics(currentGripMetrics);
+        animatedArmsAssembly.setGripMetrics(currentGripMetrics);
       }
-      if (steeringHandsAssembly.group.parent !== steeringWheelGroup) {
-        steeringWheelGroup.add(steeringHandsAssembly.group);
-      }
-      steeringHandsAssembly.group.visible = driverVisible;
-      if (ikArmsAssembly) {
-        ikArmsAssembly.sync(
-          [steeringWheelGroup.position.x, steeringWheelGroup.position.y, steeringWheelGroup.position.z],
-          steeringWheelGroup.rotation.z,
-          steeringWheelGroup.rotation.x,
-          currentGripMetrics
-        );
-        steeringHandsAssembly.syncWristFlex(
-          ikArmsAssembly.leftArm?.lastForeDir,
-          ikArmsAssembly.rightArm?.lastForeDir,
-          steeringWheelGroup.rotation.z,
-          steeringWheelGroup.rotation.x
-        );
-      }
+      animatedArmsAssembly.group.visible = driverVisible;
+      animatedArmsAssembly.sync(
+        [steeringWheelGroup.position.x, steeringWheelGroup.position.y, steeringWheelGroup.position.z],
+        steeringWheelGroup.rotation.z,
+        steeringWheelGroup.rotation.x,
+        currentGripMetrics
+      );
     },
-    triggerSteeringAction(actionId) {
-      return steeringHandsAssembly ? steeringHandsAssembly.triggerAction(actionId) : false;
+    triggerSteeringAction(_actionId) {
+      return false;
     },
-    triggerButtonPress(side, buttonType = 'top') {
-      return steeringHandsAssembly ? steeringHandsAssembly.triggerButtonPress(side, buttonType) : false;
+    triggerButtonPress(_side, _buttonType = 'top') {
+      return false;
     },
-    updateAnimations(dt = 1 / 60) {
-      if (!driverVisible || !steeringHandsAssembly) return;
-      steeringHandsAssembly.update(dt);
+    updateAnimations(_dt = 1 / 60) {
+      // Animazione guidata frame-exact dall'angolo sterzo in `syncSteering`
     },
     setVisible(visible) {
       driverVisible = Boolean(visible);
@@ -3441,13 +3962,9 @@ export function createCockpitDriverAssembly(initialOptions = {}) {
     updateAppearance(opts = {}) {
       currentProfile = resolveDriverVisualProfile(opts);
       helmetAssembly.update(opts);
-      const appearancePayload = {
-        teamId: currentProfile.teamId,
-        primaryColor: currentProfile.suitPrimary,
-        wingColor: currentProfile.suitAccent,
-      };
-      steeringHandsAssembly?.updateAppearance(appearancePayload);
-      ikArmsAssembly?.updateAppearance(appearancePayload);
+      if (animatedArmsAssembly && opts?.teamId) {
+        animatedArmsAssembly.setTeamId(opts.teamId);
+      }
     },
     syncSteering(wheelPivot, wheelRotZ = 0, wheelRotX = 0, visualWheelSteer = 0) {
       if (!driverVisible) return;
@@ -3457,18 +3974,12 @@ export function createCockpitDriverAssembly(initialOptions = {}) {
         -DRIVER_COCKPIT_RIG.maxHeadYawRad,
         DRIVER_COCKPIT_RIG.maxHeadYawRad
       );
-      // Aggiorna ogni frame l'IK a 2 segmenti (Spalla -> Gomito -> Polso sul volante) + flessione polsino guanto
-      if (ikArmsAssembly) {
-        ikArmsAssembly.sync(wheelPivot, wheelRotZ, wheelRotX, currentGripMetrics);
-        steeringHandsAssembly?.syncWristFlex(
-          ikArmsAssembly.leftArm?.lastForeDir,
-          ikArmsAssembly.rightArm?.lastForeDir,
-          wheelRotZ,
-          wheelRotX
-        );
+      if (animatedArmsAssembly) {
+        animatedArmsAssembly.sync(wheelPivot, wheelRotZ, wheelRotX, currentGripMetrics);
       }
     },
     getMetadata() {
+      const armsMeta = animatedArmsAssembly?.getMetadata?.() || null;
       return {
         driverVisible,
         isCockpitFirstPerson,
@@ -3476,14 +3987,14 @@ export function createCockpitDriverAssembly(initialOptions = {}) {
         bodyRemoved: true,
         bodyMeshCount: bodyGroup.children.length,
         neckConnectorVisible: neckConnector.group.visible,
-        hasPlayerSteeringHands: Boolean(steeringHandsAssembly),
-        handsParentName: steeringHandsAssembly?.group?.parent?.name || null,
-        handsVisible: Boolean(steeringHandsAssembly?.group?.visible),
-        handsDetail: steeringHandsAssembly?.getMetadata?.() || null,
-        handsAnimation: steeringHandsAssembly?.getAnimationState?.() || null,
-        hasIKArms: Boolean(ikArmsAssembly),
-        ikArmsVisible: Boolean(ikArmsAssembly?.group?.visible),
-        ikTelemetry: ikArmsAssembly?.getTelemetry?.() || null,
+        hasPlayerSteeringHands: Boolean(animatedArmsAssembly),
+        handsParentName: animatedArmsAssembly?.group?.parent?.name || null,
+        handsVisible: Boolean(animatedArmsAssembly?.group?.visible),
+        hasAnimatedDriverArms: Boolean(animatedArmsAssembly),
+        animatedArmsReady: Boolean(animatedArmsAssembly?.isReady?.()),
+        armsDetail: armsMeta,
+        hasIKArms: Boolean(animatedArmsAssembly),
+        ikArmsVisible: Boolean(animatedArmsAssembly?.group?.visible),
         profile: currentProfile,
         helmet: helmetAssembly.getMetadata(),
         headVisible: headGroup.visible,
@@ -3492,15 +4003,10 @@ export function createCockpitDriverAssembly(initialOptions = {}) {
     dispose() {
       helmetAssembly.dispose();
       neckConnector.dispose();
-      if (steeringHandsAssembly) {
-        steeringHandsAssembly.group.parent?.remove?.(steeringHandsAssembly.group);
-        steeringHandsAssembly.dispose();
-        steeringHandsAssembly = null;
-      }
-      if (ikArmsAssembly) {
-        ikArmsAssembly.group.parent?.remove?.(ikArmsAssembly.group);
-        ikArmsAssembly.dispose();
-        ikArmsAssembly = null;
+      if (animatedArmsAssembly) {
+        animatedArmsAssembly.group.parent?.remove?.(animatedArmsAssembly.group);
+        animatedArmsAssembly.dispose();
+        animatedArmsAssembly = null;
       }
     },
   };

@@ -514,44 +514,33 @@ export function buildPitLaneData(trackSurface, trackData = null) {
   };
 }
 
+function resetPitQueryOut(out) {
+  out.inPitCorridor = false;
+  out.inPitLane = false;
+  out.inGarage = false;
+  out.zone = null;
+  out.hasPitWall = false;
+  out.pitArcDist = 0;
+  out.sMeters = 0;
+  out.lateralFromTrackCenter = 0;
+  out.lateralFromFastLane = 0;
+  out.distanceToOwnBox = Infinity;
+  out.sample = null;
+  return out;
+}
+
 /**
- * Interroga in modo rapido e deterministico la posizione (x, z) rispetto alla pit lane.
- * @param {ReturnType<typeof buildPitLaneData> | null} pitLane
- * @param {number} x
- * @param {number} z
- * @param {string | null} [teamId=null]
+ * Variante zero-GC di queryPitLane che popola `out`.
  */
-export function queryPitLane(pitLane, x, z, teamId = null) {
+export function queryPitLaneInto(pitLane, x, z, teamId = null, out = {}) {
   if (!pitLane || !pitLane.samples || pitLane.samples.length < 2) {
-    return {
-      inPitCorridor: false,
-      inPitLane: false,
-      inGarage: false,
-      zone: null,
-      pitArcDist: 0,
-      sMeters: 0,
-      lateralFromTrackCenter: 0,
-      lateralFromFastLane: 0,
-      distanceToOwnBox: Infinity,
-      sample: null,
-    };
+    return resetPitQueryOut(out);
   }
 
   const b = pitLane.bounds;
   const pad = 6.0;
   if (x < b.minX - pad || x > b.maxX + pad || z < b.minZ - pad || z > b.maxZ + pad) {
-    return {
-      inPitCorridor: false,
-      inPitLane: false,
-      inGarage: false,
-      zone: null,
-      pitArcDist: 0,
-      sMeters: 0,
-      lateralFromTrackCenter: 0,
-      lateralFromFastLane: 0,
-      distanceToOwnBox: Infinity,
-      sample: null,
-    };
+    return resetPitQueryOut(out);
   }
 
   const { samples, sideSign } = pitLane;
@@ -563,7 +552,6 @@ export function queryPitLane(pitLane, x, z, teamId = null) {
   for (let i = 0; i < n - 1; i++) {
     const a = samples[i];
     const c = samples[i + 1];
-    // Proietta sulla spina pista adiacente (trackX, trackZ) per avere coordinate (s, d) pulite
     const abx = c.trackX - a.trackX;
     const abz = c.trackZ - a.trackZ;
     const lenSq = Math.max(1e-6, abx * abx + abz * abz);
@@ -571,7 +559,6 @@ export function queryPitLane(pitLane, x, z, teamId = null) {
 
     const px = a.trackX + abx * t;
     const pz = a.trackZ + abz * t;
-    // Misura distanza dal centro della pit lane lungo questo segmento
     const nx = a.trackNx + (c.trackNx - a.trackNx) * t;
     const nz = a.trackNz + (c.trackNz - a.trackNz) * t;
     const fl = a.fastLaneCenter + (c.fastLaneCenter - a.fastLaneCenter) * t;
@@ -591,54 +578,39 @@ export function queryPitLane(pitLane, x, z, teamId = null) {
   const a = samples[bestIdx];
   const c = samples[bestIdx + 1];
   const t = bestT;
-  const lerp = (va, vb) => va + (vb - va) * t;
 
-  const trackX = lerp(a.trackX, c.trackX);
-  const trackZ = lerp(a.trackZ, c.trackZ);
-  const rawTx = lerp(a.trackTx, c.trackTx);
-  const rawTz = lerp(a.trackTz, c.trackTz);
+  const trackX = a.trackX + (c.trackX - a.trackX) * t;
+  const trackZ = a.trackZ + (c.trackZ - a.trackZ) * t;
+  const rawTx = a.trackTx + (c.trackTx - a.trackTx) * t;
+  const rawTz = a.trackTz + (c.trackTz - a.trackTz) * t;
   const tLen = Math.max(1e-6, Math.hypot(rawTx, rawTz));
   const trackTx = rawTx / tLen;
   const trackTz = rawTz / tLen;
   const trackNx = trackTz;
   const trackNz = -trackTx;
 
-  // Verifica che il punto non sia oltre gli estremi longitudinali della pit lane
   const longErr = (x - trackX) * trackTx + (z - trackZ) * trackTz;
   if ((bestIdx === 0 && t <= 0.001 && longErr < -2.0) || (bestIdx === n - 2 && t >= 0.999 && longErr > 2.0)) {
-    return {
-      inPitCorridor: false,
-      inPitLane: false,
-      inGarage: false,
-      zone: null,
-      pitArcDist: 0,
-      sMeters: 0,
-      lateralFromTrackCenter: 0,
-      lateralFromFastLane: 0,
-      distanceToOwnBox: Infinity,
-      sample: null,
-    };
+    return resetPitQueryOut(out);
   }
 
-  const sMeters = lerp(a.sMeters, c.sMeters);
-  const pitArcDist = lerp(a.pitArcDist, c.pitArcDist);
-  const elevation = lerp(a.y, c.y);
-  const trackHalfWidth = lerp(a.trackHalfWidth, c.trackHalfWidth);
-  const pitWallInner = lerp(a.pitWallInner, c.pitWallInner);
-  const pitWallOuter = lerp(a.pitWallOuter, c.pitWallOuter);
-  const innerEdge = lerp(a.innerEdge, c.innerEdge);
-  const outerEdge = lerp(a.outerEdge, c.outerEdge);
-  const outerBarrierOffset = lerp(a.outerBarrierOffset, c.outerBarrierOffset);
-  const fastLaneCenter = lerp(a.fastLaneCenter, c.fastLaneCenter);
-  const garageFront = lerp(a.garageFront, c.garageFront);
-  const garageBack = lerp(a.garageBack, c.garageBack);
+  const sMeters = a.sMeters + (c.sMeters - a.sMeters) * t;
+  const pitArcDist = a.pitArcDist + (c.pitArcDist - a.pitArcDist) * t;
+  const elevation = a.y + (c.y - a.y) * t;
+  const trackHalfWidth = a.trackHalfWidth + (c.trackHalfWidth - a.trackHalfWidth) * t;
+  const pitWallInner = a.pitWallInner + (c.pitWallInner - a.pitWallInner) * t;
+  const pitWallOuter = a.pitWallOuter + (c.pitWallOuter - a.pitWallOuter) * t;
+  const innerEdge = a.innerEdge + (c.innerEdge - a.innerEdge) * t;
+  const outerEdge = a.outerEdge + (c.outerEdge - a.outerEdge) * t;
+  const outerBarrierOffset = a.outerBarrierOffset + (c.outerBarrierOffset - a.outerBarrierOffset) * t;
+  const fastLaneCenter = a.fastLaneCenter + (c.fastLaneCenter - a.fastLaneCenter) * t;
+  const garageFront = a.garageFront + (c.garageFront - a.garageFront) * t;
+  const garageBack = a.garageBack + (c.garageBack - a.garageBack) * t;
   const hasPitWall = sMeters >= pitLane.pitWallStartM && sMeters <= pitLane.pitWallEndM;
 
-  // Distanza laterale dal centro pista (positiva verso il lato pit lane)
   const d = ((x - trackX) * trackNx + (z - trackZ) * trackNz) * sideSign;
   const lateralFromFastLane = d - fastLaneCenter;
 
-  // Riconoscimento zona pit lane
   const isSpeedSpan = sMeters >= pitLane.speedStartM && sMeters <= pitLane.speedEndM;
   const isEntrySpan = sMeters < pitLane.speedStartM;
   const inPitCorridor = d >= trackHalfWidth - 0.5 && d <= garageBack + 1.5;
@@ -657,10 +629,8 @@ export function queryPitLane(pitLane, x, z, teamId = null) {
       zone = 'garage';
     }
   } else {
-    // Raccordo ingresso o uscita: asfalto pit lane dall'uscita dal bordo pista fino a outerBarrierOffset
     const rampInnerThreshold = Math.max(trackHalfWidth - 0.15, innerEdge - 0.3);
     if (d >= rampInnerThreshold && d <= Math.max(outerEdge, outerBarrierOffset) + 0.35) {
-      // Considera 'pitlane' appena il centro vettura supera il bordo pista principale
       if (d > trackHalfWidth + 0.15) {
         inPitLane = true;
         zone = isEntrySpan ? 'entry' : 'exit';
@@ -674,42 +644,52 @@ export function queryPitLane(pitLane, x, z, teamId = null) {
     distanceToOwnBox = Math.hypot(x - own.x, z - own.z);
   }
 
-  const rawFTx = lerp(a.tx, c.tx);
-  const rawFTz = lerp(a.tz, c.tz);
+  const rawFTx = a.tx + (c.tx - a.tx) * t;
+  const rawFTz = a.tz + (c.tz - a.tz) * t;
   const fLen = Math.max(1e-6, Math.hypot(rawFTx, rawFTz));
 
-  return {
-    inPitCorridor,
-    inPitLane,
-    inGarage,
-    zone,
-    hasPitWall,
-    pitArcDist,
-    sMeters,
-    elevation,
-    lateralFromTrackCenter: d,
-    lateralFromFastLane,
-    trackHalfWidth,
-    pitWallInner,
-    pitWallOuter,
-    innerEdge,
-    outerEdge,
-    outerBarrierOffset,
-    fastLaneCenter,
-    garageFront,
-    garageBack,
-    trackX,
-    trackZ,
-    trackTx,
-    trackTz,
-    trackNx,
-    trackNz,
-    tx: rawFTx / fLen,
-    tz: rawFTz / fLen,
-    sideSign,
-    distanceToOwnBox,
-    sample: a,
-  };
+  out.inPitCorridor = inPitCorridor;
+  out.inPitLane = inPitLane;
+  out.inGarage = inGarage;
+  out.zone = zone;
+  out.hasPitWall = hasPitWall;
+  out.pitArcDist = pitArcDist;
+  out.sMeters = sMeters;
+  out.elevation = elevation;
+  out.lateralFromTrackCenter = d;
+  out.lateralFromFastLane = lateralFromFastLane;
+  out.trackHalfWidth = trackHalfWidth;
+  out.pitWallInner = pitWallInner;
+  out.pitWallOuter = pitWallOuter;
+  out.innerEdge = innerEdge;
+  out.outerEdge = outerEdge;
+  out.outerBarrierOffset = outerBarrierOffset;
+  out.fastLaneCenter = fastLaneCenter;
+  out.garageFront = garageFront;
+  out.garageBack = garageBack;
+  out.trackX = trackX;
+  out.trackZ = trackZ;
+  out.trackTx = trackTx;
+  out.trackTz = trackTz;
+  out.trackNx = trackNx;
+  out.trackNz = trackNz;
+  out.tx = rawFTx / fLen;
+  out.tz = rawFTz / fLen;
+  out.sideSign = sideSign;
+  out.distanceToOwnBox = distanceToOwnBox;
+  out.sample = a;
+  return out;
+}
+
+/**
+ * Interroga in modo rapido e deterministico la posizione (x, z) rispetto alla pit lane.
+ * @param {ReturnType<typeof buildPitLaneData> | null} pitLane
+ * @param {number} x
+ * @param {number} z
+ * @param {string | null} [teamId=null]
+ */
+export function queryPitLane(pitLane, x, z, teamId = null) {
+  return queryPitLaneInto(pitLane, x, z, teamId, {});
 }
 
 /**

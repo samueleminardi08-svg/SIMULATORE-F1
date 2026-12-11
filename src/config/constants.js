@@ -116,20 +116,21 @@ export const ADVANCED_PHYSICS_CONFIG = {
   rearTrackWidthM: 1.50,         // carreggiata posteriore effettiva (m)
   referenceWheelLoadN: 3600,     // carico verticale di riferimento per curva Pacejka load-sensitivity (N)
   loadSensitivityExp: 0.88,      // esponente Pacejka load sensitivity (F_max ∝ Fz^0.88)
-  brakeBiasFront: 0.56,          // ripartizione frenata base anteriore (~56% F / 44% R)
-  brakeMigrationFront: 0.06,     // migrazione dinamica verso l'anteriore a piena pressione freno (fino a ~62%)
-  rearBrakeCapacityMult: 1.52,   // maggiore sezione posteriore (390 vs 310 mm) + stabilizzazione BBW
-  brakeTorqueScale: 0.84,        // scala richiesta coppia frenante vs capacità di picco pneumatico
+  brakeBiasFront: 0.57,          // ripartizione frenata base anteriore (~57% F / 43% R)
+  brakeMigrationFront: 0.06,     // migrazione dinamica verso l'anteriore a piena pressione freno (fino a ~63%)
+  rearBrakeCapacityMult: 2.55,   // maggiore sezione posteriore (390 vs 310 mm) + stabilizzazione BBW (blocca prima l'anteriore su asciutto)
+  brakeTorqueScale: 0.96,        // scala richiesta coppia frenante vs capacità di picco (100% fisso blocca al calo downforce o in inserimento)
+  lockupOverloadMargin: 1.05,    // rapporto richiesta/capacità oltre cui lo slip diverge verso il bloccaggio
   peakSlipRatio: 0.15,           // slip ratio ottimale di picco Pacejka (~15%)
   lockupSlipThreshold: 0.42,     // soglia slip oltre cui la ruota entra in bloccaggio
-  lockupUnlockRatio: 0.66,       // isteresi sblocco: richiesta freno deve scendere sotto 66% capacità ruota
+  lockupUnlockRatio: 0.72,       // isteresi sblocco: richiesta freno deve scendere sotto 72% capacità ruota (serve reale modulazione)
   lockupSlideMuRatio: 0.74,      // rapporto attrito radente bloccato mu_slide / mu_peak (0.72-0.78x)
   flatSpotRate: 0.0048,          // accumulo spiattellamento per secondo di bloccaggio normalizzato
   flatSpotGripPenalty: 0.14,     // perdita massima grip con flat-spot severo
   // Contaminazione off-track (erba/sporcizia) e recupero progressivo su asfalto
   contaminationAccumPerMeter: 0.022,  // accumulo base sporcizia per metro sull'erba
   contaminationSpinBonus: 0.22,       // accumulo extra per secondo durante spin/scivolamento sull'erba
-  contaminationCleanDistanceM: 125.0, // distanza di rotolamento su asfalto (~90-160m) per pulire il battistrada
+  contaminationCleanDistanceM: 105.0, // distanza di rotolamento su asfalto (~100-125m, ~1.5-3.5s) per pulizia completa battistrada
   contaminationMaxGripLoss: 0.50,     // riduzione massima grip laterale/frenata con gomma completamente sporca
   contaminationMaxTractionLoss: 0.52, // riduzione massima trazione posteriore con gomma sporca
   grassTreadCoolingMult: 2.35,        // raffreddamento accelerato superficie battistrada sull'erba

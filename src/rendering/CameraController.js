@@ -99,6 +99,8 @@ export class CameraController {
     this._vibEnvPitch = 0;
     this._vibEnvRoll = 0;
     this._lastVib = { dx: 0, dy: 0, pitch: 0, roll: 0 };
+    this._vibOut = { dx: 0, dy: 0, pitch: 0, roll: 0 };
+    this._zeroVib = { dx: 0, dy: 0, pitch: 0, roll: 0 };
   }
 
   getCurrentMode() {
@@ -197,7 +199,11 @@ export class CameraController {
     if (targetRoll === 0 && this._vibEnvRoll < 1e-6) this._vibEnvRoll = 0;
 
     if (this._vibEnvPos === 0 && this._vibEnvPitch === 0 && this._vibEnvRoll === 0) {
-      return { dx: 0, dy: 0, pitch: 0, roll: 0 };
+      this._vibOut.dx = 0;
+      this._vibOut.dy = 0;
+      this._vibOut.pitch = 0;
+      this._vibOut.roll = 0;
+      return this._vibOut;
     }
 
     const modeScale = modeId === 'cockpit' ? vCfg.cockpitScale : vCfg.tcamScale;
@@ -209,12 +215,11 @@ export class CameraController {
     const wavePitch = Math.cos(t * 2.4 + 0.4) * 0.65 + Math.sin(t * 5.1) * 0.35;
     const waveRoll = Math.sin(t * 1.45 + 2.0) * 0.7 + Math.cos(t * 3.1) * 0.3;
 
-    return {
-      dx: waveX * this._vibEnvPos * 0.65 * modeScale,
-      dy: waveY * this._vibEnvPos * modeScale,
-      pitch: wavePitch * this._vibEnvPitch * modeScale,
-      roll: waveRoll * this._vibEnvRoll * modeScale,
-    };
+    this._vibOut.dx = waveX * this._vibEnvPos * 0.65 * modeScale;
+    this._vibOut.dy = waveY * this._vibEnvPos * modeScale;
+    this._vibOut.pitch = wavePitch * this._vibEnvPitch * modeScale;
+    this._vibOut.roll = waveRoll * this._vibEnvRoll * modeScale;
+    return this._vibOut;
   }
 
   _updateOnboardStabilization(carState, safeDt) {
@@ -249,8 +254,13 @@ export class CameraController {
    * @param {number} [dt=1/60]
    * @param {object | null} [_trackSurface=null]
    */
-  update(carState, carModel, dt = 1 / 60, _trackSurface = null) {
+  update(carState, carModel, dt = 1 / 60, _trackSurface = null, interpPose = null) {
     if (!carState) return;
+
+    const carX = Number.isFinite(interpPose?.x) ? interpPose.x : carState.x;
+    const carY = Number.isFinite(interpPose?.y) ? interpPose.y : carState.y;
+    const carZ = Number.isFinite(interpPose?.z) ? interpPose.z : carState.z;
+    const carHeading = Number.isFinite(interpPose?.heading) ? interpPose.heading : carState.heading;
 
     const safeDt = clamp(
       typeof dt === 'number' && Number.isFinite(dt) && dt > 0 ? dt : 1 / 60,
@@ -258,8 +268,8 @@ export class CameraController {
       0.05
     );
     const mode = this.getCurrentMode();
-    const sinH = Math.sin(carState.heading);
-    const cosH = Math.cos(carState.heading);
+    const sinH = Math.sin(carHeading);
+    const cosH = Math.cos(carHeading);
     const leftX = cosH;
     const leftZ = -sinH;
     const speedMs =
@@ -306,7 +316,7 @@ export class CameraController {
       this._lastVib = vib;
     }
 
-    const vib = recBlend > 0.02 ? { dx: 0, dy: 0, pitch: 0, roll: 0 } : this._lastVib;
+    const vib = recBlend > 0.02 ? this._zeroVib : this._lastVib;
     this._updateOnboardStabilization(carState, safeDt);
 
     const anchorX = Number.isFinite(modeAnchor.offsetX) ? modeAnchor.offsetX : 0;
@@ -331,29 +341,29 @@ export class CameraController {
       carModel.setCockpitView(mode.id === 'cockpit' ? recBlend <= 0.14 : false);
     }
 
-    const onX = carState.x + sinH * anchorZ + leftX * (anchorX + vib.dx);
-    const onY = carState.y + anchorY + this._onboardHeave + vib.dy;
-    const onZ = carState.z + cosH * anchorZ + leftZ * (anchorX + vib.dx);
+    const onX = carX + sinH * anchorZ + leftX * (anchorX + vib.dx);
+    const onY = carY + anchorY + this._onboardHeave + vib.dy;
+    const onZ = carZ + cosH * anchorZ + leftZ * (anchorX + vib.dx);
 
     const pitchLever = Math.max(1.0, lookDist - anchorZ);
-    const lookOnX = carState.x + sinH * lookDist + leftX * (anchorX + vib.dx * 0.4);
+    const lookOnX = carX + sinH * lookDist + leftX * (anchorX + vib.dx * 0.4);
     const lookOnY =
-      carState.y +
+      carY +
       lookBaseY +
       this._onboardHeave +
       vib.dy * 0.4 -
       Math.tan(this._onboardPitch + vib.pitch) * pitchLever;
-    const lookOnZ = carState.z + cosH * lookDist + leftZ * (anchorX + vib.dx * 0.4);
+    const lookOnZ = carZ + cosH * lookDist + leftZ * (anchorX + vib.dx * 0.4);
 
     if (recBlend > 0.001) {
       // Camera cinematica 3/4 rialzata che accompagna la monoposto fino al ritorno in pista
       const sweepLat = 1.15 * Math.sin(Math.PI * recU);
-      const cinX = carState.x - sinH * 5.4 + leftX * sweepLat;
-      const cinY = carState.y + 2.45;
-      const cinZ = carState.z - cosH * 5.4 + leftZ * sweepLat;
-      const lookCinX = carState.x + sinH * 4.5;
-      const lookCinY = carState.y + 0.42;
-      const lookCinZ = carState.z + cosH * 4.5;
+      const cinX = carX - sinH * 5.4 + leftX * sweepLat;
+      const cinY = carY + 2.45;
+      const cinZ = carZ - cosH * 5.4 + leftZ * sweepLat;
+      const lookCinX = carX + sinH * 4.5;
+      const lookCinY = carY + 0.42;
+      const lookCinZ = carZ + cosH * 4.5;
 
       this.camera.position.set(
         onX + (cinX - onX) * recBlend,

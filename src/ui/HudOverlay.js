@@ -51,11 +51,24 @@ function getLogoClassName(teamId, baseClass) {
   return baseClass;
 }
 
+const TYRE_KEYS = ['fl', 'fr', 'rl', 'rr'];
+const _surnameCache = new Map();
+
 function extractDriverSurname(driverName, fallbackCode) {
   const clean = String(driverName || '').trim();
-  if (!clean) return String(fallbackCode || 'PIL').replace(/\*$/, '').toUpperCase();
-  const parts = clean.split(/\s+/);
-  return parts[parts.length - 1].toUpperCase();
+  const key = `${clean}|${fallbackCode || ''}`;
+  const cached = _surnameCache.get(key);
+  if (cached !== undefined) return cached;
+  let res;
+  if (!clean) {
+    res = String(fallbackCode || 'PIL').replace(/\*$/, '').toUpperCase();
+  } else {
+    const parts = clean.split(/\s+/);
+    res = parts[parts.length - 1].toUpperCase();
+  }
+  if (_surnameCache.size > 128) _surnameCache.clear();
+  _surnameCache.set(key, res);
+  return res;
 }
 
 function getRpmBarColor(rpmRatio) {
@@ -263,6 +276,7 @@ export class HudOverlay {
       7: document.getElementById('halo-gear-7'),
       8: document.getElementById('halo-gear-8'),
     };
+    this.haloGearEntries = Object.entries(this.haloGearMap);
     // Dock Card Tempi Broadcast F1 2026 (in basso al centro, entrambe le viste T-Cam e Abitacolo:
     // attivo solo in Qualifiche, Prove Libere e Multigiocatore; nascosto in Gara singolo giocatore)
     this.timingCardsDockEl = document.getElementById('f1-timing-cards-dock');
@@ -1242,6 +1256,7 @@ export class HudOverlay {
         teamId: playerCar.teamId,
         teamName: playerCar.teamName,
         mode: sessionMode,
+        weather: worldState.weather === 'rain' ? 'rain' : 'dry',
       };
 
       let sectorRes = null;
@@ -1414,7 +1429,8 @@ export class HudOverlay {
     // Marce R / N / 1..8 lungo l'arco destro (il primo slot mostra 'R' in rosso in retromarcia)
     const activeGear = String(playerCar.gearLabel || 'N');
     const isReverse = activeGear === 'R';
-    for (const [gearKey, gearEl] of Object.entries(this.haloGearMap)) {
+    for (let gIdx = 0; gIdx < this.haloGearEntries.length; gIdx++) {
+      const [gearKey, gearEl] = this.haloGearEntries[gIdx];
       if (!gearEl) continue;
       if (gearKey === 'N') {
         this._setText(gearEl, isReverse ? 'R' : 'N');
@@ -2301,7 +2317,8 @@ export class HudOverlay {
     this._setText(this.tyreDriverEl, surname);
     this._setStyle(this.tyreTeamBarEl, 'backgroundColor', playerCar.color || '#dc0000');
 
-    for (const key of ['fl', 'fr', 'rl', 'rr']) {
+    for (let kIdx = 0; kIdx < TYRE_KEYS.length; kIdx++) {
+      const key = TYRE_KEYS[kIdx];
       const h = Math.max(0, Math.min(1, wh[key] ?? avgHealth));
       const pct = Math.round(h * 100);
       const col = this._getTyrePerformanceColor(h);

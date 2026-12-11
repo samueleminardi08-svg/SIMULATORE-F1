@@ -117,10 +117,10 @@ flowchart TD
 
 ---
 
-### Step 3 — Alberi 3D, Erba/Natura per Bioma e Strutture Bordo Pista 3D *(COMPLETATO)*
-#### [NEW] `src/tracks/TrackProps3D.js` & [MODIFY] `src/tracks/TrackBuilder.js`
-- Sostituzione dei coni verdi in `addParkTrees()` con `THREE.InstancedMesh` dei modelli GLB 3D reali per bioma (alberi, cespugli, ciuffi d'erba 3D, rocce) + Tribune coperte, Catch-fence FIA, Torri faro accese sui GP notturni e Portale partenza PBR.
-- Verifica tramite `queryTrackSurface()` su ogni istanza per garantire zero collisioni con pista, cordoli, pit lane e barriere su tutte le 24 piste.
+### Step 3 — Alberi 3D, Erba/Natura per Bioma e Strutture Bordo Pista 3D Reali 1:1 *(COMPLETATO)*
+#### [NEW] `src/tracks/TrackProps3D.js`, `src/tracks/RealEnvironmentLoader.js`, `scripts/fetch-real-environment.mjs`, `scripts/export-grandstand-glb.mjs` & [MODIFY] `src/tracks/TrackBuilder.js`
+- Sostituzione dei coni verdi in `addParkTrees()` con `THREE.InstancedMesh` a **Spatial Chunking (320 m)** dei modelli GLB 3D reali per bioma (alberi, cespugli, ciuffi d'erba 3D, rocce) + **Tribune coperte modulari istanziate** (`grandstand_bay.glb`, ricavato da `SPALTI/Free+Grandstand.fbx` con Draco+WebP), Catch-fence FIA, Torri faro accese sui GP notturni e Portale partenza PBR.
+- Posizionamento reale 1:1 di tribune, alberi e boschi estratto offline da **OpenStreetMap** (`public/assets/environment/<trackId>.json`) per tutti i 24 circuiti, con verifica tramite `queryTrackSurface()` e `isInsidePitFootprint()` per garantire zero collisioni e 60 FPS stabili.
 
 ---
 

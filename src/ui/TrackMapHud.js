@@ -26,7 +26,8 @@ export class TrackMapHud {
     this.ctx = canvas.getContext('2d');
     this.size = options.size ?? 220;
     this.padding = options.padding ?? 20;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 3);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this._tmpPt = { x: 0, y: 0 };
 
     this.canvas.width = Math.round(this.size * this.dpr);
     this.canvas.height = Math.round(this.size * this.dpr);
@@ -88,11 +89,10 @@ export class TrackMapHud {
     this._renderStaticBase();
   }
 
-  _worldToMap(x, z) {
-    return {
-      x: this._offsetX + (x - this._minX) * this._scale,
-      y: this._offsetY + (z - this._minZ) * this._scale,
-    };
+  _worldToMap(x, z, out = { x: 0, y: 0 }) {
+    out.x = this._offsetX + (x - this._minX) * this._scale;
+    out.y = this._offsetY + (z - this._minZ) * this._scale;
+    return out;
   }
 
   _computeSectorGeometry() {
@@ -254,16 +254,25 @@ export class TrackMapHud {
   }
 
   _drawDriverMarker(ctx, carState, isLocalPlayer) {
-    const pos = this._worldToMap(carState.x, carState.z);
+    const pos = this._worldToMap(carState.x, carState.z, this._tmpPt);
     const fillColor = isLocalPlayer ? '#e10600' : (carState.color || '#38bdf8');
     const dotRadius = isLocalPlayer ? 4.8 : 3.5;
 
     const dirX = Math.sin(carState.heading);
     const dirY = Math.cos(carState.heading);
     const angle = Math.atan2(dirY, dirX);
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
 
-    ctx.save();
-    ctx.translate(pos.x, pos.y);
+    // Applica traslazione + rotazione con un singolo setTransform basato su dpr (zero nested save/restore)
+    ctx.setTransform(
+      this.dpr * cosA,
+      this.dpr * sinA,
+      -this.dpr * sinA,
+      this.dpr * cosA,
+      pos.x * this.dpr,
+      pos.y * this.dpr
+    );
 
     if (isLocalPlayer) {
       ctx.beginPath();
@@ -273,9 +282,7 @@ export class TrackMapHud {
       ctx.stroke();
     }
 
-    // Freccia direzionale davanti al puntino
-    ctx.save();
-    ctx.rotate(angle);
+    // Freccia direzionale davanti al puntino (già ruotata)
     ctx.beginPath();
     ctx.moveTo(dotRadius + 7.5, 0);
     ctx.lineTo(dotRadius + 1.0, -3.6);
@@ -287,9 +294,8 @@ export class TrackMapHud {
     ctx.lineWidth = 1.0;
     ctx.strokeStyle = '#0f172a';
     ctx.stroke();
-    ctx.restore();
 
-    // Puntino sulla posizione del pilota
+    // Puntino centrale (invariante alla rotazione)
     ctx.beginPath();
     ctx.arc(0, 0, dotRadius, 0, Math.PI * 2);
     ctx.fillStyle = fillColor;
@@ -297,8 +303,6 @@ export class TrackMapHud {
     ctx.lineWidth = isLocalPlayer ? 1.8 : 1.2;
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
-
-    ctx.restore();
   }
 
   _ensureSectorLayer(timing) {
@@ -344,10 +348,10 @@ export class TrackMapHud {
 
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-    const cars = Object.values(worldState.cars);
-    for (const car of cars) {
-      if (car.id !== localPlayerId) {
-        this._drawDriverMarker(ctx, car, false);
+    const carsMap = worldState.cars;
+    for (const id in carsMap) {
+      if (id !== localPlayerId) {
+        this._drawDriverMarker(ctx, carsMap[id], false);
       }
     }
     if (localCar) {

@@ -4,7 +4,11 @@
  */
 
 import { TIMING_CONFIG } from '../config/constants.js';
-import { queryTrackSurface } from '../tracks/TrackSurface.js';
+import { queryTrackSurface, queryTrackSurfaceInto } from '../tracks/TrackSurface.js';
+
+const _tlWheelQueryScratch = {};
+const _tlEvalScratch = { allFourOut: false, wheelsOutside: 0, inPitExempt: false };
+const _tlCenterScratch = {};
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -276,7 +280,10 @@ export function evaluateFiaTrackLimits(car, trackSurface, centerQuery) {
   const localHalfW = centerQuery.halfTrackWidth ?? trackSurface.halfTrackWidth;
   // Fast-path: se il baricentro è ben all'interno della carreggiata nessuna ruota può superare la linea bianca
   if (centerQuery.absOffset <= localHalfW - 1.75) {
-    return { allFourOut: false, wheelsOutside: 0, inPitExempt: false };
+    _tlEvalScratch.allFourOut = false;
+    _tlEvalScratch.wheelsOutside = 0;
+    _tlEvalScratch.inPitExempt = false;
+    return _tlEvalScratch;
   }
 
   const heading = car.heading ?? 0;
@@ -285,25 +292,25 @@ export function evaluateFiaTrackLimits(car, trackSurface, centerQuery) {
   const leftX = cosH;
   const leftZ = -sinH;
 
-  const wheelDefs = [
-    [cfg.frontTrackHalfM, cfg.frontAxleZ, cfg.frontTireHalfWidthM],
-    [-cfg.frontTrackHalfM, cfg.frontAxleZ, cfg.frontTireHalfWidthM],
-    [cfg.rearTrackHalfM, cfg.rearAxleZ, cfg.rearTireHalfWidthM],
-    [-cfg.rearTrackHalfM, cfg.rearAxleZ, cfg.rearTireHalfWidthM],
-  ];
-
   let wheelsOutside = 0;
   let firstOutSide = 0;
   let sameSide = true;
 
   for (let i = 0; i < 4; i++) {
-    const [latLocal, fwdLocal, tireHalfW] = wheelDefs[i];
+    const isFront = i < 2;
+    const sign = (i & 1) === 0 ? 1 : -1;
+    const latLocal = sign * (isFront ? cfg.frontTrackHalfM : cfg.rearTrackHalfM);
+    const fwdLocal = isFront ? cfg.frontAxleZ : cfg.rearAxleZ;
+    const tireHalfW = isFront ? cfg.frontTireHalfWidthM : cfg.rearTireHalfWidthM;
     const wx = car.x + leftX * latLocal + sinH * fwdLocal;
     const wz = car.z + leftZ * latLocal + cosH * fwdLocal;
-    const wq = queryTrackSurface(trackSurface, wx, wz, centerQuery.sampleIndex);
+    const wq = queryTrackSurfaceInto(trackSurface, wx, wz, centerQuery.sampleIndex, _tlWheelQueryScratch);
 
     if (wq.inPitLane || wq.surface === 'pitlane') {
-      return { allFourOut: false, wheelsOutside: 0, inPitExempt: true };
+      _tlEvalScratch.allFourOut = false;
+      _tlEvalScratch.wheelsOutside = 0;
+      _tlEvalScratch.inPitExempt = true;
+      return _tlEvalScratch;
     }
 
     const whiteLineOuterEdge =
@@ -321,11 +328,10 @@ export function evaluateFiaTrackLimits(car, trackSurface, centerQuery) {
     }
   }
 
-  return {
-    allFourOut: wheelsOutside === 4 && sameSide,
-    wheelsOutside,
-    inPitExempt: false,
-  };
+  _tlEvalScratch.allFourOut = wheelsOutside === 4 && sameSide;
+  _tlEvalScratch.wheelsOutside = wheelsOutside;
+  _tlEvalScratch.inPitExempt = false;
+  return _tlEvalScratch;
 }
 
 /**
@@ -448,7 +454,10 @@ export function updateCarTiming(
 
   timing.currentLapTime += dt;
 
-  const query = queryTrackSurface(trackSurface, car.x, car.z, car.trackSampleIndex);
+  const query =
+    car._cachedTrackQuery && Number.isFinite(car._cachedTrackQuery.arcDistance)
+      ? car._cachedTrackQuery
+      : queryTrackSurfaceInto(trackSurface, car.x, car.z, car.trackSampleIndex, _tlCenterScratch);
   car.trackSampleIndex = query.sampleIndex;
 
   // Controllo ufficiale FIA Articolo 33.3: tutte e 4 le ruote completamente oltre la linea bianca

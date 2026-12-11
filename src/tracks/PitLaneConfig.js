@@ -149,11 +149,11 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
     lengthMeters: 305,
     side: 'right',
     lateralOffsetMeters: 13.5,
-    // Lungo Boulevard Albert 1er (+46..+194 m: tratto rettilineo R=999 prima di Sainte Dévote)
-    entryStartM: 12,
-    speedStartM: 46,
-    speedEndM: 194,
-    exitEndM: 222,
+    // Lungo Boulevard Albert 1er (-145..+95 m rispetto alla linea di partenza prima di Sainte Dévote)
+    entryStartM: -195,
+    speedStartM: -145,
+    speedEndM: 95,
+    exitEndM: 145,
   },
   barcelona_2026: {
     ...DEFAULT_PIT_LANE_SPEC,

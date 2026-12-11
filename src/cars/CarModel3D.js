@@ -11,9 +11,12 @@
  */
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CAR_PHYSICS_CONFIG, TIRE_COMPOUNDS } from '../config/constants.js';
 import { assetManager3D } from '../rendering/AssetManager3D.js';
-import { queryTrackSurface } from '../tracks/TrackSurface.js';
+import { queryTrackSurfaceInto } from '../tracks/TrackSurface.js';
+
+const _wheelQueryScratch = {};
 import {
   FERRARI_NUMBER_MATERIALS,
   FERRARI_SPONSOR_MATERIALS,
@@ -28,6 +31,15 @@ import {
   shouldHideFerrariFallbackDecals,
 } from './CarLiveryAndNumbers.js';
 import { createCockpitDriverAssembly } from './DriverModel3D.js';
+import {
+  getTireTreadTextureSet,
+  getTireTreadTexture,
+  getCachedGlbTreadMaterial,
+  getCachedGlbSidewallMaterial,
+  createCockpitSteeringOverlay,
+} from './CarTireTextures.js';
+
+export { getTireTreadTextureSet, getTireTreadTexture };
 
 const WHEEL_KEYS = ['fl', 'fr', 'rl', 'rr'];
 
@@ -50,14 +62,14 @@ export const VISUAL_KERB_LIFT = {
   dampingRate: 26.0,     // transizione fluida su/giù dal cordolo
 };
 
-// Sterzata visiva realistica ruote anteriori F1 (attenuata con la velocità come in onboard reale)
+// Sterzata visiva realistica ruote anteriori F1 (attenuata con la velocità come in onboard reale, fino a ±170° nei tornanti)
 export const VISUAL_WHEEL_STEER_CONFIG = {
-  maxLowSpeedRad: 0.27,       // ~15.5° max a vettura ferma / tornante stretto (F1 reale ~15-17°)
+  maxLowSpeedRad: 0.31,       // ~17.8° max a vettura ferma / tornante stretto (F1 Monaco Loews)
   ackermannInnerMult: 1.06,   // leggera geometria Ackermann sulla ruota interna
   ackermannOuterMult: 0.94,   // leggera geometria Ackermann sulla ruota esterna
-  steeringWheelRatio: 10.5,   // rapporto cremagliera F1 (~10.5:1 volante vs ruote anteriori)
-  maxSteeringWheelRad: 1.745, // ±100° rotazione massima volante per lato (soft-saturation progressiva)
-  softSaturationKneeFrac: 0.55, // tratto 1:1 fino a ~55°, poi curva morbida verso il finecorsa ±100°
+  steeringWheelRatio: 11.2,   // rapporto cremagliera F1 reattivo
+  maxSteeringWheelRad: 2.967, // ±170° rotazione massima volante per lato (incrocio braccia reale)
+  softSaturationKneeFrac: 0.72, // tratto 1:1 fino a ~122°, poi curva morbida C¹ fino a ±170°
 };
 
 // Micro-vibrazioni visive differenziali volante + mani (profilo bilanciato F1 TV, 0% effetto su fisica)
@@ -367,6 +379,10 @@ const BASE_FALLBACK_TEAM_ID = 'ferrari';
 const CAR_TEMPLATE_REGISTRY = new Map();
 /** @type {Map<string, Promise<object | null>>} */
 const CAR_TEMPLATE_PROMISES = new Map();
+/** @type {Map<string, object>} Registry LOD1 per auto AI distanti (> 48 m) */
+const CAR_LOD1_REGISTRY = new Map();
+/** @type {Map<string, Promise<object | null>>} */
+const CAR_LOD1_PROMISES = new Map();
 /** @type {Map<string, Set<Function>>} */
 const TEAM_UPGRADE_LISTENERS = new Map();
 const FALLBACK_UPGRADE_LISTENERS = new Set();
@@ -1378,7 +1394,13 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
     steeringParts: [],
     steeringPivot: [...STEERING_PIVOT],
     cockpitWheelPosition: [0, 0.670, 0.326],
-    steeringGripMetrics: { gripHalfX: 0.116, gripY: -0.014, gripZ: -0.011 },
+    steeringGripMetrics: {
+      gripHalfX: 0.1223,
+      gripY: -0.0154,
+      gripZ: -0.0107,
+      wheelPitchRad: -0.171,
+      outerHalfWidth: 0.136,
+    },
     driverRigOffset: { y: 0, z: 0 },
     cameraAnchors: {
       cockpit: { ...DEFAULT_CAMERA_ANCHORS.cockpit },
@@ -1892,46 +1914,79 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
     }
 
     if (!localSwBox.isEmpty()) {
+      let maxX = -Infinity;
+      for (const part of template.steeringParts) {
+        if (part.hideInCockpitOverlay) continue;
+        const pos = part.geometry.getAttribute('position');
+        if (!pos) continue;
+        for (let i = 0; i < pos.count; i++) {
+          const vx = pos.getX(i);
+          if (vx > maxX) maxX = vx;
+        }
+      }
       const swWidth = localSwBox.max.x - localSwBox.min.x;
-      const gripHalfX = clamp(swWidth * 0.422, 0.106, 0.125);
-      if (familyInfo.hasSf25Mat) {
-        template.steeringGripMetrics = { gripHalfX: 0.116, gripY: -0.014, gripZ: -0.011 };
-      } else {
-        // Campiona i vertici reali delle impugnature laterali a ore 9 e 3 (evitando la corona superiore
-        // come su Williams/Haas `rtt_sw_handles` che altrimenti spostava le mani troppo in alto a +0.012 m)
-        const swHalfW = swWidth * 0.5;
-        const maxGripY = displayMetrics.lcdPos[1] - 0.006;
-        const handlesParts = template.steeringParts.filter(
-          (p) => /handles/i.test(p.matName) && p.geometry.boundingBox
-        );
-        const sampleParts = handlesParts.length > 0 ? handlesParts : template.steeringParts;
-        let gySum = 0;
-        let gzSum = 0;
-        let gCount = 0;
-        for (const part of sampleParts) {
-          const pb = part.geometry.boundingBox;
-          if (!pb || pb.max.z - pb.min.z < 0.006 || /switch/i.test(part.matName)) continue;
-          const pos = part.geometry.getAttribute('position');
-          if (!pos) continue;
-          for (let i = 0; i < pos.count; i++) {
-            const vx = pos.getX(i);
-            const vy = pos.getY(i);
-            const vz = pos.getZ(i);
-            if (Math.abs(vx) > swHalfW * 0.76 && vy <= maxGripY && vz < 0.025) {
-              gySum += vy;
-              gzSum += vz;
-              gCount++;
-            }
+      if (!Number.isFinite(maxX) || maxX < 0.08) {
+        maxX = swWidth * 0.5;
+      }
+
+      // Campiona la barra impugnatura esterna reale (`+X` ore 9 / speculare `-X` ore 3) sotto il foro pollice
+      // (`y in [-0.042, -0.006]`, `z < 0.025` per escludere le palette del cambio posteriori) su TUTTE le 11 vetture.
+      let bxMin = Infinity;
+      let bxMax = -Infinity;
+      let bzMin = Infinity;
+      let bzMax = -Infinity;
+      let gySum = 0;
+      let gCount = 0;
+
+      // Regressione lineare z(y) lungo la barra impugnatura esterna per il cant ergonomico del volante
+      let sy = 0;
+      let sz = 0;
+      let syy = 0;
+      let syz = 0;
+      let pCount = 0;
+
+      for (const part of template.steeringParts) {
+        if (part.hideInCockpitOverlay) continue;
+        const pos = part.geometry.getAttribute('position');
+        if (!pos) continue;
+        for (let i = 0; i < pos.count; i++) {
+          const vx = pos.getX(i);
+          const vy = pos.getY(i);
+          const vz = pos.getZ(i);
+          if (vx > maxX - 0.030 && vy >= -0.042 && vy <= -0.006 && vz < 0.025) {
+            if (vx < bxMin) bxMin = vx;
+            if (vx > bxMax) bxMax = vx;
+            if (vz < bzMin) bzMin = vz;
+            if (vz > bzMax) bzMax = vz;
+            gySum += vy;
+            gCount++;
+          }
+          if (Math.abs(vx) > maxX - 0.030 && vy >= -0.055 && vy <= 0.045 && vz < 0.025) {
+            sy += vy;
+            sz += vz;
+            syy += vy * vy;
+            syz += vy * vz;
+            pCount++;
           }
         }
-        const computedGripY = gCount > 12 ? gySum / gCount : -0.014;
-        const computedGripZ = gCount > 12 ? gzSum / gCount : -0.011;
-        template.steeringGripMetrics = {
-          gripHalfX,
-          gripY: clamp(computedGripY, -0.028, 0.0),
-          gripZ: clamp(computedGripZ, -0.020, 0.004),
-        };
       }
+
+      const computedGripHalfX = gCount >= 12 ? 0.5 * (bxMin + bxMax) : swWidth * 0.435;
+      const computedGripZ = gCount >= 12 ? 0.5 * (bzMin + bzMax) : -0.0107;
+      const computedGripY = gCount >= 12 ? gySum / gCount : -0.0154;
+      const pitchDenom = pCount * syy - sy * sy;
+      const wheelPitchRad =
+        pCount >= 20 && pitchDenom > 1e-9
+          ? clamp(Math.atan((pCount * syz - sy * sz) / pitchDenom), -0.45, 0.45)
+          : -0.171;
+
+      template.steeringGripMetrics = {
+        gripHalfX: clamp(computedGripHalfX, 0.106, 0.134),
+        gripY: clamp(computedGripY, -0.032, 0.004),
+        gripZ: clamp(computedGripZ, -0.022, 0.006),
+        wheelPitchRad,
+        outerHalfWidth: maxX,
+      };
     }
   }
 
@@ -2048,6 +2103,52 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
 
   // Posizionamento accurato delle luci posteriori sul bordo di uscita del modello GLB
   template.rearWingZ = template.rearLightZ + 0.04;
+
+  // Fonde in un'unica BufferGeometry le parti scocca con stesso materiale e firma attributi
+  // (riduce i draw call di Alpine/Haas/Williams da ~200 a ~25 senza alcuna perdita visiva).
+  if (template.bodyParts.length > 1) {
+    const groups = new Map();
+    const unmerged = [];
+    for (const part of template.bodyParts) {
+      if (
+        !part?.geometry ||
+        !part.material ||
+        FERRARI_SPONSOR_MATERIALS.has(part.matName) ||
+        isNumbersMaterialRole(part.matName)
+      ) {
+        unmerged.push(part);
+        continue;
+      }
+      const attrSig = Object.keys(part.geometry.attributes).sort().join(',');
+      const key = `${part.material.uuid}|${part.matName}|${part.castShadow ? 1 : 0}|${Boolean(part.geometry.index)}|${attrSig}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(part);
+    }
+    const mergedParts = [...unmerged];
+    for (const list of groups.values()) {
+      if (list.length === 1) {
+        mergedParts.push(list[0]);
+        continue;
+      }
+      const geos = list.map((p) => p.geometry);
+      const mergedGeo = mergeGeometries(geos, false);
+      if (mergedGeo) {
+        mergedGeo.computeBoundingBox();
+        mergedGeo.computeBoundingSphere();
+        for (const g of geos) g.dispose();
+        mergedParts.push({
+          geometry: mergedGeo,
+          material: list[0].material,
+          matName: list[0].matName,
+          castShadow: list[0].castShadow,
+        });
+      } else {
+        for (const p of list) mergedParts.push(p);
+      }
+    }
+    template.bodyParts = mergedParts;
+  }
+
   return template;
 }
 
@@ -2173,6 +2274,44 @@ export async function preloadTeamCarModel(teamId = BASE_FALLBACK_TEAM_ID) {
 }
 
 /**
+ * Carica in modo pigro il modello LOD1 decimato (~45k tris) per auto AI oltre 48 m.
+ */
+async function preloadTeamCarLod1Model(teamId = BASE_FALLBACK_TEAM_ID) {
+  const canonicalId = resolveCanonicalTeamId({ teamId });
+  if (CAR_LOD1_REGISTRY.has(canonicalId)) {
+    return CAR_LOD1_REGISTRY.get(canonicalId);
+  }
+  if (typeof window === 'undefined') return null;
+
+  const manifest = await assetManager3D.loadManifest();
+  const relPath = manifest?.carsLod1?.[canonicalId]?.path;
+  if (!relPath) return null;
+
+  if (CAR_LOD1_PROMISES.has(canonicalId)) {
+    return CAR_LOD1_PROMISES.get(canonicalId);
+  }
+
+  const promise = assetManager3D
+    .loadGLTF(relPath)
+    .then((gltf) => {
+      if (!gltf?.scene) {
+        CAR_LOD1_PROMISES.delete(canonicalId);
+        return null;
+      }
+      const built = buildTemplateFromGltfScene(gltf.scene, { teamId: canonicalId });
+      CAR_LOD1_REGISTRY.set(canonicalId, built);
+      return built;
+    })
+    .catch(() => {
+      CAR_LOD1_PROMISES.delete(canonicalId);
+      return null;
+    });
+
+  CAR_LOD1_PROMISES.set(canonicalId, promise);
+  return promise;
+}
+
+/**
  * Avvia il caricamento della scocca base F1 2026 (`ferrari`) e di tutti i modelli
  * dedicati delle scuderie presenti in `public/assets/3d/manifest.json`.
  */
@@ -2190,750 +2329,6 @@ export function preloadF1CarModel(teamId = BASE_FALLBACK_TEAM_ID) {
   return preloadTeamCarModel(teamId);
 }
 
-const TIRE_TREAD_TEXTURE_SET_CACHE = new Map();
-const GLB_TREAD_MATERIAL_CACHE = new Map();
-const GLB_SIDEWALL_MATERIAL_CACHE = new Map();
-const SIDEWALL_TEXTURE_CACHE = new Map();
-
-function seededRand01(seed) {
-  let s = seed | 0;
-  return () => {
-    s = (Math.imul(s, 1664525) + 1013904223) | 0;
-    return ((s >>> 0) % 10000) / 10000;
-  };
-}
-
-/**
- * Genera (e memorizza in cache globale) un set PBR HD per il battistrada:
- * - `map` 1024×1024 (albedo gomma slick / scanalature Wet / graining / blistering)
- * - `bumpMap` 512×512 (micro-grana vulcanizzata, intagli Wet, creste graining e crateri blister)
- * - `roughnessMap` 512×512 (satinatura slick centrale vs spalle opache, gessosità graining e strappi)
- * Aggiornato solo a gradini discreti del 5% (0..20) per zero costo FPS in gara.
- */
-export function getTireTreadTextureSet(gBin = 0, bBin = 0, compoundId = 'M') {
-  if (typeof document === 'undefined') return null;
-  const safeG = clamp(Math.round(gBin), 0, 20);
-  const safeB = clamp(Math.round(bBin), 0, 20);
-  const comp = TIRE_COMPOUNDS[compoundId] ? compoundId : 'M';
-  const key = `${comp}|${safeG}|${safeB}`;
-  if (TIRE_TREAD_TEXTURE_SET_CACHE.has(key)) {
-    return TIRE_TREAD_TEXTURE_SET_CACHE.get(key);
-  }
-
-  const size = 1024;
-  const mapCanvas = document.createElement('canvas');
-  mapCanvas.width = size;
-  mapCanvas.height = size;
-  const ctx = mapCanvas.getContext('2d');
-  if (!ctx) return null;
-
-  const auxSize = 512;
-  const bumpCanvas = document.createElement('canvas');
-  bumpCanvas.width = auxSize;
-  bumpCanvas.height = auxSize;
-  const bCtx = bumpCanvas.getContext('2d');
-
-  const roughCanvas = document.createElement('canvas');
-  roughCanvas.width = auxSize;
-  roughCanvas.height = auxSize;
-  const rCtx = roughCanvas.getContext('2d');
-
-  const gRatio = safeG / 20;
-  const bRatio = safeB / 20;
-  const rand = seededRand01(safeG * 97 + safeB * 521 + comp.charCodeAt(0) * 31);
-  const sAux = auxSize / size;
-
-  // 1. Base gomma Pirelli ad alta definizione con sfumatura realistica centro-spalle
-  const baseGrad = ctx.createLinearGradient(0, 0, size, 0);
-  if (comp === 'W') {
-    baseGrad.addColorStop(0.0, '#101318');
-    baseGrad.addColorStop(0.16, '#151920');
-    baseGrad.addColorStop(0.5, '#191e26');
-    baseGrad.addColorStop(0.84, '#151920');
-    baseGrad.addColorStop(1.0, '#101318');
-  } else {
-    baseGrad.addColorStop(0.0, '#12151a');
-    baseGrad.addColorStop(0.14, '#191d24');
-    baseGrad.addColorStop(0.5, '#21252d');
-    baseGrad.addColorStop(0.86, '#191d24');
-    baseGrad.addColorStop(1.0, '#12151a');
-  }
-  ctx.fillStyle = baseGrad;
-  ctx.fillRect(0, 0, size, size);
-
-  if (bCtx) {
-    bCtx.fillStyle = '#808080';
-    bCtx.fillRect(0, 0, auxSize, auxSize);
-  }
-  if (rCtx) {
-    // Centro slick caldo leggermente più satinato (~0.62), spalle più opache (~0.82)
-    const rGrad = rCtx.createLinearGradient(0, 0, auxSize, 0);
-    const centerR = comp === 'W' ? 142 : 162;
-    const edgeR = comp === 'W' ? 184 : 212;
-    rGrad.addColorStop(0.0, `rgb(${edgeR},${edgeR},${edgeR})`);
-    rGrad.addColorStop(0.22, `rgb(${centerR + 14},${centerR + 14},${centerR + 14})`);
-    rGrad.addColorStop(0.5, `rgb(${centerR},${centerR},${centerR})`);
-    rGrad.addColorStop(0.78, `rgb(${centerR + 14},${centerR + 14},${centerR + 14})`);
-    rGrad.addColorStop(1.0, `rgb(${edgeR},${edgeR},${edgeR})`);
-    rCtx.fillStyle = rGrad;
-    rCtx.fillRect(0, 0, auxSize, auxSize);
-  }
-
-  // Micro-grana vulcanizzata fine (2200 fibre circonferenziali realistiche)
-  for (let i = 0; i < 2200; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const w = 1.0 + rand() * 3.2;
-    const h = 6 + rand() * 24;
-    const shade = 20 + Math.floor(rand() * 20);
-    ctx.fillStyle = `rgba(${shade},${shade + 2},${shade + 5},0.55)`;
-    ctx.fillRect(x, y, w, h);
-    if (bCtx && i < 1200) {
-      const bVal = 114 + Math.floor(rand() * 28);
-      bCtx.fillStyle = `rgb(${bVal},${bVal},${bVal})`;
-      bCtx.fillRect(x * sAux, y * sAux, Math.max(1, w * sAux), Math.max(2, h * sAux));
-    }
-  }
-
-  // Sottili bande di rotolamento + linea di giunzione stampo Pirelli (scompare con l'usura)
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.032)';
-  ctx.lineWidth = 1.5;
-  for (let x = 22; x < size; x += 28) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, size);
-    ctx.stroke();
-  }
-  if (gRatio < 0.25 && bRatio < 0.25 && comp !== 'W') {
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.055)';
-    ctx.fillRect(size * 0.497, 0, 5, size);
-    if (bCtx) {
-      bCtx.fillStyle = 'rgba(165, 165, 165, 0.5)';
-      bCtx.fillRect(auxSize * 0.496, 0, 3, auxSize);
-    }
-  }
-
-  // 2. Mescola Full Wet ('W'): canali longitudinali profondi + scolpitura drenante a V ad alta definizione
-  if (comp === 'W') {
-    const drawWetGrooves = (targetCtx, scale, grooveColor, ribHighlight, lw) => {
-      targetCtx.fillStyle = grooveColor;
-      targetCtx.fillRect(size * 0.31 * scale, 0, 22 * scale, size * scale);
-      targetCtx.fillRect(size * 0.67 * scale, 0, 22 * scale, size * scale);
-      targetCtx.strokeStyle = grooveColor;
-      targetCtx.lineWidth = lw * scale;
-      targetCtx.lineCap = 'round';
-      for (let y = -size; y < size * 2; y += 76) {
-        targetCtx.beginPath();
-        targetCtx.moveTo(0, (y + 62) * scale);
-        targetCtx.lineTo(size * 0.5 * scale, y * scale);
-        targetCtx.lineTo(size * scale, (y + 62) * scale);
-        targetCtx.stroke();
-      }
-      if (ribHighlight) {
-        targetCtx.strokeStyle = ribHighlight;
-        targetCtx.lineWidth = 2.5 * scale;
-        for (let y = -size; y < size * 2; y += 76) {
-          targetCtx.beginPath();
-          targetCtx.moveTo(0, (y + 52) * scale);
-          targetCtx.lineTo(size * 0.5 * scale, (y - 10) * scale);
-          targetCtx.lineTo(size * scale, (y + 52) * scale);
-          targetCtx.stroke();
-        }
-      }
-    };
-    drawWetGrooves(ctx, 1, '#080a0e', 'rgba(255,255,255,0.06)', 20);
-    if (bCtx) drawWetGrooves(bCtx, sAux, '#1c1c1c', '#a8a8a8', 22);
-    if (rCtx) drawWetGrooves(rCtx, sAux, '#5a5a5a', null, 20);
-  }
-
-  // 3. Graining (usura a freddo: fascia grigia gessosa multi-strato, striature e marbles di gomma)
-  if (gRatio >= 0.1) {
-    const bandAlpha = 0.18 + gRatio * 0.56;
-    const grad = ctx.createLinearGradient(0, 0, size, 0);
-    grad.addColorStop(0.0, 'rgba(138, 144, 154, 0)');
-    grad.addColorStop(0.16, `rgba(148, 154, 164, ${(bandAlpha * 0.72).toFixed(3)})`);
-    grad.addColorStop(0.5, `rgba(182, 188, 198, ${bandAlpha.toFixed(3)})`);
-    grad.addColorStop(0.84, `rgba(148, 154, 164, ${(bandAlpha * 0.72).toFixed(3)})`);
-    grad.addColorStop(1.0, 'rgba(138, 144, 154, 0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-
-    if (rCtx) {
-      const rg = rCtx.createLinearGradient(0, 0, auxSize, 0);
-      const a = (0.35 + gRatio * 0.6).toFixed(3);
-      rg.addColorStop(0.0, 'rgba(242,242,242,0)');
-      rg.addColorStop(0.2, `rgba(242,242,242,${a})`);
-      rg.addColorStop(0.8, `rgba(242,242,242,${a})`);
-      rg.addColorStop(1.0, 'rgba(242,242,242,0)');
-      rCtx.fillStyle = rg;
-      rCtx.fillRect(0, 0, auxSize, auxSize);
-    }
-
-    const streakCount = Math.round(90 + gRatio * 340);
-    for (let i = 0; i < streakCount; i++) {
-      const sx = size * (0.11 + rand() * 0.78);
-      const sy = rand() * size;
-      const sw = 2.0 + rand() * 5.5;
-      const sh = 24 + rand() * 96;
-      const a = 0.10 + rand() * gRatio * 0.34;
-      ctx.fillStyle = `rgba(202, 208, 218, ${a.toFixed(3)})`;
-      ctx.fillRect(sx, sy, sw, sh);
-      if (bCtx && i % 2 === 0) {
-        bCtx.fillStyle = `rgba(195, 195, 195, ${(0.22 + gRatio * 0.4).toFixed(3)})`;
-        bCtx.fillRect(sx * sAux, sy * sAux, Math.max(1, sw * sAux), Math.max(4, sh * sAux));
-      }
-    }
-    const pillCount = Math.round(70 + gRatio * 260);
-    for (let i = 0; i < pillCount; i++) {
-      const px = size * (0.12 + rand() * 0.76);
-      const py = rand() * size;
-      const pr = 2.0 + rand() * 5.2;
-      ctx.fillStyle = `rgba(126, 132, 142, ${(0.28 + gRatio * 0.45).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.arc(px, py, pr, 0, Math.PI * 2);
-      ctx.fill();
-      if (bCtx) {
-        bCtx.fillStyle = `rgba(225, 225, 225, ${(0.25 + gRatio * 0.45).toFixed(3)})`;
-        bCtx.beginPath();
-        bCtx.arc(px * sAux, py * sAux, pr * sAux, 0, Math.PI * 2);
-        bCtx.fill();
-      }
-    }
-  }
-
-  // 4. Blistering (surriscaldamento: fascia bruciata + crateri scuri con bordo termico lacerato in bumpMap)
-  if (bRatio >= 0.1) {
-    const scorchAlpha = 0.24 + bRatio * 0.54;
-    const scorchGrad = ctx.createLinearGradient(0, 0, size, 0);
-    scorchGrad.addColorStop(0.0, 'rgba(9, 8, 9, 0)');
-    scorchGrad.addColorStop(0.22, `rgba(11, 9, 10, ${(scorchAlpha * 0.85).toFixed(3)})`);
-    scorchGrad.addColorStop(0.5, `rgba(16, 12, 10, ${scorchAlpha.toFixed(3)})`);
-    scorchGrad.addColorStop(0.78, `rgba(11, 9, 10, ${(scorchAlpha * 0.85).toFixed(3)})`);
-    scorchGrad.addColorStop(1.0, 'rgba(9, 8, 9, 0)');
-    ctx.fillStyle = scorchGrad;
-    ctx.fillRect(0, 0, size, size);
-
-    const craterCount = Math.round(28 + bRatio * 180);
-    for (let i = 0; i < craterCount; i++) {
-      const cx = size * (0.18 + rand() * 0.64);
-      const cy = rand() * size;
-      const rx = 5.0 + rand() * (7.5 + bRatio * 14.0);
-      const ry = 7.0 + rand() * (10.5 + bRatio * 19.0);
-      const ang = rand() * Math.PI;
-
-      // Alone termico del cratere (gomma lacerata grigio-bruno)
-      ctx.fillStyle = `rgba(120, 96, 80, ${(0.30 + bRatio * 0.44).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, rx + 3.2, ry + 3.2, ang, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Interno profondo del blister
-      ctx.fillStyle = `rgba(5, 6, 8, ${(0.66 + bRatio * 0.30).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, rx, ry, ang, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (bCtx) {
-        bCtx.fillStyle = 'rgba(218, 218, 218, 0.72)';
-        bCtx.beginPath();
-        bCtx.ellipse(cx * sAux, cy * sAux, (rx + 2.5) * sAux, (ry + 2.5) * sAux, ang, 0, Math.PI * 2);
-        bCtx.fill();
-        bCtx.fillStyle = 'rgba(18, 18, 18, 0.92)';
-        bCtx.beginPath();
-        bCtx.ellipse(cx * sAux, cy * sAux, rx * sAux, ry * sAux, ang, 0, Math.PI * 2);
-        bCtx.fill();
-      }
-      if (rCtx) {
-        rCtx.fillStyle = 'rgba(248, 248, 248, 0.85)';
-        rCtx.beginPath();
-        rCtx.ellipse(cx * sAux, cy * sAux, (rx + 2) * sAux, (ry + 2) * sAux, ang, 0, Math.PI * 2);
-        rCtx.fill();
-      }
-    }
-  }
-
-  const map = new THREE.CanvasTexture(mapCanvas);
-  map.wrapS = THREE.RepeatWrapping;
-  map.wrapT = THREE.RepeatWrapping;
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 16;
-  map.needsUpdate = true;
-
-  let bumpMap = null;
-  if (bCtx) {
-    bumpMap = new THREE.CanvasTexture(bumpCanvas);
-    bumpMap.wrapS = THREE.RepeatWrapping;
-    bumpMap.wrapT = THREE.RepeatWrapping;
-    bumpMap.anisotropy = 8;
-    bumpMap.needsUpdate = true;
-  }
-
-  let roughnessMap = null;
-  if (rCtx) {
-    roughnessMap = new THREE.CanvasTexture(roughCanvas);
-    roughnessMap.wrapS = THREE.RepeatWrapping;
-    roughnessMap.wrapT = THREE.RepeatWrapping;
-    roughnessMap.anisotropy = 8;
-    roughnessMap.needsUpdate = true;
-  }
-
-  const texSet = { map, bumpMap, roughnessMap };
-  TIRE_TREAD_TEXTURE_SET_CACHE.set(key, texSet);
-  return texSet;
-}
-
-export function getTireTreadTexture(gBin = 0, bBin = 0, compoundId = 'M') {
-  return getTireTreadTextureSet(gBin, bBin, compoundId)?.map || null;
-}
-
-function getRecoloredSidewallTexture(baseMap, compoundId = 'M') {
-  if (typeof document === 'undefined') return null;
-  const spec = TIRE_COMPOUNDS[compoundId] || TIRE_COMPOUNDS.M;
-  const key = `${spec.id}|${baseMap?.uuid || 'proc'}`;
-  if (SIDEWALL_TEXTURE_CACHE.has(key)) {
-    return SIDEWALL_TEXTURE_CACHE.get(key);
-  }
-
-  const targetCol = new THREE.Color(spec.colorHex);
-  const tr = targetCol.r;
-  const tg = targetCol.g;
-  const tb = targetCol.b;
-
-  const img = baseMap?.image;
-  if (img && img.width > 0 && img.height > 0) {
-    try {
-      // Mantiene piena risoluzione HD 1024×1024 originale della texture spalla Pirelli SF-26
-      const w = Math.min(1024, img.width);
-      const h = Math.min(1024, img.height);
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(img, 0, 0, w, h);
-        const imgData = ctx.getImageData(0, 0, w, h);
-        const data = imgData.data;
-        let recoloredCount = 0;
-        for (let i = 0; i < data.length; i += 4) {
-          const r = data[i];
-          const g = data[i + 1];
-          const b = data[i + 2];
-          // Riconoscimento anti-aliased ad alta precisione della banda rossa Pirelli (zero aloni rossi)
-          const maxGB = Math.max(g, b);
-          const redExcess = r - maxGB;
-          if (r > 78 && redExcess > 24 && r > maxGB * 1.28) {
-            const blend = clamp((redExcess - 20) / 55, 0, 1);
-            const lum = clamp(r / 215, 0.25, 1.08);
-            const nr = Math.min(255, Math.round(tr * 255 * lum));
-            const ng = Math.min(255, Math.round(tg * 255 * lum));
-            const nb = Math.min(255, Math.round(tb * 255 * lum));
-            data[i] = Math.round(r + (nr - r) * blend);
-            data[i + 1] = Math.round(g + (ng - g) * blend);
-            data[i + 2] = Math.round(b + (nb - b) * blend);
-            recoloredCount++;
-          }
-        }
-        if (recoloredCount > 16) {
-          ctx.putImageData(imgData, 0, 0);
-          const tex = new THREE.CanvasTexture(canvas);
-          tex.flipY = baseMap.flipY;
-          tex.wrapS = baseMap.wrapS;
-          tex.wrapT = baseMap.wrapT;
-          tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = 16;
-          tex.needsUpdate = true;
-          SIDEWALL_TEXTURE_CACHE.set(key, tex);
-          return tex;
-        }
-      }
-    } catch {
-      // Fallback pulito su anello Pirelli procedurale HD
-    }
-  }
-
-  // Fallback procedurale HD 512×512 con scritte e banda Pirelli del colore mescola
-  const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  const swGrad = ctx.createRadialGradient(size / 2, size / 2, size * 0.22, size / 2, size / 2, size * 0.5);
-  swGrad.addColorStop(0, '#12151b');
-  swGrad.addColorStop(0.65, '#191d25');
-  swGrad.addColorStop(1, '#101318');
-  ctx.fillStyle = swGrad;
-  ctx.fillRect(0, 0, size, size);
-
-  ctx.strokeStyle = spec.colorHex;
-  ctx.lineWidth = 18;
-  ctx.beginPath();
-  ctx.arc(size / 2, size / 2, size * 0.39, 0, Math.PI * 2);
-  ctx.stroke();
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 16;
-  tex.needsUpdate = true;
-  SIDEWALL_TEXTURE_CACHE.set(key, tex);
-  return tex;
-}
-
-function getCachedGlbTreadMaterial(baseMat, compoundId, gBin, bBin) {
-  if (!baseMat) return null;
-  const safeG = clamp(Math.round(gBin), 0, 20);
-  const safeB = clamp(Math.round(bBin), 0, 20);
-  const comp = TIRE_COMPOUNDS[compoundId] ? compoundId : 'M';
-  const key = `${baseMat.uuid}|${comp}|${safeG}|${safeB}`;
-  if (GLB_TREAD_MATERIAL_CACHE.has(key)) {
-    return GLB_TREAD_MATERIAL_CACHE.get(key);
-  }
-  const cloned = baseMat.clone();
-  cloned.name = baseMat.name || 'tyre_tread';
-  const texSet = getTireTreadTextureSet(safeG, safeB, comp);
-  if (texSet?.map) {
-    cloned.map = texSet.map;
-    cloned.color?.setHex?.(0xffffff);
-  }
-  if (texSet?.bumpMap) {
-    cloned.bumpMap = texSet.bumpMap;
-    cloned.bumpScale = comp === 'W' ? 0.028 : 0.012 + (safeG / 20) * 0.012 + (safeB / 20) * 0.020;
-  }
-  if (texSet?.roughnessMap) {
-    cloned.roughnessMap = texSet.roughnessMap;
-  }
-  const gRatio = safeG / 20;
-  const bRatio = safeB / 20;
-  cloned.roughness = texSet?.roughnessMap
-    ? 1.0
-    : clamp(0.68 + gRatio * 0.18 + bRatio * 0.16, 0.62, 0.98);
-  cloned.metalness = 0.05;
-  if ('envMapIntensity' in cloned) {
-    cloned.envMapIntensity = comp === 'W' ? 0.95 : 0.72;
-  }
-  cloned.needsUpdate = true;
-  GLB_TREAD_MATERIAL_CACHE.set(key, cloned);
-  return cloned;
-}
-
-function getCachedGlbSidewallMaterial(baseMat, compoundId) {
-  if (!baseMat) return null;
-  const comp = TIRE_COMPOUNDS[compoundId] ? compoundId : 'M';
-  const key = `${baseMat.uuid}|${comp}`;
-  if (GLB_SIDEWALL_MATERIAL_CACHE.has(key)) {
-    return GLB_SIDEWALL_MATERIAL_CACHE.get(key);
-  }
-  const cloned = baseMat.clone();
-  cloned.name = baseMat.name || 'tyre_sides';
-  if (comp === 'S' && baseMat.map) {
-    baseMat.map.anisotropy = 16;
-    cloned.map = baseMat.map;
-  } else {
-    const recolored = getRecoloredSidewallTexture(baseMat.map, comp);
-    if (recolored) {
-      cloned.map = recolored;
-      cloned.color?.setHex?.(0xffffff);
-    }
-  }
-  cloned.roughness = 0.56;
-  cloned.metalness = 0.06;
-  if ('envMapIntensity' in cloned) {
-    cloned.envMapIntensity = 0.80;
-  }
-  cloned.needsUpdate = true;
-  GLB_SIDEWALL_MATERIAL_CACHE.set(key, cloned);
-  return cloned;
-}
-
-/**
- * Crea lo schermo LCD OLED dinamico 512×256 del volante F1 (stile EA Sports F1 23/26)
- * + barra superiore a 15 LED di cambiata + estensione piantone sterzo in carbonio,
- * adattato dinamicamente alle metriche geometriche del volante di ciascuna scuderia.
- */
-function createCockpitSteeringOverlay(displayMetrics = null) {
-  const group = new THREE.Group();
-  group.name = 'F1CockpitWheelOverlay';
-
-  const lcdPos = displayMetrics?.lcdPos || [0, 0.044, -0.0226];
-  const lcdSize = displayMetrics?.lcdSize || [0.095, 0.055];
-  const lcdPitch = Number.isFinite(displayMetrics?.lcdPitch) ? displayMetrics.lcdPitch : 0;
-  const ledPos = displayMetrics?.ledPos || [0, 0.0755, -0.0228];
-  const ledSpan = clamp(Number(displayMetrics?.ledSpan) || 0.084, 0.072, 0.098);
-  const needsBackplate = Boolean(displayMetrics?.needsBackplate);
-
-  // 1. Schermo LCD live allineato esattamente al pannello display del volante della scuderia
-  let lcdCanvas = null;
-  let lcdCtx = null;
-  let lcdTex = null;
-  if (typeof document !== 'undefined') {
-    lcdCanvas = document.createElement('canvas');
-    lcdCanvas.width = 512;
-    lcdCanvas.height = 256;
-    lcdCtx = lcdCanvas.getContext('2d');
-    if (lcdCtx) {
-      lcdTex = new THREE.CanvasTexture(lcdCanvas);
-      lcdTex.colorSpace = THREE.SRGBColorSpace;
-      lcdTex.anisotropy = 8;
-    }
-  }
-
-  if (needsBackplate) {
-    const bezelMat = new THREE.MeshStandardMaterial({
-      color: 0x090c12,
-      roughness: 0.72,
-      metalness: 0.12,
-      envMapIntensity: 0.30,
-    });
-    const bezelMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(lcdSize[0] + 0.008, lcdSize[1] + 0.008),
-      bezelMat
-    );
-    bezelMesh.name = 'F1CockpitLcdBezel';
-    bezelMesh.position.set(lcdPos[0], lcdPos[1], lcdPos[2] + 0.0008);
-    bezelMesh.rotation.set(lcdPitch, Math.PI, 0);
-    group.add(bezelMesh);
-  }
-
-  const lcdMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    map: lcdTex,
-    toneMapped: false,
-  });
-  const lcdMesh = new THREE.Mesh(new THREE.PlaneGeometry(lcdSize[0], lcdSize[1]), lcdMat);
-  lcdMesh.name = 'F1CockpitLcdScreen';
-  lcdMesh.position.set(lcdPos[0], lcdPos[1], lcdPos[2]);
-  lcdMesh.rotation.set(lcdPitch, Math.PI, 0);
-  group.add(lcdMesh);
-
-  // 2. Barra 15 LED shift-light sopra lo schermo LCD (5 verdi, 5 rossi, 5 blu/viola)
-  const ledMats = [];
-  const ledStep = ledSpan / 14;
-  const ledStartX = ledPos[0] - ledSpan * 0.5;
-  const ledGeo = new THREE.BoxGeometry(Math.min(0.0046, ledStep * 0.76), 0.0042, 0.003);
-  for (let i = 0; i < 15; i++) {
-    const mat = new THREE.MeshBasicMaterial({ color: 0x1e293b, toneMapped: false });
-    const led = new THREE.Mesh(ledGeo, mat);
-    led.position.set(ledStartX + i * ledStep, ledPos[1], ledPos[2]);
-    group.add(led);
-    ledMats.push(mat);
-  }
-
-  // 3. Estensione piantone sterzo in carbonio nero in Prima persona (i guanti/braccia sono in DriverModel3D)
-  const handsGroup = new THREE.Group();
-  handsGroup.name = 'F1CockpitSteeringColumnExtension';
-  const columnMat = new THREE.MeshStandardMaterial({
-    color: 0x0b0d12,
-    roughness: 0.90,
-    metalness: 0.06,
-    envMapIntensity: 0.25,
-  });
-
-  // Estensione piantone sterzo in carbonio nero (copre lo spazio verso il cruscotto quando il volante è ravvicinato in cockpit)
-  const columnMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.018, 0.022, 0.17, 12),
-    columnMat
-  );
-  columnMesh.rotation.x = Math.PI / 2;
-  columnMesh.position.set(0, 0.0, 0.105);
-  handsGroup.add(columnMesh);
-  handsGroup.visible = false;
-  group.add(handsGroup);
-
-  let lastDrawClock = -1;
-  let lastDrawnGear = '';
-
-  const formatShortLap = (sec) => {
-    if (!Number.isFinite(sec) || sec <= 0) return '0:00.000';
-    const m = Math.floor(sec / 60);
-    const s = sec - m * 60;
-    return `${m}:${s < 10 ? '0' : ''}${s.toFixed(3)}`;
-  };
-
-  const updateTelemetry = (carState, clockSec = 0) => {
-    // 1. LED di cambiata RPM sempre reattivi a 60 FPS
-    const rpm = carState?.rpm ?? CAR_PHYSICS_CONFIG.idleRpm;
-    const maxRpm = CAR_PHYSICS_CONFIG.maxRpm || 15000;
-    const rpmNorm = clamp((rpm - 6500) / Math.max(1, maxRpm - 6500), 0, 1);
-    const litCount = Math.round(rpmNorm * 15);
-    const flashShift = rpmNorm >= 0.94 && Math.floor(clockSec * 18) % 2 === 0;
-    for (let i = 0; i < 15; i++) {
-      const mat = ledMats[i];
-      if (flashShift) {
-        mat.color.setRGB(1.45, 0.45, 1.85);
-      } else if (i < litCount) {
-        if (i < 5) mat.color.setRGB(0.20, 1.55, 0.42);
-        else if (i < 10) mat.color.setRGB(1.75, 0.18, 0.18);
-        else mat.color.setRGB(0.28, 1.18, 1.85);
-      } else {
-        mat.color.setHex(0x141b26);
-      }
-    }
-
-    if (!lcdCtx || !lcdTex) return;
-    const curGearLabel = String(carState?.gearLabel || 'N');
-    if (lastDrawClock >= 0 && curGearLabel === lastDrawnGear && clockSec - lastDrawClock < 0.08) return;
-    lastDrawClock = clockSec;
-    lastDrawnGear = curGearLabel;
-
-    const ctx = lcdCtx;
-    const w = 512;
-    const h = 256;
-
-    // Sfondo OLED nero profondo F1
-    ctx.fillStyle = '#06090f';
-    ctx.fillRect(0, 0, w, h);
-
-    // Cornice sottile e griglia telemetrica stile F1 23/26
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(4, 4, w - 8, h - 8);
-    ctx.beginPath();
-    ctx.moveTo(4, 62); ctx.lineTo(w - 4, 62);
-    ctx.moveTo(156, 4); ctx.lineTo(156, 188);
-    ctx.moveTo(356, 4); ctx.lineTo(356, 188);
-    ctx.moveTo(4, 188); ctx.lineTo(w - 4, 188);
-    ctx.stroke();
-
-    const speedKmh = Math.round(Math.hypot(carState?.vx ?? 0, carState?.vz ?? 0) * 3.6);
-    const gear = String(carState?.gearLabel || 'N');
-    const aero = carState?.aeroTire || {};
-    const comp = aero.compound || 'M';
-    const compSpec = TIRE_COMPOUNDS[comp] || TIRE_COMPOUNDS.M;
-    const t = carState?.timing || {};
-    const wt = aero.wheelTempC || {
-      fl: aero.tireTempC ?? 90,
-      fr: aero.tireTempC ?? 90,
-      rl: aero.tireTempC ?? 90,
-      rr: aero.tireTempC ?? 90,
-    };
-
-    // TOP LEFT: Velocità / Carico Aero
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '900 28px "Consolas", monospace';
-    ctx.fillText(`${speedKmh}`, 80, 34);
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '700 13px sans-serif';
-    ctx.fillText('KM/H', 80, 52);
-
-    // TOP CENTER: Tempo Giro & Delta live
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '800 24px "Consolas", monospace';
-    ctx.fillText(formatShortLap(t.currentLapTime ?? 0), 256, 30);
-    const delta = t.liveDelta;
-    const deltaTxt =
-      Number.isFinite(delta)
-        ? `${delta >= 0 ? '+' : ''}${delta.toFixed(3)}`
-        : '±0.000';
-    ctx.fillStyle =
-      Number.isFinite(delta) && delta < -0.005
-        ? '#4ade80'
-        : Number.isFinite(delta) && delta > 0.005
-          ? '#f87171'
-          : '#cbd5e1';
-    ctx.font = '800 18px "Consolas", monospace';
-    ctx.fillText(deltaTxt, 256, 53);
-
-    // TOP RIGHT: Posizione & Mescola
-    ctx.fillStyle = '#38bdf8';
-    ctx.font = '900 24px "Consolas", monospace';
-    ctx.fillText(`P${carState?.racePosition ?? 1}`, 412, 34);
-    ctx.fillStyle = compSpec.colorHex;
-    ctx.font = '900 22px sans-serif';
-    ctx.fillText(comp, 474, 34);
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '700 13px "Consolas", monospace';
-    ctx.fillText(`TYRE ${Math.round((aero.tireHealth ?? 1) * 100)}%`, 434, 54);
-
-    // CENTER: MARCIA GIGANTE (stile F1 23)
-    ctx.fillStyle = gear === 'R' ? '#f87171' : '#ffffff';
-    ctx.font = '900 108px "Segoe UI", Arial, sans-serif';
-    ctx.fillText(gear, 256, 158);
-
-    // LEFT & RIGHT: 4 Temperature gomme (FL/RL a sinistra, FR/RR a destra)
-    const drawCornerTemp = (label, tempVal, x, y) => {
-      const tc = Math.round(tempVal ?? 90);
-      ctx.fillStyle = '#64748b';
-      ctx.font = '700 13px sans-serif';
-      ctx.fillText(label, x, y - 2);
-      ctx.fillStyle =
-        tc > compSpec.optTempMax + 6
-          ? '#f87171'
-          : tc < compSpec.optTempMin - 4
-            ? '#38bdf8'
-            : '#fef08a';
-      ctx.font = '800 22px "Consolas", monospace';
-      ctx.fillText(`${tc}°C`, x, y + 20);
-    };
-    drawCornerTemp('FL', wt.fl, 80, 96);
-    drawCornerTemp('RL', wt.rl, 80, 154);
-    drawCornerTemp('FR', wt.fr, 434, 96);
-    drawCornerTemp('RR', wt.rr, 434, 154);
-
-    // BOTTOM STATUS BAR (stile barra arancio/verde "SORPASSO" F1 23 + alert FIA Track Limits)
-    let barBg = '#16a34a';
-    let barTxt = 'GRIP OK • ERS ATTIVO';
-    if (carState?.pitLimiterActive) {
-      barBg = '#2563eb';
-      barTxt = `PIT LIMITER ${carState.pitLimitKmh || 80} KM/H`;
-    } else if ((t.trackLimitAlertTimer ?? 0) > 0) {
-      if (t.trackLimitAlertSeverity === 'bw_flag') {
-        barBg = '#e2e8f0';
-        barTxt = 'BANDIERA BIANCO-NERA • 3/3 TL';
-      } else if (t.trackLimitAlertSeverity === 'penalty') {
-        barBg = '#dc2626';
-        barTxt =
-          t.penaltySeconds > 0
-            ? `PENALITÀ +${t.penaltySeconds}s • TRACK LIMITS`
-            : 'FIA ART. 33.3 • GIRO ANNULLATO';
-      } else {
-        barBg = '#d97706';
-        barTxt = `TRACK LIMITS ${t.trackLimitsCount}/3 • ATTENZIONE`;
-      }
-    } else if (aero.wheelLockup) {
-      barBg = '#dc2626';
-      barTxt = 'BLOCCAGGIO RUOTE!';
-    } else if (carState?.pitStopRequested) {
-      barBg = '#059669';
-      barTxt = `BOX PRENOTATO • NEXT [${carState.nextPitCompound || 'M'}]`;
-    } else if (speedKmh >= 265 && (carState?.throttleInput ?? 0) > 0.8) {
-      barBg = '#ea580c';
-      barTxt = 'SORPASSO • DEPLOY';
-    } else if (aero.highSpeedBraking) {
-      barBg = '#d97706';
-      barTxt = 'STACCATA AL LIMITE';
-    }
-
-    ctx.fillStyle = barBg;
-    ctx.fillRect(14, 198, w - 28, 30);
-    ctx.fillStyle = barBg === '#e2e8f0' ? '#090d16' : '#ffffff';
-    ctx.font = '900 18px "Segoe UI", Arial, sans-serif';
-    ctx.fillText(barTxt, 256, 219);
-
-    // Sottile barra progresso RPM / batteria in fondo
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(14, 234, w - 28, 12);
-    ctx.fillStyle = rpmNorm > 0.85 ? '#ef4444' : '#22c55e';
-    ctx.fillRect(14, 234, (w - 28) * clamp(rpmNorm, 0.08, 1), 12);
-
-    lcdTex.needsUpdate = true;
-  };
-
-  // Disegna subito la schermata iniziale così il display non è mai nero al frame 0 o in garage/T-Cam
-  updateTelemetry(null, 0);
-
-  return {
-    group,
-    handsGroup,
-    lcdMesh,
-    updateTelemetry,
-    setVisibleInCockpit(visible) {
-      handsGroup.visible = Boolean(visible);
-    },
-  };
-}
 
 /**
  * Crea un gruppo ruota composto da:
@@ -3043,6 +2438,10 @@ export function createF1CarMesh(options = {}) {
   let isDriverVisible = true;
   const shadowCastingMeshes = [];
   const distantDetailMeshes = [];
+  const lod0Meshes = [];
+  const lod1Meshes = [];
+  let lod1BuiltForTeamId = null;
+  let lod1BodyGroup = null;
   let lodIsClose = true;
   let lodAllowShadows = true;
   let activeTemplate = null;
@@ -3055,6 +2454,7 @@ export function createF1CarMesh(options = {}) {
 
   const root = new THREE.Group();
   root.name = 'F1CarRoot';
+  root.rotation.order = 'YXZ';
 
   // Soft contact shadow ancorata a terra sotto la monoposto (incollata all'asfalto, zero z-fighting)
   const contactShadowGeo = new THREE.PlaneGeometry(
@@ -3143,7 +2543,7 @@ export function createF1CarMesh(options = {}) {
   };
 
   // Stato visivo smorzato (solo Presentation Layer: sospensioni attive F1, sollevamento cordolo per ruota, blocco ant. interna)
-  const visualSusp = { pitch: 0, roll: 0, heave: 0 };
+  const visualSusp = { pitch: 0, roll: 0, heave: 0, slopePitch: 0 };
   const visualWheelLift = { fl: 0, fr: 0, rl: 0, rr: 0 };
   const pitVisualState = { jackLiftM: 0, wheelOutOffsetM: 0 };
   let lastRearWheelRot = null;
@@ -3711,6 +3111,96 @@ export function createF1CarMesh(options = {}) {
     }
   };
 
+  const disposeGlbInstanceResources = () => {
+    cockpitWheelOverlay?.dispose?.();
+    cockpitWheelOverlay = null;
+    if (glbMaterials) {
+      glbMaterials.paintMat?.dispose?.();
+      glbMaterials.wingWhiteMat?.dispose?.();
+      glbMaterials.driverColorMat?.dispose?.();
+      glbMaterials.ferrariNumbersMat?.dispose?.();
+      glbMaterials = null;
+    }
+    for (const bm of brakeDiscGlowMats) {
+      bm?.dispose?.();
+    }
+    brakeDiscGlowMats.length = 0;
+  };
+
+  const syncLod0VsLod1Visibility = () => {
+    if (detailedCar) return;
+    const useLod1 = !lodIsClose && lod1Meshes.length > 0;
+    for (let i = 0; i < lod0Meshes.length; i++) {
+      const m = lod0Meshes[i];
+      if (!useLod1) {
+        m.visible = m.userData?.isDistantDetail ? lodIsClose : true;
+      } else {
+        m.visible = false;
+      }
+    }
+    for (let i = 0; i < lod1Meshes.length; i++) {
+      lod1Meshes[i].visible = useLod1;
+    }
+    if (lod1BodyGroup) {
+      lod1BodyGroup.visible = useLod1;
+    }
+  };
+
+  const buildAiLod1FromTemplate = (lod1Tpl, teamKey) => {
+    if (detailedCar || isDisposed || !lod1Tpl || lod1BuiltForTeamId === teamKey) return;
+    if (lod1BodyGroup) {
+      bodyGroup.remove(lod1BodyGroup);
+      lod1BodyGroup = null;
+    }
+    for (const m of lod1Meshes) {
+      m.parent?.remove(m);
+    }
+    lod1Meshes.length = 0;
+    lod1BuiltForTeamId = teamKey;
+
+    lod1BodyGroup = new THREE.Group();
+    lod1BodyGroup.name = 'AiLod1BodyGroup';
+    for (const part of lod1Tpl.bodyParts) {
+      if (isAiSkipBodyRole(part.matName) || FERRARI_SPONSOR_MATERIALS.has(part.matName) || isNumbersMaterialRole(part.matName)) {
+        continue;
+      }
+      let mat = part.material;
+      if (glbMaterials?.paintMat && (part.matName === 'sf25_paints' || /_paints?(\.\d+)?$/i.test(part.matName))) {
+        mat = glbMaterials.paintMat;
+      } else if (glbMaterials?.wingWhiteMat && part.matName === 'sf25_carbon1_white') {
+        mat = glbMaterials.wingWhiteMat;
+      } else if (glbMaterials?.driverColorMat && part.matName === 'driver_color') {
+        mat = glbMaterials.driverColorMat;
+      }
+      const mesh = new THREE.Mesh(part.geometry, mat);
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      lod1BodyGroup.add(mesh);
+      lod1Meshes.push(mesh);
+    }
+    bodyGroup.add(lod1BodyGroup);
+
+    for (const qKey of WHEEL_KEYS) {
+      const wheel = wheels[qKey];
+      const spinParts = lod1Tpl.wheelParts?.[qKey]?.spin || [];
+      for (const part of spinParts) {
+        if (AI_DISTANT_HIDE_MATERIALS.has(part.matName)) continue;
+        let mat = part.material;
+        if (part.matName === 'tyre_tread' && glbTireTreadMeshes[0]?.material) {
+          mat = glbTireTreadMeshes[0].material;
+        } else if (part.matName === 'tyre_sides' && glbTireSideMeshes[0]?.material) {
+          mat = glbTireSideMeshes[0].material;
+        }
+        const mesh = new THREE.Mesh(part.geometry, mat);
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        wheel.spinGroup.add(mesh);
+        lod1Meshes.push(mesh);
+      }
+    }
+    syncLod0VsLod1Visibility();
+  };
+
   const applyGlbTemplate = (template, meta = {}) => {
     if (!template || isDisposed) return;
 
@@ -3721,15 +3211,16 @@ export function createF1CarMesh(options = {}) {
     if (contactShadowMesh) {
       contactShadowMesh.visible = true;
     }
+    disposeGlbInstanceResources();
     bodyGroup.clear();
     shadowCastingMeshes.length = 0;
     distantDetailMeshes.length = 0;
+    lod0Meshes.length = 0;
+    lod1Meshes.length = 0;
+    lod1BuiltForTeamId = null;
+    lod1BodyGroup = null;
     glbTireTreadMeshes.length = 0;
     glbTireSideMeshes.length = 0;
-    for (const bm of brakeDiscGlowMats) {
-      bm?.dispose?.();
-    }
-    brakeDiscGlowMats.length = 0;
     brakeDiscHeat = 0;
     glbBaseTreadMat = null;
     glbBaseSideMat = null;
@@ -3806,9 +3297,11 @@ export function createF1CarMesh(options = {}) {
         AI_DISTANT_HIDE_MATERIALS.has(part.matName) &&
         !isNumbersMaterialRole(part.matName)
       ) {
+        mesh.userData.isDistantDetail = true;
         mesh.visible = lodIsClose;
         distantDetailMeshes.push(mesh);
       }
+      if (!detailedCar) lod0Meshes.push(mesh);
       bodyGroup.add(mesh);
     }
 
@@ -3872,9 +3365,11 @@ export function createF1CarMesh(options = {}) {
           shadowCastingMeshes.push(mesh);
         }
         if (!detailedCar && AI_DISTANT_HIDE_MATERIALS.has(part.matName)) {
+          mesh.userData.isDistantDetail = true;
           mesh.visible = lodIsClose;
           distantDetailMeshes.push(mesh);
         }
+        if (!detailedCar) lod0Meshes.push(mesh);
         wheel.spinGroup.add(mesh);
       }
 
@@ -3917,24 +3412,30 @@ export function createF1CarMesh(options = {}) {
     }
 
     const gripMetrics = template.steeringGripMetrics || {
-      gripHalfX: 0.116,
-      gripY: -0.014,
-      gripZ: -0.011,
+      gripHalfX: 0.1223,
+      gripY: -0.0154,
+      gripZ: -0.0107,
+      wheelPitchRad: -0.171,
     };
     const driverRigOffset = template.driverRigOffset || { y: 0, z: 0 };
     const driverGroup = (() => {
       driverAssembly?.dispose?.();
       driverAssembly = createCockpitDriverAssembly({
         ...appearanceState,
+        teamId: template.teamId || appearanceState.teamId,
         detailedCar,
         steeringGripHalfX: gripMetrics.gripHalfX,
         steeringGripY: gripMetrics.gripY,
         steeringGripZ: gripMetrics.gripZ,
+        steeringWheelPitchRad: gripMetrics.wheelPitchRad,
         cockpitOffsetY: driverRigOffset.y,
         cockpitOffsetZ: driverRigOffset.z,
       });
       if (detailedCar && steeringWheelGroup) {
-        driverAssembly.attachToSteeringWheel(steeringWheelGroup, gripMetrics);
+        driverAssembly.attachToSteeringWheel(steeringWheelGroup, {
+          ...gripMetrics,
+          teamId: template.teamId || appearanceState.teamId,
+        });
       }
       driverAssembly.setVisible(isDriverVisible);
       driverAssembly.setCockpitView(isCockpitView);
@@ -3966,6 +3467,20 @@ export function createF1CarMesh(options = {}) {
     attachNightLightsToBody(template);
     driverAssembly?.setVisible(isDriverVisible);
     driverAssembly?.setCockpitView(isCockpitView);
+
+    if (!detailedCar) {
+      const lod1Cached = CAR_LOD1_REGISTRY.get(activeTemplateSourceTeamId);
+      if (lod1Cached) {
+        buildAiLod1FromTemplate(lod1Cached, activeTemplateSourceTeamId);
+      } else if (!lodIsClose) {
+        const requestedTeam = activeTemplateSourceTeamId;
+        preloadTeamCarLod1Model(requestedTeam).then((tpl) => {
+          if (!isDisposed && tpl && activeTemplateSourceTeamId === requestedTeam) {
+            buildAiLod1FromTemplate(tpl, requestedTeam);
+          }
+        });
+      }
+    }
   };
 
   const handleTemplateUpgrade = (template, meta = {}) => {
@@ -4162,10 +3677,7 @@ export function createF1CarMesh(options = {}) {
       isDisposed = true;
       unregisterUpgradeListeners();
       driverAssembly?.dispose?.();
-      for (const bm of brakeDiscGlowMats) {
-        bm?.dispose?.();
-      }
-      brakeDiscGlowMats.length = 0;
+      disposeGlbInstanceResources();
     },
     /**
      * Mostra o nasconde l'intero pilota nell'abitacolo (usato dal Garage per auto parcheggiata vuota).
@@ -4215,6 +3727,20 @@ export function createF1CarMesh(options = {}) {
         for (let i = 0; i < distantDetailMeshes.length; i++) {
           distantDetailMeshes[i].visible = lodIsClose;
         }
+        if (!detailedCar && !lodIsClose && activeTemplate) {
+          const requestedTeam = activeTemplateSourceTeamId;
+          const lod1Cached = CAR_LOD1_REGISTRY.get(requestedTeam);
+          if (lod1Cached) {
+            buildAiLod1FromTemplate(lod1Cached, requestedTeam);
+          } else if (lod1BuiltForTeamId !== requestedTeam) {
+            preloadTeamCarLod1Model(requestedTeam).then((tpl) => {
+              if (!isDisposed && tpl && activeTemplateSourceTeamId === requestedTeam) {
+                buildAiLod1FromTemplate(tpl, requestedTeam);
+              }
+            });
+          }
+        }
+        syncLod0VsLod1Visibility();
         driverAssembly?.setLodDetailed(detailedCar || lodIsClose);
       }
       if (nextShadows !== lodAllowShadows) {
@@ -4276,8 +3802,39 @@ export function createF1CarMesh(options = {}) {
         0.05
       );
 
-      root.position.set(carState.x, carState.y, carState.z);
-      root.rotation.y = carState.heading;
+      const renderX = Number.isFinite(syncOptions?.x) ? syncOptions.x : carState.x;
+      const renderY = Number.isFinite(syncOptions?.y) ? syncOptions.y : carState.y;
+      const renderZ = Number.isFinite(syncOptions?.z) ? syncOptions.z : carState.z;
+      const renderHeading = Number.isFinite(syncOptions?.heading)
+        ? syncOptions.heading
+        : carState.heading;
+
+      root.position.set(renderX, renderY, renderZ);
+      root.rotation.y = renderHeading;
+
+      // Pitch visivo reale della pendenza pista (salite/discese tipo Eau Rouge/Raidillon e Austin T1)
+      let targetSlopePitch = 0;
+      const samples = trackSurface?.samples;
+      const sampleCount = trackSurface?.sampleCount || 0;
+      if (samples && sampleCount > 8) {
+        const idx = carState._cachedTrackQuery?.sampleIndex ?? carState.trackSampleIndex ?? 0;
+        const prevS = samples[(idx - 2 + sampleCount) % sampleCount];
+        const nextS = samples[(idx + 2) % sampleCount];
+        if (prevS && nextS) {
+          const dx = nextS.x - prevS.x;
+          const dz = nextS.z - prevS.z;
+          const ds = Math.hypot(dx, dz);
+          if (ds > 0.5) {
+            const carDotTrack =
+              Math.sin(renderHeading) * (dx / ds) + Math.cos(renderHeading) * (dz / ds);
+            const dy = (nextS.y ?? 0) - (prevS.y ?? 0);
+            targetSlopePitch = clamp(-Math.atan2(dy * carDotTrack, ds), -0.30, 0.30);
+          }
+        }
+      }
+      const slopeAlpha = 1 - Math.exp(-14 * safeDt);
+      visualSusp.slopePitch += (targetSlopePitch - visualSusp.slopePitch) * slopeAlpha;
+      root.rotation.x = visualSusp.slopePitch;
 
       // 1. Sospensioni attive visive stile F1 reale (smorzate 1 - exp(-12 * dt), zero rimbalzi)
       const susp = carState.suspension;
@@ -4320,7 +3877,12 @@ export function createF1CarMesh(options = {}) {
 
       // 2. Ruote piantate a terra su asfalto (rimosso `susp.wheelOffsetY`) +
       //    sollevamento localizzato (+1.5..2.5 cm con micro-zigrinatura) SOLO sulla ruota su cordolo
-      const shouldQueryWheels = Boolean(trackSurface) && (detailedCar || lodIsClose);
+      const cachedQ = carState._cachedTrackQuery;
+      const nearTrackEdge =
+        !cachedQ ||
+        carState.surface !== 'asphalt' ||
+        cachedQ.absOffset > (cachedQ.halfTrackWidth ?? 7.0) - 1.5;
+      const shouldQueryWheels = Boolean(trackSurface) && (detailedCar || lodIsClose) && nearTrackEdge;
       const heading = carState.heading ?? 0;
       const sinH = Math.sin(heading);
       const cosH = Math.cos(heading);
@@ -4342,7 +3904,7 @@ export function createF1CarMesh(options = {}) {
         if (shouldQueryWheels) {
           const wx = carState.x + leftX * wheel.baseX + sinH * wheel.baseZ;
           const wz = carState.z + leftZ * wheel.baseX + cosH * wheel.baseZ;
-          const q = queryTrackSurface(trackSurface, wx, wz, hintIdx);
+          const q = queryTrackSurfaceInto(trackSurface, wx, wz, hintIdx, _wheelQueryScratch);
           if (hintIdx === null && q && typeof q.sampleIndex === 'number') {
             hintIdx = q.sampleIndex;
           }
@@ -4497,7 +4059,7 @@ export function createF1CarMesh(options = {}) {
         visualRearRot.rl = rearRot;
         visualRearRot.rr = rearRot;
       } else {
-        const dRot = rearRot - lastRearWheelRot;
+        let dRot = rearRot - lastRearWheelRot;
         lastRearWheelRot = rearRot;
         if (Math.abs(dRot) > 40) {
           const resetFront = carState.frontWheelRotation ?? rearRot;
@@ -4506,6 +4068,9 @@ export function createF1CarMesh(options = {}) {
           visualRearRot.rl = rearRot;
           visualRearRot.rr = rearRot;
         } else {
+          if (Math.abs(dRot) < 1e-6 && Math.abs(carState.forwardSpeed ?? 0) > 0.25) {
+            dRot = ((carState.forwardSpeed ?? 0) / (CAR_PHYSICS_CONFIG.wheelRadius || 0.35)) * safeDt;
+          }
           const lockedFront = resolveLockedFrontWheels(carState);
           const wl = carState?.aeroTire?.wheelLocked;
           const ws = carState?.aeroTire?.wheelSlipRatio;

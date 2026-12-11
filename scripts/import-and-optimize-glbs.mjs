@@ -13,8 +13,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NodeIO, PropertyType } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, prune, draco, textureCompress } from '@gltf-transform/functions';
+import { dedup, prune, draco, textureCompress, weld, simplify } from '@gltf-transform/functions';
 import draco3d from 'draco3dgltf';
+import { MeshoptSimplifier } from 'meshoptimizer';
 import {
   SKETCHFAB_BY_FILENAME,
   inspectGltfMetadata,
@@ -27,6 +28,53 @@ const PROJECT_ROOT = path.resolve(__dirname, '..');
 const IMPORT_DIR = path.join(PROJECT_ROOT, 'assets_import', 'sketchfab');
 const ASSETS_ROOT = path.join(PROJECT_ROOT, 'public', 'assets', '3d');
 const FORCE = process.argv.includes('--force');
+const ALL_CARS = process.argv.includes('--all-cars');
+const GENERATE_LOD1 = process.argv.includes('--lod1') || ALL_CARS;
+
+const LOD0_MAX_TRIS = 300000;
+const LOD1_TARGET_TRIS = 40000;
+
+function stripDeadAttributes(doc) {
+  for (const mesh of doc.getRoot().listMeshes()) {
+    for (const prim of mesh.listPrimitives()) {
+      const mat = prim.getMaterial();
+      const usedUVs = new Set([0]);
+      let hasNormalMap = false;
+      if (mat) {
+        for (const info of [
+          mat.getBaseColorTextureInfo(),
+          mat.getMetallicRoughnessTextureInfo(),
+          mat.getNormalTextureInfo(),
+          mat.getOcclusionTextureInfo(),
+          mat.getEmissiveTextureInfo(),
+        ]) {
+          if (info) usedUVs.add(info.getTexCoord());
+        }
+        hasNormalMap = Boolean(mat.getNormalTexture());
+      }
+      for (const sem of prim.listSemantics()) {
+        if (sem.startsWith('TEXCOORD_')) {
+          const idx = Number(sem.slice(9));
+          if (!usedUVs.has(idx)) prim.setAttribute(sem, null);
+        } else if (sem === 'TANGENT' && !hasNormalMap) {
+          prim.setAttribute(sem, null);
+        }
+      }
+    }
+  }
+}
+
+function countDocumentTriangles(doc) {
+  let tris = 0;
+  for (const mesh of doc.getRoot().listMeshes()) {
+    for (const prim of mesh.listPrimitives()) {
+      const idx = prim.getIndices();
+      const pos = prim.getAttribute('POSITION');
+      tris += idx ? idx.getCount() / 3 : pos ? pos.getCount() / 3 : 0;
+    }
+  }
+  return Math.round(tris);
+}
 
 const CRITICAL_FERRARI_MATERIALS = [
   'tyre_sides',
@@ -37,6 +85,7 @@ const CRITICAL_FERRARI_MATERIALS = [
 ];
 
 async function createOptimizerContext() {
+  await MeshoptSimplifier.ready;
   const [decoder, encoder] = await Promise.all([
     draco3d.createDecoderModule(),
     draco3d.createEncoderModule(),
@@ -74,6 +123,8 @@ async function optimizeGlbFile({ srcPath, destPath, label, verifyFerrariMaterial
   }
 
   const doc = await ctx.io.read(srcPath);
+  const origTris = countDocumentTriangles(doc);
+  stripDeadAttributes(doc);
 
   const transforms = [
     // Esclude MATERIAL da dedup per preservare esattamente i material.name usati da CarModel3D.js
@@ -93,6 +144,19 @@ async function optimizeGlbFile({ srcPath, destPath, label, verifyFerrariMaterial
         targetFormat: 'webp',
         resize: [1024, 1024],
         quality: 82,
+      })
+    );
+  }
+
+  if (origTris > LOD0_MAX_TRIS) {
+    const ratio = Math.min(0.85, 250000 / Math.max(1, origTris));
+    transforms.push(
+      weld(),
+      simplify({
+        simplifier: MeshoptSimplifier,
+        ratio,
+        error: 0.002,
+        lockBorder: true,
       })
     );
   }
@@ -210,6 +274,59 @@ async function main() {
 
   for (const job of jobs) {
     await optimizeGlbFile(job, ctx);
+  }
+
+  if (ALL_CARS) {
+    const carsDir = path.join(ASSETS_ROOT, 'cars');
+    const carsLod1Dir = path.join(ASSETS_ROOT, 'cars_lod1');
+    fs.mkdirSync(carsLod1Dir, { recursive: true });
+    const carEntries = fs.readdirSync(carsDir, { withFileTypes: true })
+      .filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.glb'))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    for (const entry of carEntries) {
+      const carPath = path.join(carsDir, entry.name);
+      const teamId = path.basename(entry.name, '.glb');
+      const tmpOut = path.join(carsDir, `.${teamId}.tmp.glb`);
+      await optimizeGlbFile({
+        srcPath: carPath,
+        destPath: tmpOut,
+        label: `cars/${entry.name} (in-place)`,
+        verifyFerrariMaterials: teamId === 'ferrari',
+      }, ctx);
+      fs.renameSync(tmpOut, carPath);
+
+      if (GENERATE_LOD1) {
+        const docLod1 = await ctx.io.read(carPath);
+        const lod0Tris = countDocumentTriangles(docLod1);
+        const ratio = Math.min(0.22, Math.max(0.06, LOD1_TARGET_TRIS / Math.max(1, lod0Tris)));
+        const lod1Transforms = [
+          weld(),
+          simplify({
+            simplifier: MeshoptSimplifier,
+            ratio,
+            error: 0.025,
+            lockBorder: false,
+          }),
+        ];
+        if (ctx.sharp) {
+          lod1Transforms.push(
+            textureCompress({
+              encoder: ctx.sharp,
+              targetFormat: 'webp',
+              resize: [256, 256],
+              quality: 74,
+            })
+          );
+        }
+        lod1Transforms.push(draco({ method: 'edgebreaker' }));
+        await docLod1.transform(...lod1Transforms);
+        const lod1Path = path.join(carsLod1Dir, entry.name);
+        await ctx.io.write(lod1Path, docLod1);
+        const lod1Stat = fs.statSync(lod1Path);
+        console.log(`  [LOD1] cars_lod1/${entry.name}: ${lod0Tris} -> ${countDocumentTriangles(docLod1)} tris (${(lod1Stat.size / 1048576).toFixed(2)} MB)`);
+      }
+    }
   }
 
   const { manifestPath } = rebuildManifestAndCredits(PROJECT_ROOT);

@@ -4,8 +4,16 @@
  */
 
 import { CAR_PHYSICS_CONFIG, COLLISION_CONFIG } from '../config/constants.js';
-import { queryPitLane } from '../tracks/PitLaneGeometry.js';
-import { queryTrackSurface } from '../tracks/TrackSurface.js';
+import { queryPitLaneInto } from '../tracks/PitLaneGeometry.js';
+import { queryTrackSurfaceInto } from '../tracks/TrackSurface.js';
+
+const _carsCollisionScratch = [];
+const _collisionDetailsScratch = {
+  overlapDepth: 0,
+  impactSpeed: 0,
+  colLocalLeft: 0,
+  colLocalFwd: 0,
+};
 
 const GARAGE_COLLISION_BYPASS_STATES = new Set([
   'IN_GARAGE',
@@ -67,13 +75,14 @@ export function resolveTrackBarrierCollision(car, trackSurface) {
     return;
   }
 
-  const query = queryTrackSurface(trackSurface, car.x, car.z, car.trackSampleIndex);
+  const qBuf = car._cachedTrackQuery || (car._cachedTrackQuery = {});
+  const query = queryTrackSurfaceInto(trackSurface, car.x, car.z, car.trackSampleIndex, qBuf);
   car.surface = query.surface;
   car.trackSampleIndex = query.sampleIndex;
 
   const carRadius = COLLISION_CONFIG.carRadius;
   const pitLane = trackSurface.pitLane;
-  const pitQuery = query.pitQuery || (pitLane ? queryPitLane(pitLane, car.x, car.z) : null);
+  const pitQuery = query.pitQuery || (pitLane ? queryPitLaneInto(pitLane, car.x, car.z, null, qBuf._pitScratch || (qBuf._pitScratch = {})) : null);
 
   // Gestione corridoio Pit Lane (solo se la vettura è davvero sul rettilineo/corridoio pit,
   // mai su altri rami del circuito che attraversano la AABB diagonale es. Eau Rouge a Spa!)
@@ -211,7 +220,11 @@ function updateCarLocalVelocityFromWorld(car) {
  * @param {(carA: object, carB: object, details: { overlapDepth: number, impactSpeed: number, colLocalLeft: number, colLocalFwd: number }) => void} [onCollision]
  */
 export function resolveCarToCarCollisions(carsMap, onCollision = null) {
-  const cars = Object.values(carsMap);
+  const cars = _carsCollisionScratch;
+  cars.length = 0;
+  for (const id in carsMap) {
+    cars.push(carsMap[id]);
+  }
   const count = cars.length;
   if (count < 2) return;
 
@@ -233,10 +246,12 @@ export function resolveCarToCarCollisions(carsMap, onCollision = null) {
 
       if (Math.abs(dx) > 5.0 || Math.abs(dz) > 5.0) continue;
 
-      const avgH = Math.atan2(
-        Math.sin(carA.heading) + Math.sin(carB.heading),
-        Math.cos(carA.heading) + Math.cos(carB.heading)
-      );
+      const sumSin = Math.sin(carA.heading) + Math.sin(carB.heading);
+      const sumCos = Math.cos(carA.heading) + Math.cos(carB.heading);
+      const avgH =
+        sumSin * sumSin + sumCos * sumCos > 1e-6
+          ? Math.atan2(sumSin, sumCos)
+          : carA.heading;
       const fwdX = Math.sin(avgH);
       const fwdZ = Math.cos(avgH);
       const leftX = Math.cos(avgH);
@@ -285,12 +300,11 @@ export function resolveCarToCarCollisions(carsMap, onCollision = null) {
       carA.recentCarContactTimer = 1.8;
       carB.recentCarContactTimer = 1.8;
       if (onCollision) {
-        onCollision(carA, carB, {
-          overlapDepth,
-          impactSpeed: Math.max(0, -velAlongNormal),
-          colLocalLeft,
-          colLocalFwd,
-        });
+        _collisionDetailsScratch.overlapDepth = overlapDepth;
+        _collisionDetailsScratch.impactSpeed = Math.max(0, -velAlongNormal);
+        _collisionDetailsScratch.colLocalLeft = colLocalLeft;
+        _collisionDetailsScratch.colLocalFwd = colLocalFwd;
+        onCollision(carA, carB, _collisionDetailsScratch);
       }
 
       if (velAlongNormal < 0) {

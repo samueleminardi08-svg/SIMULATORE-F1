@@ -7,6 +7,8 @@
  */
 
 import { assetManager3D } from '../rendering/AssetManager3D.js';
+import { loadRealRacelineData } from '../ai/RealRacelineLoader.js';
+import { loadRealEnvironmentData } from '../tracks/RealEnvironmentLoader.js';
 import { getPitLaneConfig } from '../tracks/PitLaneConfig.js';
 import { getSkyPresetById } from '../rendering/SkyPresets.js';
 import { getTrackBiomeConfig } from '../tracks/TrackBiomes.js';
@@ -157,7 +159,7 @@ export class LoadingScreenManager {
     this._drawTrackPreview(trackData);
   }
 
-  async _awaitCoreAssets(trackData, skyPresetId, renderer = null, maxTimeoutMs = 3500) {
+  async _awaitCoreAssets(trackData, skyPresetId, renderer = null, maxTimeoutMs = 3500, playerTeamId = 'ferrari') {
     const biome = getTrackBiomeConfig(trackData);
     const disposeSet = (set) => {
       if (!set) return;
@@ -168,6 +170,9 @@ export class LoadingScreenManager {
     const work = (async () => {
       try {
         await assetManager3D.loadManifest();
+        const teamToPreload = playerTeamId && assetManager3D.hasCar(playerTeamId)
+          ? playerTeamId
+          : 'ferrari';
         const tasks = [
           assetManager3D
             .loadPBRTextureSet(biome.asphaltTextureId, { repeatX: 1, repeatY: 1 })
@@ -175,8 +180,13 @@ export class LoadingScreenManager {
           assetManager3D
             .loadPBRTextureSet('asphalt_pit_lane', { repeatX: 1, repeatY: 1 })
             .then(disposeSet),
-          assetManager3D.loadCarModel('ferrari'),
-          assetManager3D.loadModel('track', 'modular_chainlink_fence'),
+          assetManager3D.loadCarModel(teamToPreload),
+          assetManager3D.loadModel('track', 'grandstand_main'),
+          assetManager3D.loadModel('track', 'grandstand_open'),
+          assetManager3D.loadModel('track', 'grandstand_street'),
+          assetManager3D.loadModel('track', 'tecpro_barrier'),
+          assetManager3D.loadModel('track', 'tire_barrier'),
+          assetManager3D.loadModel('track', 'marshal_post'),
           assetManager3D.loadModel('track', 'street_lamp_01'),
         ];
         if (biome.vegetationProfile === 'park') {
@@ -184,6 +194,9 @@ export class LoadingScreenManager {
             assetManager3D.loadModel('nature', 'fir_tree_01'),
             assetManager3D.loadModel('nature', 'pine_tree_01'),
             assetManager3D.loadModel('nature', 'tree_small_02'),
+            assetManager3D.loadModel('nature', 'fir_tree_lod1'),
+            assetManager3D.loadModel('nature', 'pine_tree_lod1'),
+            assetManager3D.loadModel('nature', 'deciduous_tree_lod1'),
             assetManager3D.loadModel('nature', 'fern_02'),
             assetManager3D.loadModel('nature', 'grass_medium_01'),
             assetManager3D.loadModel('nature', 'rock_moss_set_01')
@@ -192,17 +205,24 @@ export class LoadingScreenManager {
           tasks.push(
             assetManager3D.loadModel('nature', 'island_tree_01'),
             assetManager3D.loadModel('nature', 'tree_small_02'),
+            assetManager3D.loadModel('nature', 'palm_tree_lod1'),
+            assetManager3D.loadModel('nature', 'mediterranean_cypress'),
+            assetManager3D.loadModel('nature', 'deciduous_tree_lod1'),
             assetManager3D.loadModel('nature', 'fern_02'),
             assetManager3D.loadModel('nature', 'grass_medium_01'),
             assetManager3D.loadModel('nature', 'namaqualand_boulder_02')
           );
         } else if (biome.vegetationProfile === 'desert') {
           tasks.push(
+            assetManager3D.loadModel('nature', 'palm_tree_lod1'),
             assetManager3D.loadModel('nature', 'namaqualand_boulder_02'),
             assetManager3D.loadModel('nature', 'grass_medium_01')
           );
         } else {
-          tasks.push(assetManager3D.loadModel('nature', 'tree_small_02'));
+          tasks.push(
+            assetManager3D.loadModel('nature', 'tree_small_02'),
+            assetManager3D.loadModel('nature', 'deciduous_tree_lod1')
+          );
         }
         const hdriKey =
           skyPresetId && skyPresetId !== 'auto' && skyPresetId !== 'random'
@@ -241,6 +261,7 @@ export class LoadingScreenManager {
     skyPresetId = null,
     skyLabel = '',
     renderer = null,
+    playerTeamId = 'ferrari',
     prepareFn,
     onBeforeReveal = null,
     onAfterReveal = null,
@@ -249,6 +270,10 @@ export class LoadingScreenManager {
     const token = ++this._runToken;
 
     if (!this.rootEl) {
+      await Promise.race([
+        Promise.all([loadRealRacelineData(trackData?.id), loadRealEnvironmentData(trackData?.id)]),
+        sleepMs(1800),
+      ]);
       if (prepareFn) await prepareFn();
       if (onBeforeReveal) onBeforeReveal();
       if (onAfterReveal) onAfterReveal();
@@ -264,10 +289,17 @@ export class LoadingScreenManager {
     this.rootEl.classList.add('is-visible');
     this.rootEl.setAttribute('aria-hidden', 'false');
 
-    // Cede almeno 2 frame al browser per dipingere la schermata prima del lavoro pesante
+    // Cede almeno 2 frame al browser per dipingere la schermata prima del lavoro pesante,
+    // precaricando in parallelo la raceline JSON e i dati DEM/OSM del tracciato.
     await nextAnimationFrame();
     await nextAnimationFrame();
-    await sleepMs(90);
+    await Promise.all([
+      sleepMs(90),
+      Promise.race([
+        Promise.all([loadRealRacelineData(trackData?.id), loadRealEnvironmentData(trackData?.id)]),
+        sleepMs(1800),
+      ]),
+    ]);
     if (token !== this._runToken) return;
 
     this._setProgress(38, 'Costruzione circuito & 11 box scuderie…');
@@ -277,7 +309,7 @@ export class LoadingScreenManager {
     if (token !== this._runToken) return;
 
     this._setProgress(64, 'Caricamento texture PBR & cielo 2K…');
-    await this._awaitCoreAssets(trackData, skyPresetId, renderer, maxTimeoutMs);
+    await this._awaitCoreAssets(trackData, skyPresetId, renderer, maxTimeoutMs, playerTeamId);
     if (token !== this._runToken) return;
 
     this._setProgress(88, 'Preparazione monoposto & illuminazione…');

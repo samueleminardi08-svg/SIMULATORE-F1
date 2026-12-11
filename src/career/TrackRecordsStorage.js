@@ -3,6 +3,7 @@
  * - Miglior giro Qualifica (`qualifyingBestLap`)
  * - Miglior giro Gara (`raceBestLap`)
  * - Miglior giro Prove Libere (`practiceBestLap`)
+ * - Miglior giro Asciutto (`dryBestLap`) e Pioggia (`wetBestLap`), qualsiasi sessione
  * - Migliori 3 Settori (`bestSectors[0..2]`)
  * Puro JavaScript compatibile sia con localStorage nel browser sia con storage iniettato nei test.
  */
@@ -92,6 +93,8 @@ export function createEmptyTrackRecord(raw = null) {
     qualifyingBestLap: normalizeEntry(src.qualifyingBestLap, false),
     raceBestLap: normalizeEntry(src.raceBestLap, false),
     practiceBestLap: normalizeEntry(src.practiceBestLap, false),
+    dryBestLap: normalizeEntry(src.dryBestLap, false),
+    wetBestLap: normalizeEntry(src.wetBestLap, false),
     bestSectors: [
       normalizeEntry(rawSectors[0], true),
       normalizeEntry(rawSectors[1], true),
@@ -240,6 +243,15 @@ export function evaluateLapRecord(
   const record = createEmptyTrackRecord(all[trackId]);
   const prev = record[field];
 
+  // Miglior giro per condizione meteo (qualsiasi sessione): asciutto / pioggia
+  const weatherField = meta?.weather === 'rain' ? 'wetBestLap' : 'dryBestLap';
+  const prevWeather = record[weatherField];
+  let weatherUpdated = false;
+  if (prevWeather === null || lapTimeSec < prevWeather.time - RECORD_EPSILON_SEC) {
+    record[weatherField] = buildEntry(lapTimeSec, { ...meta, mode: category }, false);
+    weatherUpdated = true;
+  }
+
   const existingTimes = [
     record.qualifyingBestLap?.time,
     record.raceBestLap?.time,
@@ -262,6 +274,11 @@ export function evaluateLapRecord(
       delta: prev ? lapTimeSec - prev.time : null,
       record,
     };
+  }
+
+  if (weatherUpdated) {
+    all[trackId] = record;
+    saveAllTrackRecords(all, explicitStorage);
   }
 
   return {

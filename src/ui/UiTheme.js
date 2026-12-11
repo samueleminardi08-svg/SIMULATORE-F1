@@ -312,7 +312,7 @@ const TEAM_LOGO_URLS = Object.freeze({
   mercedes: new URL('../assets/logos/mercedes.svg', import.meta.url).href,
   aston_martin: new URL('../assets/logos/aston_martin.svg', import.meta.url).href,
   aston: new URL('../assets/logos/aston_martin.svg', import.meta.url).href,
-  williams: new URL('../assets/logos/williams.png', import.meta.url).href,
+  williams: new URL('../assets/logos/williams.webp', import.meta.url).href,
   alpine: new URL('../assets/logos/alpine.svg', import.meta.url).href,
   racing_bulls: new URL('../assets/logos/racing_bulls.svg', import.meta.url).href,
   rb: new URL('../assets/logos/racing_bulls.svg', import.meta.url).href,

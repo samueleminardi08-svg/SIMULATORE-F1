@@ -18,10 +18,11 @@ import {
   PIT_QUEUE_CENTER_SPACING_M,
   getCarPitGarage,
 } from '../race/PitLaneManager.js';
-import { queryPitLane } from '../tracks/PitLaneGeometry.js';
-import { queryTrackSurface } from '../tracks/TrackSurface.js';
+import { queryPitLaneInto } from '../tracks/PitLaneGeometry.js';
+import { queryTrackSurfaceInto } from '../tracks/TrackSurface.js';
 import { sampleRacingLineAtArcDistance } from './RacingLineSolver.js';
 import { getDriverProfile } from './DriverProfiles.js';
+import { clamp, findPitSampleAtS, wrapAngleRad as normalizeAngle } from '../utils/math.js';
 
 const DT = 1 / 60;
 const BRAKE_CHECK_DISTANCES = [8, 16, 26, 38, 52, 68, 88, 112, 140, 175];
@@ -36,6 +37,10 @@ const _candLanes = new Float64Array(7);
 const _nearbyDelta = new Float64Array(MAX_NEARBY);
 const _nearbyLat = new Float64Array(MAX_NEARBY);
 const _nearbySpeed = new Float64Array(MAX_NEARBY);
+const _pitQueryScratch = {};
+const _otherPitQueryScratch = {};
+const _otherTrackQueryScratch = {};
+const _exitTrackQueryScratch = {};
 
 const PIT_BYPASS_OTHER_STATES = new Set([
   'IN_GARAGE',
@@ -44,14 +49,6 @@ const PIT_BYPASS_OTHER_STATES = new Set([
   'AUTO_PARKING',
   'PARKED_STAGE_END',
 ]);
-
-function clamp(value, min, max) {
-  return Math.max(min, Math.min(max, value));
-}
-
-function normalizeAngle(angle) {
-  return Math.atan2(Math.sin(angle), Math.cos(angle));
-}
 
 function deterministicHash01(str, seedInt) {
   let h = 2166136261 ^ seedInt;
@@ -91,30 +88,6 @@ function sampleTrackAtArcDistance(trackSurface, arcDist, out = {}) {
   out.nx = tz;
   out.nz = -tx;
   return out;
-}
-
-function findPitSampleAtS(pit, targetS) {
-  const samples = pit.samples;
-  if (!samples?.length) return null;
-  const clamped = clamp(targetS, pit.entryStartM, pit.exitEndM);
-  const span = Math.max(1e-3, pit.exitEndM - pit.entryStartM);
-  const approxIdx = clamp(
-    Math.round(((clamped - pit.entryStartM) / span) * (samples.length - 1)),
-    0,
-    samples.length - 1
-  );
-  let best = samples[approxIdx];
-  let bestD = Math.abs(best.sMeters - clamped);
-  for (let d = -4; d <= 4; d++) {
-    const idx = approxIdx + d;
-    if (idx < 0 || idx >= samples.length) continue;
-    const dist = Math.abs(samples[idx].sMeters - clamped);
-    if (dist < bestD) {
-      bestD = dist;
-      best = samples[idx];
-    }
-  }
-  return best;
 }
 
 /**
@@ -232,7 +205,7 @@ export function computeBotInput(botCar, worldState) {
     trackSurface.pitLane
   ) {
     const pit = trackSurface.pitLane;
-    const pq = queryPitLane(pit, botCar.x, botCar.z, botCar.teamId);
+    const pq = queryPitLaneInto(pit, botCar.x, botCar.z, botCar.teamId, _pitQueryScratch);
     const garage = getCarPitGarage(pit, botCar);
     if (pq.sample && pq.inPitLane) {
       let targetX;
@@ -267,7 +240,7 @@ export function computeBotInput(botCar, worldState) {
   // Guida dedicata in uscita Pit Lane (segue fast lane + coda 2m + semaforo 10s + rampa uscita)
   if (botCar.pitState === 'PIT_EXIT_LANE' && trackSurface.pitLane) {
     const pit = trackSurface.pitLane;
-    const pq = queryPitLane(pit, botCar.x, botCar.z);
+    const pq = queryPitLaneInto(pit, botCar.x, botCar.z, null, _pitQueryScratch);
     if (pq.sample && pq.inPitLane) {
       const targetS = pq.sMeters + 14.0;
       let targetX;
@@ -281,7 +254,7 @@ export function computeBotInput(botCar, worldState) {
         const lastPitSample = pit.samples[pit.samples.length - 1];
         const exitTrackArc =
           lastPitSample?.trackArcDist ??
-          queryTrackSurface(trackSurface, pit.exitFrame.x, pit.exitFrame.z).arcDistance;
+          queryTrackSurfaceInto(trackSurface, pit.exitFrame.x, pit.exitFrame.z, null, _exitTrackQueryScratch).arcDistance;
         const mergeSample = sampleTrackAtArcDistance(
           trackSurface,
           exitTrackArc + beyond + 10.0,
@@ -299,10 +272,12 @@ export function computeBotInput(botCar, worldState) {
         pq.sMeters <= pit.speedEndM ? pit.speedLimitMs - 0.4 : 42.0;
 
       // Accodamento ordinato a ~2.0 m muso-alettone (7.32 m centro-centro)
-      for (const other of Object.values(worldState.cars)) {
-        if (other.id === botCar.id) continue;
+      const carsMap = worldState.cars;
+      for (const otherId in carsMap) {
+        const other = carsMap[otherId];
+        if (!other || other.id === botCar.id) continue;
         if (PIT_BYPASS_OTHER_STATES.has(other.pitState)) continue;
-        const opq = queryPitLane(pit, other.x, other.z);
+        const opq = queryPitLaneInto(pit, other.x, other.z, null, _otherPitQueryScratch);
         if (!opq.inPitLane || opq.inGarage) continue;
         const aheadM = opq.sMeters - pq.sMeters;
         if (aheadM > 0.2 && aheadM < 26.0) {
@@ -367,7 +342,13 @@ export function computeBotInput(botCar, worldState) {
   const isRain = weatherProps.id === 'rain' && rainPhysicsEnabled;
   const { totalLength, halfTrackWidth, isStreet } = trackSurface;
 
-  const query = queryTrackSurface(trackSurface, botCar.x, botCar.z, botCar.trackSampleIndex);
+  const query = queryTrackSurfaceInto(
+    trackSurface,
+    botCar.x,
+    botCar.z,
+    botCar.trackSampleIndex,
+    botCar._cachedTrackQuery || (botCar._cachedTrackQuery = {})
+  );
   botCar.trackSampleIndex = query.sampleIndex;
   const myDist = query.arcDistance;
   const localHalfWidth = query.halfTrackWidth ?? halfTrackWidth;
@@ -591,7 +572,16 @@ export function computeBotInput(botCar, worldState) {
     const dz = other.z - botCar.z;
     if (dx * dx + dz * dz > 44 * 44) continue;
 
-    const otherQ = queryTrackSurface(trackSurface, other.x, other.z, other.trackSampleIndex);
+    const otherQ =
+      other._cachedTrackQuery && Number.isFinite(other._cachedTrackQuery.arcDistance)
+        ? other._cachedTrackQuery
+        : queryTrackSurfaceInto(
+            trackSurface,
+            other.x,
+            other.z,
+            other.trackSampleIndex,
+            _otherTrackQueryScratch
+          );
     let forwardDelta = (otherQ.arcDistance - myDist + totalLength) % totalLength;
     if (forwardDelta > totalLength * 0.5) forwardDelta -= totalLength;
     if (forwardDelta < -14.0 || forwardDelta > 38.0) continue;

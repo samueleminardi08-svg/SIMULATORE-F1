@@ -12,6 +12,14 @@ import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { createF1CarMesh } from '../cars/CarModel3D.js';
 import { createDriverHelmetAssembly } from '../cars/DriverModel3D.js';
 
+const _GS_UP = new THREE.Vector3(0, 1, 0);
+const _GS_BASE_POS = new THREE.Vector3();
+const _GS_BASE_LOOK = new THREE.Vector3();
+const _GS_FWD = new THREE.Vector3();
+const _GS_RIGHT = new THREE.Vector3();
+const _GS_TARGET_POS = new THREE.Vector3();
+const _GS_TARGET_LOOK = new THREE.Vector3();
+
 function hash2D(ix, iy) {
   let h = ix * 374761393 + iy * 668265263;
   h = (h ^ (h >> 13)) * 1274126177;
@@ -212,8 +220,8 @@ export class GarageScene3D {
       const mirrorGeo = new THREE.PlaneGeometry(36, 32);
       const mirror = new Reflector(mirrorGeo, {
         clipBias: 0.003,
-        textureWidth: 1024,
-        textureHeight: 1024,
+        textureWidth: 768,
+        textureHeight: 768,
         color: 0x3b4254,
       });
       mirror.rotation.x = -Math.PI / 2;
@@ -753,45 +761,45 @@ export class GarageScene3D {
       camera.updateProjectionMatrix();
     }
 
-    let targetPos;
-    let targetLook;
+    const targetPos = _GS_TARGET_POS;
+    const targetLook = _GS_TARGET_LOOK;
 
     if (this.viewMode === 'vehicle') {
       if (this.autoRotate) {
         this._orbitAngle += dt * 0.42;
       }
       const cosPitch = Math.cos(this._orbitPitch);
-      const basePos = new THREE.Vector3(
+      _GS_BASE_POS.set(
         Math.sin(this._orbitAngle) * cosPitch * this._orbitRadius,
         Math.sin(this._orbitPitch) * this._orbitRadius + 0.28,
         Math.cos(this._orbitAngle) * cosPitch * this._orbitRadius
       );
-      const baseLook = new THREE.Vector3(0, 0.30, 0.04);
-      const forward = new THREE.Vector3().subVectors(baseLook, basePos).normalize();
-      const screenRight = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+      _GS_BASE_LOOK.set(0, 0.30, 0.04);
+      _GS_FWD.subVectors(_GS_BASE_LOOK, _GS_BASE_POS).normalize();
+      _GS_RIGHT.crossVectors(_GS_FWD, _GS_UP).normalize();
       const heroShift = -Math.min(1.05, this._orbitRadius * 0.165);
-      targetPos = basePos.addScaledVector(screenRight, heroShift);
-      targetLook = baseLook.addScaledVector(screenRight, heroShift);
+      targetPos.copy(_GS_BASE_POS).addScaledVector(_GS_RIGHT, heroShift);
+      targetLook.copy(_GS_BASE_LOOK).addScaledVector(_GS_RIGHT, heroShift);
     } else if (this.autoRotate) {
       this._orbitAngle += dt * 0.45;
       const cosPitch = Math.cos(this._orbitPitch);
-      targetPos = new THREE.Vector3(
+      targetPos.set(
         Math.sin(this._orbitAngle) * cosPitch * this._orbitRadius,
         Math.sin(this._orbitPitch) * this._orbitRadius + 0.35,
         Math.cos(this._orbitAngle) * cosPitch * this._orbitRadius
       );
-      targetLook = new THREE.Vector3(0, 0.42, 0);
+      targetLook.set(0, 0.42, 0);
     } else if (this._userOrbitActive || this.viewMode === 'team') {
       const cosPitch = Math.cos(this._orbitPitch);
-      targetPos = new THREE.Vector3(
+      targetPos.set(
         Math.sin(this._orbitAngle) * cosPitch * this._orbitRadius,
         Math.sin(this._orbitPitch) * this._orbitRadius + 0.32,
         Math.cos(this._orbitAngle) * cosPitch * this._orbitRadius
       );
-      targetLook = new THREE.Vector3(0, this.viewMode === 'team' ? 0.34 : 0.25, 0);
+      targetLook.set(0, this.viewMode === 'team' ? 0.34 : 0.25, 0);
     } else {
-      targetPos = new THREE.Vector3(4.95, 1.98, 5.1);
-      targetLook = new THREE.Vector3(-0.18, 0.5, 0.02);
+      targetPos.set(4.95, 1.98, 5.1);
+      targetLook.set(-0.18, 0.5, 0.02);
     }
 
     const alpha = Math.min(1, dt * 6.5);
@@ -800,5 +808,31 @@ export class GarageScene3D {
 
     camera.position.copy(this._camPos);
     camera.lookAt(this._camLook);
+  }
+
+  dispose() {
+    this.mainCar?.dispose?.();
+    this.helmetAssembly?.dispose?.();
+    this.group.traverse((obj) => {
+      if (obj.getRenderTarget) {
+        obj.getRenderTarget()?.dispose?.();
+      }
+      if (obj.dispose && obj !== this) {
+        obj.dispose();
+      }
+      if (obj.geometry) obj.geometry.dispose();
+      const mats = Array.isArray(obj.material)
+        ? obj.material
+        : obj.material
+          ? [obj.material]
+          : [];
+      for (const m of mats) {
+        if (!m) continue;
+        m.map?.dispose?.();
+        m.normalMap?.dispose?.();
+        m.roughnessMap?.dispose?.();
+        m.dispose?.();
+      }
+    });
   }
 }

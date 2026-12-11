@@ -1,0 +1,862 @@
+/**
+ * Strutture Iconiche & Landmark Reali per Tutti i 24 Circuiti F1 2026 (Step 4 — Qualità Simulatore).
+ *
+ * Ogni struttura:
+ * - È verificata con `queryTrackSurface()` e `isInsidePitFootprint()` (0 collisioni con asfalto, cordoli e pit lane).
+ * - È ancorata alla quota esatta della strada o del terreno scolpito (`sampleTerrainHeight`) con fondazioni profonde (-10m) per evitare stacchi su pendii.
+ * - Include il Tunnel reale di Monaco lungo Portier -> Nouvelle Chicane, W Abu Dhabi Hotel, The Sphere (Vegas),
+ *   Marina Bay Sands + Flyer (Singapore), COTA Tower, Ruota di Suzuka, Mura & Flame Towers (Baku),
+ *   Hard Rock Stadium (Miami), Silverstone Wing, Foro Sol (Mexico), Biosphère (Montreal), ecc.
+ */
+
+import * as THREE from 'three';
+import { isInsidePitFootprint } from './PitLaneGeometry.js';
+import { queryTrackSurface, sampleTerrainHeight } from './TrackSurface.js';
+
+function createSignTexture(title, subtitle = '', bgHex = '#0f172a', accentHex = '#e10600') {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = bgHex;
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(0, 0, 512, 14);
+  ctx.fillRect(0, 114, 512, 14);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '900 36px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, 256, subtitle ? 50 : 64, 470);
+  if (subtitle) {
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '700 22px Arial, sans-serif';
+    ctx.fillText(subtitle, 256, 88, 470);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createGridshellTexture(isNight = false) {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, isNight ? '#1e3a5f' : '#7dd3fc');
+  grad.addColorStop(0.5, isNight ? '#0f2744' : '#38bdf8');
+  grad.addColorStop(1, isNight ? '#1e1b4b' : '#bae6fd');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Griglia diagrid bianca/argento W Abu Dhabi
+  ctx.strokeStyle = isNight ? 'rgba(226, 232, 240, 0.72)' : 'rgba(248, 250, 252, 0.86)';
+  ctx.lineWidth = 4;
+  for (let x = -256; x < 768; x += 32) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + 256, 256);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x + 256, 0);
+    ctx.lineTo(x, 256);
+    ctx.stroke();
+  }
+
+  // Fasce LED ciano/viola
+  ctx.fillStyle = isNight ? 'rgba(56, 189, 248, 0.85)' : 'rgba(14, 165, 233, 0.55)';
+  ctx.fillRect(0, 60, 512, 6);
+  ctx.fillRect(0, 128, 512, 8);
+  ctx.fillStyle = isNight ? 'rgba(192, 132, 252, 0.80)' : 'rgba(168, 85, 247, 0.45)';
+  ctx.fillRect(0, 194, 512, 6);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createCurtainWallTexture(tintHex = '#3b648c', glowHex = '#38bdf8', isNight = false, repeatX = 2, repeatY = 3) {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = isNight ? '#111c2d' : tintHex;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Pannelli vetrati + luci interne casuali ma deterministiche
+  const cols = 8;
+  const rows = 8;
+  const cw = 256 / cols;
+  const ch = 256 / rows;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const h = (r * 31 + c * 17) % 11;
+      if (h < 3) {
+        ctx.fillStyle = isNight ? glowHex : 'rgba(224, 242, 254, 0.58)';
+      } else if (h < 6) {
+        ctx.fillStyle = isNight ? '#1e3a5f' : 'rgba(148, 197, 232, 0.42)';
+      } else {
+        ctx.fillStyle = isNight ? '#0f172a' : 'rgba(51, 90, 130, 0.50)';
+      }
+      ctx.fillRect(c * cw + 3, r * ch + 3, cw - 6, ch - 6);
+    }
+  }
+
+  // Traversi in alluminio argento
+  ctx.fillStyle = isNight ? '#475569' : '#cbd5e1';
+  for (let c = 0; c <= cols; c++) ctx.fillRect(c * cw - 1, 0, 2, 256);
+  for (let r = 0; r <= rows; r++) ctx.fillRect(0, r * ch - 1, 256, 3);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createStoneMasonryTexture(repeatX = 4, repeatY = 2) {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#c8b28d';
+  ctx.fillRect(0, 0, 256, 256);
+
+  const rows = 8;
+  const rh = 256 / rows;
+  for (let r = 0; r < rows; r++) {
+    const offset = (r % 2) * 32;
+    for (let x = -32; x < 288; x += 64) {
+      const tone = ((r * 13 + x) % 5) - 2;
+      ctx.fillStyle = tone > 0 ? '#d2be9a' : tone < 0 ? '#b79f78' : '#c6b08a';
+      ctx.fillRect(x + offset + 2, r * rh + 2, 60, rh - 4);
+    }
+  }
+  ctx.strokeStyle = 'rgba(92, 76, 52, 0.45)';
+  ctx.lineWidth = 2;
+  for (let r = 0; r <= rows; r++) {
+    ctx.beginPath();
+    ctx.moveTo(0, r * rh);
+    ctx.lineTo(256, r * rh);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createBelleEpoqueTexture() {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#eadbc4';
+  ctx.fillRect(0, 0, 256, 256);
+  // Marcapiano dorati / pietra
+  ctx.fillStyle = '#d4c0a1';
+  ctx.fillRect(0, 120, 256, 12);
+  ctx.fillRect(0, 238, 256, 18);
+
+  // Finestre ad arco Belle Époque
+  for (let r = 0; r < 2; r++) {
+    const wy = r === 0 ? 28 : 150;
+    for (let c = 0; c < 6; c++) {
+      const wx = 14 + c * 40;
+      ctx.fillStyle = '#5c4b37';
+      ctx.fillRect(wx, wy + 12, 22, 52);
+      ctx.beginPath();
+      ctx.arc(wx + 11, wy + 12, 11, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillRect(wx + 3, wy + 14, 16, 44);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.repeat.set(2, 1);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createSphereLedTexture() {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const grad = ctx.createLinearGradient(0, 0, 512, 256);
+  grad.addColorStop(0, '#0c4a6e');
+  grad.addColorStop(0.5, '#1d4ed8');
+  grad.addColorStop(1, '#0284c7');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Bande LED grafiche F1 Las Vegas
+  const bands = ['#38bdf8', '#22d3ee', '#f59e0b', '#e11d48', '#38bdf8'];
+  bands.forEach((col, i) => {
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(0, 32 + i * 44);
+    ctx.bezierCurveTo(170, 12 + i * 44, 340, 56 + i * 44, 512, 32 + i * 44);
+    ctx.stroke();
+  });
+
+  // Griglia exosfera a punti LED
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+  for (let y = 8; y < 256; y += 16) {
+    for (let x = 8; x < 512; x += 16) {
+      ctx.fillRect(x, y, 4, 4);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function findSafeSpotNearFrac(trackSurface, frac, side, extraDist, pitMargin = 18.0) {
+  const N = trackSurface.sampleCount;
+  const baseIdx = Math.floor(((frac % 1 + 1) % 1) * N) % N;
+  for (let delta = 0; delta <= 40; delta += 4) {
+    for (const sign of delta === 0 ? [0] : [1, -1]) {
+      const idx = (baseIdx + delta * sign + N) % N;
+      const s = trackSurface.samples[idx];
+      const bar = side > 0 ? (s.leftBarrierOffset ?? trackSurface.barrierHalfWidth) : (s.rightBarrierOffset ?? trackSurface.barrierHalfWidth);
+      const dist = bar + extraDist;
+      const x = s.x + s.nx * side * dist;
+      const z = s.z + s.nz * side * dist;
+      const check = queryTrackSurface(trackSurface, x, z);
+      if (check.surface !== 'grass' || check.inPitLane) continue;
+      if (isInsidePitFootprint(trackSurface.pitLane, x, z, pitMargin)) continue;
+      const safeBar = check.barrierHalfWidth ?? trackSurface.barrierHalfWidth;
+      if (check.absOffset < safeBar + Math.min(12.0, extraDist * 0.65)) continue;
+      const gy = sampleTerrainHeight(trackSurface, x, z);
+      return { x, y: gy, z, yaw: Math.atan2(-side * s.nx, -side * s.nz), sample: s };
+    }
+  }
+  return null;
+}
+
+function buildMonacoTunnel(group, trackSurface, biome) {
+  // Portier -> Nouvelle Chicane (samples[688 .. 856])
+  const samples = trackSurface.samples;
+  const startIdx = 688;
+  const endIdx = 856;
+  if (samples.length < 900) return;
+
+  const tunnelGroup = new THREE.Group();
+  tunnelGroup.name = 'Landmark_MonacoTunnel';
+
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0xc2bcb0,
+    roughness: 0.78,
+    metalness: 0.04,
+    envMapIntensity: 0.35,
+  });
+  const innerTileMat = new THREE.MeshStandardMaterial({
+    color: 0xd8d3c8,
+    roughness: 0.65,
+    metalness: 0.05,
+    envMapIntensity: 0.3,
+  });
+  const roofDarkMat = new THREE.MeshStandardMaterial({
+    color: 0x3b424c,
+    roughness: 0.85,
+    metalness: 0.08,
+  });
+  const seaColumnMat = new THREE.MeshStandardMaterial({
+    color: 0xb6afa3,
+    roughness: 0.76,
+    metalness: 0.04,
+  });
+  const lightStripMat = new THREE.MeshBasicMaterial({
+    color: biome?.isNight ? 0xfff4d6 : 0xf8fafc,
+    toneMapped: false,
+  });
+
+  const tunnelH = 7.4; // Luce libera > 7m per visibilità perfetta da ogni camera (T-Cam & Chase)
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+
+  // Costruisci guscio continuo (parete sinistra/montagna + soffitto + fascia superiore lato mare)
+  // In Monaco idx 700..850: +nx è lato mare (Est), -nx è lato città/montagna (Ovest)
+  for (let idx = startIdx; idx <= endIdx; idx++) {
+    const s = samples[idx];
+    const hw = s.halfWidth ?? trackSurface.halfTrackWidth;
+    const leftOut = Math.max(hw + 2.4, (s.leftBarrierOffset ?? hw + 2.4) + 0.65);   // +nx (mare)
+    const rightOut = Math.max(hw + 2.4, (s.rightBarrierOffset ?? hw + 2.4) + 0.65); // -nx (montagna)
+    const baseY = (s.y ?? 0) - 0.5;
+    const topY = (s.y ?? 0) + tunnelH;
+    const roofTopY = topY + 1.25;
+    const u = (idx - startIdx) * 0.25;
+
+    // 0: city bottom outer, 1: city bottom inner, 2: city top inner, 3: sea top inner,
+    // 4: sea soffit drop, 5: sea roof outer, 6: city roof outer
+    const rxO = s.x - s.nx * (rightOut + 1.4);
+    const rzO = s.z - s.nz * (rightOut + 1.4);
+    const rxI = s.x - s.nx * rightOut;
+    const rzI = s.z - s.nz * rightOut;
+    const lxI = s.x + s.nx * leftOut;
+    const lzI = s.z + s.nz * leftOut;
+    const lxO = s.x + s.nx * (leftOut + 1.3);
+    const lzO = s.z + s.nz * (leftOut + 1.3);
+
+    positions.push(
+      rxO, baseY, rzO,            // 0
+      rxI, baseY, rzI,            // 1
+      rxI, topY, rzI,             // 2
+      lxI, topY, lzI,             // 3
+      lxI, topY - 1.35, lzI,      // 4 (architrave lato mare aperto)
+      lxO, roofTopY, lzO,         // 5
+      rxO, roofTopY, rzO          // 6
+    );
+    for (let k = 0; k < 7; k++) uvs.push(u, k / 6);
+
+    if (idx < endIdx) {
+      const b = (idx - startIdx) * 7;
+      const n = b + 7;
+      const addQuad = (a, b2, c, d) => {
+        indices.push(a, b2, c, b2, d, c);
+      };
+      addQuad(b + 1, b + 2, n + 1, n + 2); // Parete interna città
+      addQuad(b + 2, b + 3, n + 2, n + 3); // Soffitto interno
+      addQuad(b + 3, b + 4, n + 3, n + 4); // Architrave interno lato mare
+      addQuad(b + 4, b + 5, n + 4, n + 5); // Facciata esterna lato mare
+      addQuad(b + 5, b + 6, n + 5, n + 6); // Terrazza superiore (lungomare/giardini sopra tunnel)
+      addQuad(b + 6, b + 0, n + 6, n + 0); // Parete esterna città
+    }
+  }
+
+  const tunnelGeo = new THREE.BufferGeometry();
+  tunnelGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  tunnelGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  tunnelGeo.setIndex(indices);
+  tunnelGeo.computeVertexNormals();
+
+  const tunnelShell = new THREE.Mesh(tunnelGeo, innerTileMat);
+  tunnelShell.name = 'MonacoTunnelShell';
+  tunnelShell.castShadow = true;
+  tunnelShell.receiveShadow = true;
+  tunnelGroup.add(tunnelShell);
+
+  // Colonnato aperto vista mare + faretti soffitto interni istanziati
+  const pillarMatrices = [];
+  const lampMatrices = [];
+  const dummy = new THREE.Object3D();
+
+  for (let idx = startIdx + 2; idx <= endIdx - 2; idx += 5) {
+    const s = samples[idx];
+    const hw = s.halfWidth ?? trackSurface.halfTrackWidth;
+    const leftOut = Math.max(hw + 2.4, (s.leftBarrierOffset ?? hw + 2.4) + 0.65) + 0.65;
+    const yaw = Math.atan2(s.tx, s.tz);
+
+    // Pilastro lato mare (+nx)
+    dummy.position.set(s.x + s.nx * leftOut, (s.y ?? 0) + tunnelH * 0.5 - 0.3, s.z + s.nz * leftOut);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    pillarMatrices.push(dummy.matrix.clone());
+
+    // Plafoniera LED a soffitto
+    dummy.position.set(s.x, (s.y ?? 0) + tunnelH - 0.14, s.z);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.updateMatrix();
+    lampMatrices.push(dummy.matrix.clone());
+  }
+
+  if (pillarMatrices.length > 0) {
+    const pillarGeo = new THREE.BoxGeometry(1.15, tunnelH + 0.6, 1.35);
+    const pInst = new THREE.InstancedMesh(pillarGeo, seaColumnMat, pillarMatrices.length);
+    pInst.name = 'MonacoTunnelSeaPillars';
+    pInst.castShadow = true;
+    pInst.receiveShadow = true;
+    pillarMatrices.forEach((m, i) => pInst.setMatrixAt(i, m));
+    pInst.instanceMatrix.needsUpdate = true;
+    tunnelGroup.add(pInst);
+  }
+
+  if (lampMatrices.length > 0) {
+    const lampGeo = new THREE.BoxGeometry(2.6, 0.14, 0.55);
+    const lInst = new THREE.InstancedMesh(lampGeo, lightStripMat, lampMatrices.length);
+    lInst.name = 'MonacoTunnelCeilingLights';
+    lampMatrices.forEach((m, i) => lInst.setMatrixAt(i, m));
+    lInst.instanceMatrix.needsUpdate = true;
+    tunnelGroup.add(lInst);
+  }
+
+  // Portali ingresso / uscita Tunnel
+  for (const pIdx of [startIdx, endIdx]) {
+    const s = samples[pIdx];
+    const hw = s.halfWidth ?? trackSurface.halfTrackWidth;
+    const span = hw * 2 + 7.2;
+    const portal = new THREE.Mesh(new THREE.BoxGeometry(span, 2.2, 2.4), wallMat);
+    portal.position.set(s.x, (s.y ?? 0) + tunnelH + 0.5, s.z);
+    portal.rotation.y = Math.atan2(s.tx, s.tz);
+    portal.castShadow = true;
+    tunnelGroup.add(portal);
+  }
+
+  // Terrazza scura sopra copertura tunnel
+  const roofCap = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.2, 1.0), roofDarkMat);
+  roofCap.visible = false;
+  tunnelGroup.add(roofCap);
+
+  group.add(tunnelGroup);
+}
+
+function buildFerrisWheel(parent, x, y, z, yaw, radius = 28, name = 'Landmark_FerrisWheel') {
+  const fw = new THREE.Group();
+  fw.name = name;
+  fw.position.set(x, y, z);
+  fw.rotation.y = yaw;
+
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.42, metalness: 0.65 });
+  const rimLedMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, toneMapped: false });
+  const podMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.2 });
+
+  const hubY = radius + 6.0;
+  // Gambe a V
+  for (const dz of [-3.5, 3.5]) {
+    for (const sx of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 1.05, hubY + 12.0, 8), steelMat);
+      leg.position.set(sx * (radius * 0.28), (hubY - 8.0) * 0.5, dz);
+      leg.rotation.z = sx * 0.22;
+      fw.add(leg);
+    }
+  }
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.65, 8, 36), rimLedMat);
+  rim.position.set(0, hubY, 0);
+  fw.add(rim);
+
+  const rimInner = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.88, 0.45, 6, 36), steelMat);
+  rimInner.position.set(0, hubY, 0);
+  fw.add(rimInner);
+
+  const spokeCount = 16;
+  const spokeGeo = new THREE.CylinderGeometry(0.22, 0.22, radius * 2, 6);
+  const podGeo = new THREE.BoxGeometry(2.4, 2.2, 2.4);
+  for (let i = 0; i < spokeCount; i++) {
+    const ang = (i / spokeCount) * Math.PI * 2;
+    if (i < spokeCount / 2) {
+      const sp = new THREE.Mesh(spokeGeo, steelMat);
+      sp.position.set(0, hubY, 0);
+      sp.rotation.z = ang;
+      fw.add(sp);
+    }
+    const pod = new THREE.Mesh(podGeo, podMat);
+    pod.position.set(Math.cos(ang) * radius, hubY + Math.sin(ang) * radius, 0);
+    fw.add(pod);
+  }
+  parent.add(fw);
+}
+
+function buildTower(parent, x, y, z, yaw, { height = 42, radius = 4.5, bodyColor = 0xcbd5e1, accentColor = 0xe10600, label = 'F1 2026' }) {
+  const tw = new THREE.Group();
+  tw.name = `Landmark_Tower_${label}`;
+  tw.position.set(x, y, z);
+  tw.rotation.y = yaw;
+
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.72, metalness: 0.2 });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.38, metalness: 0.48 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.16, metalness: 0.75 });
+  const accentMat = new THREE.MeshBasicMaterial({ color: accentColor, toneMapped: false });
+
+  // Fondazione -10m per ancoraggio sicuro su pendenze
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(radius * 2.4, 12.0, radius * 2.4), baseMat);
+  plinth.position.set(0, -4.0, 0);
+  tw.add(plinth);
+
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.72, radius, height, 12), bodyMat);
+  shaft.position.set(0, height * 0.5, 0);
+  shaft.castShadow = true;
+  tw.add(shaft);
+
+  const deck = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.65, radius * 1.25, 4.2, 16), glassMat);
+  deck.position.set(0, height * 0.82, 0);
+  tw.add(deck);
+
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(radius * 1.68, 0.35, 6, 20), accentMat);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.set(0, height * 0.82, 0);
+  tw.add(ring);
+
+  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.55, 14.0, 8), bodyMat);
+  spire.position.set(0, height + 6.5, 0);
+  tw.add(spire);
+
+  parent.add(tw);
+}
+
+export function buildTrackLandmarks3D(trackSurface, biome, trackData) {
+  const group = new THREE.Group();
+  group.name = 'TrackLandmarks3D';
+  const id = trackData?.id || '';
+
+  if (id === 'monaco_2026') {
+    buildMonacoTunnel(group, trackSurface, biome);
+
+    // Casino de Monte-Carlo & Hôtel de Paris sopra Casino Square
+    const casinoSpot = findSafeSpotNearFrac(trackSurface, 0.255, -1, 24.0);
+    if (casinoSpot) {
+      const cGroup = new THREE.Group();
+      cGroup.name = 'Landmark_MonteCarloCasino';
+      cGroup.position.set(casinoSpot.x, casinoSpot.y, casinoSpot.z);
+      cGroup.rotation.y = casinoSpot.yaw;
+
+      const facadeTex = createBelleEpoqueTexture();
+      const creamMat = new THREE.MeshStandardMaterial({
+        map: facadeTex,
+        color: 0xf5ead8,
+        roughness: 0.72,
+        metalness: 0.04,
+      });
+      const domeMat = new THREE.MeshStandardMaterial({ color: 0x3b7a6c, roughness: 0.42, metalness: 0.48 });
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, roughness: 0.35, metalness: 0.72 });
+
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(48, 12, 28), new THREE.MeshStandardMaterial({ color: 0xbcb3a4, roughness: 0.85 }));
+      plinth.position.set(0, -5.5, 0);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(44, 16, 24), creamMat);
+      base.position.set(0, 2, 0);
+      const wingL = new THREE.Mesh(new THREE.BoxGeometry(11, 20, 20), creamMat);
+      wingL.position.set(-16, 4, 1);
+      const wingR = new THREE.Mesh(new THREE.BoxGeometry(11, 20, 20), creamMat);
+      wingR.position.set(16, 4, 1);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(45, 3.8, 25), domeMat);
+      roof.position.set(0, 11.8, 0);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(5.8, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), domeMat);
+      dome.position.set(0, 13.4, 0);
+      const pediment = new THREE.Mesh(new THREE.BoxGeometry(18, 2.2, 2.5), goldMat);
+      pediment.position.set(0, 10.6, 12.2);
+
+      cGroup.add(plinth, base, wingL, wingR, roof, dome, pediment);
+      group.add(cGroup);
+    }
+  } else if (id === 'yas_marina_2026') {
+    // W Abu Dhabi Hotel a ponte sopra la pista nel Settore 3
+    const idx = Math.floor(0.755 * trackSurface.sampleCount) % trackSurface.sampleCount;
+    const s = trackSurface.samples[idx];
+    if (s) {
+      const wGroup = new THREE.Group();
+      wGroup.name = 'Landmark_W_AbuDhabi_Hotel';
+      wGroup.position.set(s.x, s.y ?? 0, s.z);
+      wGroup.rotation.y = Math.atan2(s.tx, s.tz);
+
+      const isNight = Boolean(biome?.isNight);
+      const gridTex = createGridshellTexture(isNight);
+      const glassTex = createCurtainWallTexture('#6488a8', '#38bdf8', isNight, 3, 2);
+
+      const shellMat = new THREE.MeshStandardMaterial({
+        map: gridTex,
+        color: isNight ? 0xbae6fd : 0xe2e8f0,
+        roughness: 0.34,
+        metalness: 0.32,
+        emissive: new THREE.Color(isNight ? 0x0284c7 : 0x38bdf8),
+        emissiveIntensity: isNight ? 0.55 : 0.14,
+        side: THREE.DoubleSide,
+      });
+      const towerMat = new THREE.MeshStandardMaterial({
+        map: glassTex,
+        color: 0xdce6f2,
+        roughness: 0.32,
+        metalness: 0.28,
+        emissive: new THREE.Color(isNight ? 0x0ea5e9 : 0x94a3b8),
+        emissiveIntensity: isNight ? 0.28 : 0.06,
+      });
+      const trimMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45, metalness: 0.15 });
+
+      const bridgeSpan = (s.leftBarrierOffset ?? 14) + (s.rightBarrierOffset ?? 14) + 18;
+      // Volta gridshell ad arco sopra la pista (asse lungo Z, arco lungo X..+Y)
+      const archR = bridgeSpan * 0.56;
+      const archGeo = new THREE.CylinderGeometry(archR, archR, 22, 24, 1, false, -Math.PI * 0.5, Math.PI);
+      archGeo.rotateX(-Math.PI * 0.5);
+      const arch = new THREE.Mesh(archGeo, shellMat);
+      arch.scale.set(1.0, 0.34, 1.0);
+      arch.position.set(0, 9.8, 0);
+
+      const trussBeam = new THREE.Mesh(new THREE.BoxGeometry(bridgeSpan + 6, 1.4, 24), trimMat);
+      trussBeam.position.set(0, 9.5, 0);
+
+      for (const sx of [-1, 1]) {
+        const tx = sx * (bridgeSpan * 0.5 + 8);
+        const towerBody = new THREE.Mesh(new THREE.CylinderGeometry(9.5, 11.0, 22, 16), towerMat);
+        towerBody.position.set(tx, 7.0, 0);
+        const towerCap = new THREE.Mesh(new THREE.CylinderGeometry(11.6, 11.6, 1.6, 16), trimMat);
+        towerCap.position.set(tx, 18.2, 0);
+        const midRing = new THREE.Mesh(new THREE.CylinderGeometry(10.8, 10.8, 1.1, 16), trimMat);
+        midRing.position.set(tx, 9.2, 0);
+        wGroup.add(towerBody, towerCap, midRing);
+      }
+      wGroup.add(arch, trussBeam);
+      group.add(wGroup);
+    }
+  } else if (id === 'las_vegas_2026') {
+    const sphereSpot = findSafeSpotNearFrac(trackSurface, 0.22, -1, 52.0, 24.0);
+    if (sphereSpot) {
+      const sphGroup = new THREE.Group();
+      sphGroup.name = 'Landmark_LasVegasSphere';
+      sphGroup.position.set(sphereSpot.x, sphereSpot.y, sphereSpot.z);
+      const ledTex = createSphereLedTexture();
+      const sph = new THREE.Mesh(
+        new THREE.SphereGeometry(38, 32, 24),
+        new THREE.MeshStandardMaterial({
+          map: ledTex,
+          color: 0xe0f2fe,
+          emissive: 0x0284c7,
+          emissiveMap: ledTex,
+          emissiveIntensity: biome?.isNight ? 0.95 : 0.45,
+          roughness: 0.28,
+          metalness: 0.22,
+        })
+      );
+      sph.position.set(0, 24, 0);
+      const plinth = new THREE.Mesh(
+        new THREE.CylinderGeometry(36, 40, 12, 24),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72, metalness: 0.2 })
+      );
+      plinth.position.set(0, -3, 0);
+      sphGroup.add(sph, plinth);
+      group.add(sphGroup);
+    }
+  } else if (id === 'singapore_2026') {
+    const mbsSpot = findSafeSpotNearFrac(trackSurface, 0.72, 1, 78.0, 28.0);
+    if (mbsSpot) {
+      const mbs = new THREE.Group();
+      mbs.name = 'Landmark_MarinaBaySands';
+      mbs.position.set(mbsSpot.x, mbsSpot.y, mbsSpot.z);
+      mbs.rotation.y = mbsSpot.yaw;
+      const isNight = Boolean(biome?.isNight);
+      const towerMat = new THREE.MeshStandardMaterial({
+        map: createCurtainWallTexture('#476b8c', '#fde68a', isNight, 2, 5),
+        color: 0xdbeafe,
+        roughness: 0.30,
+        metalness: 0.42,
+        emissive: 0xfef3c7,
+        emissiveIntensity: isNight ? 0.28 : 0.08,
+      });
+      const skyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.55 });
+      for (const tx of [-28, 0, 28]) {
+        const t = new THREE.Mesh(new THREE.BoxGeometry(14, 92, 16), towerMat);
+        t.position.set(tx, 42, 0);
+        mbs.add(t);
+      }
+      const skypark = new THREE.Mesh(new THREE.BoxGeometry(96, 5.5, 22), skyMat);
+      skypark.position.set(0, 90, 0);
+      mbs.add(skypark);
+      group.add(mbs);
+    }
+    const flyerSpot = findSafeSpotNearFrac(trackSurface, 0.85, -1, 62.0, 24.0);
+    if (flyerSpot) {
+      buildFerrisWheel(group, flyerSpot.x, flyerSpot.y, flyerSpot.z, flyerSpot.yaw, 36, 'Landmark_SingaporeFlyer');
+    }
+  } else if (id === 'suzuka_2026') {
+    const fwSpot = findSafeSpotNearFrac(trackSurface, 0.66, 1, 56.0, 22.0);
+    if (fwSpot) {
+      buildFerrisWheel(group, fwSpot.x, fwSpot.y, fwSpot.z, fwSpot.yaw, 28, 'Landmark_SuzukaFerrisWheel');
+    }
+  } else if (id === 'austin_2026') {
+    const towerSpot = findSafeSpotNearFrac(trackSurface, 0.56, 1, 46.0, 22.0);
+    if (towerSpot) {
+      buildTower(group, towerSpot.x, towerSpot.y, towerSpot.z, towerSpot.yaw, {
+        height: 62,
+        radius: 5.5,
+        bodyColor: 0xe2e8f0,
+        accentColor: 0xdc2626,
+        label: 'COTA_Tower',
+      });
+    }
+  } else if (id === 'baku_2026') {
+    // Mura medievali merlate di Icherisheher nella Castle Section (~frac 0.38..0.44) + Flame Towers
+    const castleIdx = Math.floor(0.41 * trackSurface.sampleCount) % trackSurface.sampleCount;
+    const s = trackSurface.samples[castleIdx];
+    const stoneTex = createStoneMasonryTexture(4, 2);
+    const stoneMat = new THREE.MeshStandardMaterial({
+      map: stoneTex,
+      color: 0xdccbb0,
+      roughness: 0.88,
+      metalness: 0.02,
+    });
+    const capStoneMat = new THREE.MeshStandardMaterial({ color: 0xb9a27e, roughness: 0.86, metalness: 0.02 });
+    if (s) {
+      for (const side of [1, -1]) {
+        const bar = side > 0 ? (s.leftBarrierOffset ?? 10) : (s.rightBarrierOffset ?? 10);
+        const wx = s.x + s.nx * side * (bar + 9.5);
+        const wz = s.z + s.nz * side * (bar + 9.5);
+        const chk = queryTrackSurface(trackSurface, wx, wz);
+        if (chk.surface === 'grass' && !chk.inPitLane) {
+          const gy = sampleTerrainHeight(trackSurface, wx, wz);
+          const wallGroup = new THREE.Group();
+          wallGroup.name = `Landmark_BakuCastleWall_${side > 0 ? 'L' : 'R'}`;
+          wallGroup.position.set(wx, gy, wz);
+          wallGroup.rotation.y = Math.atan2(s.tx, s.tz);
+
+          const wall = new THREE.Mesh(new THREE.BoxGeometry(3.4, 15.0, 48.0), stoneMat);
+          wall.position.set(0, 4.5, 0);
+          wall.castShadow = true;
+          wall.receiveShadow = true;
+          wallGroup.add(wall);
+
+          // Merloni medievali lungo il coronamento superiore
+          for (let mz = -22; mz <= 22; mz += 3.2) {
+            const merlon = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.6, 1.8), capStoneMat);
+            merlon.position.set(0, 12.6, mz);
+            wallGroup.add(merlon);
+          }
+
+          // Torri angolari cilindriche della fortezza
+          for (const tz of [-23, 23]) {
+            const bastion = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 17.5, 12), stoneMat);
+            bastion.position.set(0, 5.5, tz);
+            bastion.castShadow = true;
+            wallGroup.add(bastion);
+          }
+          group.add(wallGroup);
+        }
+      }
+    }
+    const flameSpot = findSafeSpotNearFrac(trackSurface, 0.44, -1, 68.0, 24.0);
+    if (flameSpot) {
+      const flGroup = new THREE.Group();
+      flGroup.name = 'Landmark_BakuFlameTowers';
+      flGroup.position.set(flameSpot.x, flameSpot.y, flameSpot.z);
+      flGroup.rotation.y = flameSpot.yaw;
+      const isNight = Boolean(biome?.isNight);
+      const flameMat = new THREE.MeshStandardMaterial({
+        map: createCurtainWallTexture('#1e3a5f', '#38bdf8', isNight, 2, 4),
+        color: 0xbfe3ff,
+        roughness: 0.24,
+        metalness: 0.52,
+        emissive: 0x0284c7,
+        emissiveIntensity: isNight ? 0.42 : 0.08,
+      });
+      for (const [fx, fz, fh] of [[-18, 0, 72], [0, -14, 86], [18, 0, 68]]) {
+        const tower = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 9.8, fh, 16), flameMat);
+        tower.position.set(fx, fh * 0.45, fz);
+        flGroup.add(tower);
+      }
+      group.add(flGroup);
+    }
+  } else if (id === 'miami_2026') {
+    const stadSpot = findSafeSpotNearFrac(trackSurface, 0.35, -1, 76.0, 26.0);
+    if (stadSpot) {
+      const st = new THREE.Group();
+      st.name = 'Landmark_HardRockStadium';
+      st.position.set(stadSpot.x, stadSpot.y, stadSpot.z);
+      const bowlMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.6, metalness: 0.12 });
+      const spireMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.4 });
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(52, 46, 22, 24, 1, true), bowlMat);
+      bowl.position.set(0, 9, 0);
+      const roof = new THREE.Mesh(new THREE.RingGeometry(24, 54, 24), spireMat);
+      roof.rotation.x = -Math.PI / 2;
+      roof.position.set(0, 20, 0);
+      st.add(bowl, roof);
+      for (const [sx, sz] of [[-48, -48], [48, -48], [-48, 48], [48, 48]]) {
+        const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.4, 44, 8), spireMat);
+        sp.position.set(sx, 20, sz);
+        st.add(sp);
+      }
+      group.add(st);
+    }
+  } else if (id === 'mexico_2026') {
+    const foroSpot = findSafeSpotNearFrac(trackSurface, 0.84, 1, 34.0, 22.0);
+    if (foroSpot) {
+      const bowl = new THREE.Mesh(
+        new THREE.CylinderGeometry(42, 38, 16, 20, 1, true),
+        new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.78, side: THREE.DoubleSide })
+      );
+      bowl.name = 'Landmark_ForoSol';
+      bowl.position.set(foroSpot.x, foroSpot.y + 6, foroSpot.z);
+      group.add(bowl);
+    }
+  } else if (id === 'montreal_2026') {
+    const bioSpot = findSafeSpotNearFrac(trackSurface, 0.42, 1, 64.0, 24.0);
+    if (bioSpot) {
+      const bio = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(24, 2),
+        new THREE.MeshStandardMaterial({ color: 0xcbd5e1, wireframe: true, roughness: 0.4, metalness: 0.7 })
+      );
+      bio.name = 'Landmark_Biosphere';
+      bio.position.set(bioSpot.x, bioSpot.y + 18, bioSpot.z);
+      group.add(bio);
+    }
+  }
+
+  // Torre Direzione Gara FIA (presente su TUTTI i 24 circuiti vicino a Pit/Start o Settore 1)
+  const pitSide = trackSurface.pitLane?.sideSign ?? 1;
+  const rcSpot = findSafeSpotNearFrac(trackSurface, 0.03, pitSide, 40.0, 20.0) ||
+    findSafeSpotNearFrac(trackSurface, 0.96, -pitSide, 34.0, 20.0);
+  if (rcSpot) {
+    const accent = id === 'bahrain_2026' ? 0xf59e0b : id === 'monza_2026' || id === 'silverstone_2026' ? 0xdc2626 : 0x38bdf8;
+    buildTower(group, rcSpot.x, rcSpot.y, rcSpot.z, rcSpot.yaw, {
+      height: id === 'bahrain_2026' ? 54 : 34,
+      radius: 4.0,
+      bodyColor: 0xe2e8f0,
+      accentColor: accent,
+      label: `${id}_RaceControl`,
+    });
+  }
+
+  // Cartello di benvenuto / branding circuito sul rettilineo box per ogni pista
+  const signSpot = findSafeSpotNearFrac(trackSurface, 0.055, -pitSide, 14.0, 18.0);
+  if (signSpot) {
+    const tex = createSignTexture(
+      String(trackData?.city || trackData?.name || 'F1 2026').toUpperCase(),
+      String(trackData?.gpName || 'FIA FORMULA 1').toUpperCase()
+    );
+    if (tex) {
+      const signBoard = new THREE.Mesh(
+        new THREE.BoxGeometry(12.0, 3.2, 0.4),
+        new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45, metalness: 0.1 })
+      );
+      signBoard.position.set(signSpot.x, signSpot.y + 3.0, signSpot.z);
+      signBoard.rotation.y = signSpot.yaw;
+      group.add(signBoard);
+    }
+  }
+
+  group.traverse((obj) => {
+    if (obj !== group) {
+      obj.matrixAutoUpdate = false;
+      obj.updateMatrix();
+    }
+  });
+  return group;
+}

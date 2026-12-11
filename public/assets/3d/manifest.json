@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-01T23:31:20.465Z",
+  "generatedAt": "2026-12-10T22:21:19.523Z",
   "dracoDecoderPath": "draco/",
   "textures": {
     "asphalt_pit_lane": {
@@ -60,6 +60,12 @@
   },
   "models": {
     "nature": {
+      "deciduous_tree_lod1": {
+        "path": "assets/3d/models/nature/deciduous_tree_lod1.glb",
+        "format": "glb",
+        "sizeBytes": 200664,
+        "draco": true
+      },
       "fern_02": {
         "path": "assets/3d/models/nature/fern_02.glb",
         "format": "glb",
@@ -70,6 +76,12 @@
         "path": "assets/3d/models/nature/fir_tree_01.glb",
         "format": "glb",
         "sizeBytes": 444112,
+        "draco": true
+      },
+      "fir_tree_lod1": {
+        "path": "assets/3d/models/nature/fir_tree_lod1.glb",
+        "format": "glb",
+        "sizeBytes": 315768,
         "draco": true
       },
       "grass_medium_01": {
@@ -84,16 +96,34 @@
         "sizeBytes": 355992,
         "draco": true
       },
+      "mediterranean_cypress": {
+        "path": "assets/3d/models/nature/mediterranean_cypress.glb",
+        "format": "glb",
+        "sizeBytes": 182772,
+        "draco": true
+      },
       "namaqualand_boulder_02": {
         "path": "assets/3d/models/nature/namaqualand_boulder_02.glb",
         "format": "glb",
         "sizeBytes": 175492,
         "draco": true
       },
+      "palm_tree_lod1": {
+        "path": "assets/3d/models/nature/palm_tree_lod1.glb",
+        "format": "glb",
+        "sizeBytes": 114948,
+        "draco": true
+      },
       "pine_tree_01": {
         "path": "assets/3d/models/nature/pine_tree_01.glb",
         "format": "glb",
         "sizeBytes": 411572,
+        "draco": true
+      },
+      "pine_tree_lod1": {
+        "path": "assets/3d/models/nature/pine_tree_lod1.glb",
+        "format": "glb",
+        "sizeBytes": 306688,
         "draco": true
       },
       "rock_moss_set_01": {
@@ -116,16 +146,126 @@
         "sizeBytes": 369108,
         "draco": true
       },
+      "grandstand_bay": {
+        "path": "assets/3d/models/track/grandstand_bay.glb",
+        "format": "glb",
+        "sizeBytes": 41724,
+        "draco": true
+      },
+      "grandstand_main": {
+        "path": "assets/3d/models/track/grandstand_main.glb",
+        "format": "glb",
+        "sizeBytes": 71460,
+        "draco": true
+      },
+      "grandstand_open": {
+        "path": "assets/3d/models/track/grandstand_open.glb",
+        "format": "glb",
+        "sizeBytes": 60584,
+        "draco": true
+      },
+      "grandstand_street": {
+        "path": "assets/3d/models/track/grandstand_street.glb",
+        "format": "glb",
+        "sizeBytes": 67876,
+        "draco": true
+      },
+      "marshal_post": {
+        "path": "assets/3d/models/track/marshal_post.glb",
+        "format": "glb",
+        "sizeBytes": 4104,
+        "draco": true
+      },
       "modular_chainlink_fence": {
         "path": "assets/3d/models/track/modular_chainlink_fence.glb",
         "format": "glb",
         "sizeBytes": 1011012,
         "draco": true
       },
+      "sponsor_bridge": {
+        "path": "assets/3d/models/track/sponsor_bridge.glb",
+        "format": "glb",
+        "sizeBytes": 20164,
+        "draco": true
+      },
       "street_lamp_01": {
         "path": "assets/3d/models/track/street_lamp_01.glb",
         "format": "glb",
         "sizeBytes": 71032,
+        "draco": true
+      },
+      "tecpro_barrier": {
+        "path": "assets/3d/models/track/tecpro_barrier.glb",
+        "format": "glb",
+        "sizeBytes": 3172,
+        "draco": true
+      },
+      "tire_barrier": {
+        "path": "assets/3d/models/track/tire_barrier.glb",
+        "format": "glb",
+        "sizeBytes": 5488,
+        "draco": true
+      },
+      "tv_camera_tower": {
+        "path": "assets/3d/models/track/tv_camera_tower.glb",
+        "format": "glb",
+        "sizeBytes": 3496,
+        "draco": true
+      },
+      "yacht_luxury": {
+        "path": "assets/3d/models/track/yacht_luxury.glb",
+        "format": "glb",
+        "sizeBytes": 4156,
+        "draco": true
+      }
+    },
+    "buildings": {
+      "bld_chalet_alpine": {
+        "path": "assets/3d/models/buildings/bld_chalet_alpine.glb",
+        "format": "glb",
+        "sizeBytes": 37496,
+        "draco": true
+      },
+      "bld_historic_euro": {
+        "path": "assets/3d/models/buildings/bld_historic_euro.glb",
+        "format": "glb",
+        "sizeBytes": 39332,
+        "draco": true
+      },
+      "bld_modern_tower_a": {
+        "path": "assets/3d/models/buildings/bld_modern_tower_a.glb",
+        "format": "glb",
+        "sizeBytes": 30804,
+        "draco": true
+      },
+      "bld_modern_tower_b": {
+        "path": "assets/3d/models/buildings/bld_modern_tower_b.glb",
+        "format": "glb",
+        "sizeBytes": 41452,
+        "draco": true
+      },
+      "bld_riviera_a": {
+        "path": "assets/3d/models/buildings/bld_riviera_a.glb",
+        "format": "glb",
+        "sizeBytes": 46256,
+        "draco": true
+      },
+      "bld_riviera_b": {
+        "path": "assets/3d/models/buildings/bld_riviera_b.glb",
+        "format": "glb",
+        "sizeBytes": 51364,
+        "draco": true
+      },
+      "bld_vegas_resort": {
+        "path": "assets/3d/models/buildings/bld_vegas_resort.glb",
+        "format": "glb",
+        "sizeBytes": 47440,
+        "draco": true
+      },
+      "paddock_hospitality": {
+        "path": "assets/3d/models/buildings/paddock_hospitality.glb",
+        "format": "glb",
+        "sizeBytes": 7640,
         "draco": true
       }
     },
@@ -223,67 +363,135 @@
   "cars": {
     "alpine": {
       "path": "assets/3d/cars/alpine.glb",
-      "sizeBytes": 13914532,
+      "sizeBytes": 3140560,
       "draco": true,
       "source": "abuhossain844"
     },
     "aston_martin": {
       "path": "assets/3d/cars/aston_martin.glb",
-      "sizeBytes": 4185060,
+      "sizeBytes": 2417972,
       "draco": true,
       "source": "Tyler_Dave"
     },
     "audi": {
       "path": "assets/3d/cars/audi.glb",
-      "sizeBytes": 4563560,
+      "sizeBytes": 2533624,
       "draco": true,
       "source": "Tyler_Dave"
     },
     "cadillac": {
       "path": "assets/3d/cars/cadillac.glb",
-      "sizeBytes": 4553176,
+      "sizeBytes": 2909840,
       "draco": true,
       "source": "Tyler_Dave"
     },
     "ferrari": {
       "path": "assets/3d/cars/ferrari.glb",
-      "sizeBytes": 20858184,
-      "draco": false,
+      "sizeBytes": 2467356,
+      "draco": true,
       "source": "Tyler_Dave"
     },
     "haas": {
       "path": "assets/3d/cars/haas.glb",
-      "sizeBytes": 10490608,
+      "sizeBytes": 1984692,
       "draco": true,
       "source": "Tyler_Dave"
     },
     "mclaren": {
       "path": "assets/3d/cars/mclaren.glb",
-      "sizeBytes": 4739968,
+      "sizeBytes": 2317328,
       "draco": true,
       "source": "Tyler_Dave"
     },
     "mercedes": {
       "path": "assets/3d/cars/mercedes.glb",
-      "sizeBytes": 4476468,
+      "sizeBytes": 2733656,
       "draco": true,
       "source": "Tyler_Dave"
     },
     "racing_bulls": {
       "path": "assets/3d/cars/racing_bulls.glb",
-      "sizeBytes": 4178216,
+      "sizeBytes": 1481880,
       "draco": true,
       "source": "bachlamanh406"
     },
     "red_bull": {
       "path": "assets/3d/cars/red_bull.glb",
-      "sizeBytes": 4637748,
+      "sizeBytes": 1961880,
       "draco": true,
       "source": "Tyler_Dave"
     },
     "williams": {
       "path": "assets/3d/cars/williams.glb",
-      "sizeBytes": 10797904,
+      "sizeBytes": 2098760,
+      "draco": true,
+      "source": "Tyler_Dave"
+    }
+  },
+  "carsLod1": {
+    "alpine": {
+      "path": "assets/3d/cars_lod1/alpine.glb",
+      "sizeBytes": 1060976,
+      "draco": true,
+      "source": "abuhossain844"
+    },
+    "aston_martin": {
+      "path": "assets/3d/cars_lod1/aston_martin.glb",
+      "sizeBytes": 492056,
+      "draco": true,
+      "source": "Tyler_Dave"
+    },
+    "audi": {
+      "path": "assets/3d/cars_lod1/audi.glb",
+      "sizeBytes": 539344,
+      "draco": true,
+      "source": "Tyler_Dave"
+    },
+    "cadillac": {
+      "path": "assets/3d/cars_lod1/cadillac.glb",
+      "sizeBytes": 1729204,
+      "draco": true,
+      "source": "Tyler_Dave"
+    },
+    "ferrari": {
+      "path": "assets/3d/cars_lod1/ferrari.glb",
+      "sizeBytes": 793992,
+      "draco": true,
+      "source": "Tyler_Dave"
+    },
+    "haas": {
+      "path": "assets/3d/cars_lod1/haas.glb",
+      "sizeBytes": 790724,
+      "draco": true,
+      "source": "Tyler_Dave"
+    },
+    "mclaren": {
+      "path": "assets/3d/cars_lod1/mclaren.glb",
+      "sizeBytes": 808180,
+      "draco": true,
+      "source": "Tyler_Dave"
+    },
+    "mercedes": {
+      "path": "assets/3d/cars_lod1/mercedes.glb",
+      "sizeBytes": 1063476,
+      "draco": true,
+      "source": "Tyler_Dave"
+    },
+    "racing_bulls": {
+      "path": "assets/3d/cars_lod1/racing_bulls.glb",
+      "sizeBytes": 331072,
+      "draco": true,
+      "source": "bachlamanh406"
+    },
+    "red_bull": {
+      "path": "assets/3d/cars_lod1/red_bull.glb",
+      "sizeBytes": 465436,
+      "draco": true,
+      "source": "Tyler_Dave"
+    },
+    "williams": {
+      "path": "assets/3d/cars_lod1/williams.glb",
+      "sizeBytes": 846540,
       "draco": true,
       "source": "Tyler_Dave"
     }
@@ -297,11 +505,30 @@
     },
     "f1_racing_gloves": {
       "path": "assets/3d/drivers/f1_racing_gloves.glb",
-      "sizeBytes": 249372,
+      "sizeBytes": 3455284,
       "draco": true,
-      "source": "Blender5_DriverF1_AAA"
+      "source": "local"
     }
   },
-  "helmets": {},
+  "helmets": {
+    "helmet_base": {
+      "path": "assets/3d/helmets/helmet_base.glb",
+      "sizeBytes": 184872,
+      "draco": true,
+      "source": "inspired-ackee03"
+    },
+    "norris": {
+      "path": "assets/3d/helmets/norris.glb",
+      "sizeBytes": 2234232,
+      "draco": true,
+      "source": "step4n"
+    },
+    "verstappen": {
+      "path": "assets/3d/helmets/verstappen.glb",
+      "sizeBytes": 683624,
+      "draco": true,
+      "source": "Fabianmml"
+    }
+  },
   "garage": {}
 }

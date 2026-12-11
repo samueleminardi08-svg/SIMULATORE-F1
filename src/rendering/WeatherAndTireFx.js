@@ -62,19 +62,19 @@ export const WEATHER_FX_CONFIG = {
     maxBotDistance: 75.0,
     maxTrackedBots: 6,
     minSpeedMs: 4.0,
-    startSize: 0.38,
-    endSize: 3.15,
-    coreStartSize: 0.34,
-    coreEndSize: 1.55,
-    emitRatePerWheelPlayer: 92,
-    emitRatePerWheelBot: 46,
+    startSize: 0.42,
+    endSize: 2.65,
+    coreStartSize: 0.40,
+    coreEndSize: 1.42,
+    emitRatePerWheelPlayer: 102,
+    emitRatePerWheelBot: 50,
     maxSpawnPerFrame: 10,
-    lifeMin: 0.92,
-    lifeMax: 1.65,
-    coreLifeMin: 0.42,
-    coreLifeMax: 0.72,
-    dayColor: 0xf4f7fb,
-    nightColor: 0xb6c5da,
+    lifeMin: 0.88,
+    lifeMax: 1.60,
+    coreLifeMin: 0.44,
+    coreLifeMax: 0.76,
+    dayColor: 0xf6f8fc,
+    nightColor: 0xc0cee2,
     contaminatedColor: 0xd8d3c6,
   },
   teleportResetDistance: 45.0,
@@ -399,8 +399,8 @@ export class WeatherAndTireFx {
       WEATHER_FX_CONFIG.smoke.poolSize,
       this._smokeTex,
       13,
-      0.35,
-      0.95
+      0.45,
+      0.92
     );
 
     this.group.add(
@@ -1264,7 +1264,7 @@ export class WeatherAndTireFx {
       const rawLoad = loadMap?.[entry.key];
       const loadFactor =
         Number.isFinite(rawLoad) && rawLoad > 0
-          ? clamp(0.74 + (rawLoad / 4800) * 0.56, 0.74, 1.30)
+          ? clamp(0.78 + (rawLoad / 4800) * 0.46, 0.78, 1.24)
           : 1.0;
 
       const rawContam = contamMap?.[entry.key];
@@ -1374,14 +1374,14 @@ export class WeatherAndTireFx {
       for (let k = 0; k < entry.spawns; k++) {
         // Interpolazione sub-frame lungo la traiettoria della gomma per scia continua senza buchi ad alta velocità
         const subFrac = (k + Math.random() * 0.45) / entry.spawns;
-        const isCorePuff = k === 0 && Math.random() < 0.34;
+        const isCorePuff = k % 2 === 0;
 
         let contactX;
         let contactZ;
         let contactY;
         let forwardCarry;
         let backJet;
-        let outwardSpeed;
+        let lateralDrift;
         let vy;
         let drag;
         let gravity;
@@ -1392,51 +1392,56 @@ export class WeatherAndTireFx {
         let growthPower;
 
         if (isCorePuff) {
-          // Nucleo denso al punto di contatto gomma-asfalto (eruzione brillante alla base/retro dello pneumatico)
-          contactX = baseX + sideSign * (0.01 + Math.random() * 0.06) + (Math.random() - 0.5) * 0.10;
-          contactZ = baseZ - wheelRadius * (0.28 + Math.random() * 0.36);
-          contactY = carY + 0.07 + Math.random() * 0.07;
-          forwardCarry = 0.62;
-          backJet = 1.5 + 1.4 * speedRatio;
-          outwardSpeed = (entry.isFront ? 0.85 + 1.05 * speedRatio : 0.60 + 0.75 * speedRatio) + Math.random() * 0.80;
-          vy = (1.35 + 1.60 * speedRatio + Math.random() * 0.80) * (entry.isFront ? 1.0 : 1.12);
-          drag = 3.2;
-          gravity = 0.42;
-          startSize = (smCfg.coreStartSize ?? 0.34) * sizeScale * (0.94 + Math.random() * 0.16);
-          endSize = (smCfg.coreEndSize ?? 1.55) * sizeScale * (0.92 + Math.random() * 0.22);
+          // Strato 1 — Pennacchio entrained nella scia aerodinamica della ruota bloccata:
+          // nasce dal punto di contatto / bordo pneumatico e scorre lungo sospensione, specchietto e sidepod senza invadere il centro visiera
+          contactX = baseX + sideSign * (-0.06 + Math.random() * 0.16) + (Math.random() - 0.5) * 0.06;
+          contactZ = baseZ - wheelRadius * (0.14 + Math.random() * 0.42);
+          contactY = carY + 0.09 + Math.random() * 0.18;
+          forwardCarry = 0.86 + Math.random() * 0.05;
+          backJet = 3.4 + 2.5 * speedRatio;
+          lateralDrift = entry.isFront
+            ? (-0.12 + Math.random() * 0.54) * (0.75 + 0.30 * speedRatio)
+            : (-0.08 + Math.random() * 0.48) * (0.75 + 0.30 * speedRatio);
+          vy = (0.76 + 0.66 * speedRatio + Math.random() * 0.38) * (entry.isFront ? 1.0 : 1.08);
+          drag = 1.85;
+          gravity = 0.12;
+          startSize = (smCfg.coreStartSize ?? 0.40) * sizeScale * (0.90 + Math.random() * 0.22);
+          endSize = (smCfg.coreEndSize ?? 1.42) * sizeScale * (0.90 + Math.random() * 0.22);
           maxLife =
-            ((smCfg.coreLifeMin ?? 0.42) + Math.random() * ((smCfg.coreLifeMax ?? 0.72) - (smCfg.coreLifeMin ?? 0.42))) *
+            ((smCfg.coreLifeMin ?? 0.44) + Math.random() * ((smCfg.coreLifeMax ?? 0.76) - (smCfg.coreLifeMin ?? 0.44))) *
             lifeScale;
           peakAlpha = clamp(
-            0.90 * (0.74 + 0.26 * speedRatio) * (0.78 + 0.22 * wIntensity) * rainAlphaScale * botAlphaScale,
-            0.26,
-            0.93
+            0.94 * (0.76 + 0.24 * speedRatio) * (0.78 + 0.22 * wIntensity) * rainAlphaScale * botAlphaScale,
+            0.32,
+            0.95
           );
-          growthPower = 0.62;
+          growthPower = 0.58;
         } else {
-          // Pennacchio principale che scorre indietro e leggermente verso l'esterno oltre sospensioni, specchietti e pance
-          contactX = baseX + sideSign * (0.03 + Math.random() * 0.09) + (Math.random() - 0.5) * 0.13;
-          contactZ = baseZ - wheelRadius * (0.42 + Math.random() * 0.44);
-          contactY = carY + 0.09 + Math.random() * 0.10;
-          forwardCarry = 0.48;
-          backJet = 2.0 + 1.9 * speedRatio;
-          outwardSpeed = (entry.isFront ? 1.15 + 1.45 * speedRatio : 0.80 + 1.05 * speedRatio) + Math.random() * 1.05;
-          vy = (1.65 + 1.95 * speedRatio + Math.random() * 1.05) * (entry.isFront ? 1.0 : 1.15);
-          drag = 2.80;
-          gravity = 0.48;
+          // Strato 2 — Scia persistente che si distacca dalla gomma e resta sospesa sull'asfalto dietro la vettura e sui bot AI
+          contactX = baseX + sideSign * (-0.04 + Math.random() * 0.18) + (Math.random() - 0.5) * 0.12;
+          contactZ = baseZ - wheelRadius * (0.30 + Math.random() * 0.46);
+          contactY = carY + 0.07 + Math.random() * 0.12;
+          forwardCarry = 0.56;
+          backJet = 2.5 + 2.1 * speedRatio;
+          lateralDrift = entry.isFront
+            ? (-0.08 + Math.random() * 0.78) * (0.75 + 0.35 * speedRatio)
+            : (0.0 + Math.random() * 0.72) * (0.75 + 0.35 * speedRatio);
+          vy = (0.82 + 0.78 * speedRatio + Math.random() * 0.44) * (entry.isFront ? 1.0 : 1.10);
+          drag = 2.95;
+          gravity = 0.16;
           startSize = smCfg.startSize * sizeScale * (0.92 + Math.random() * 0.20);
-          endSize = smCfg.endSize * sizeScale * (0.90 + Math.random() * 0.25);
+          endSize = smCfg.endSize * sizeScale * (0.90 + Math.random() * 0.24);
           maxLife = (smCfg.lifeMin + Math.random() * (smCfg.lifeMax - smCfg.lifeMin)) * lifeScale;
           peakAlpha = clamp(
-            0.82 * (0.70 + 0.30 * speedRatio) * (0.76 + 0.24 * wIntensity) * rainAlphaScale * botAlphaScale,
-            0.24,
-            0.88
+            0.86 * (0.72 + 0.28 * speedRatio) * (0.76 + 0.24 * wIntensity) * rainAlphaScale * botAlphaScale,
+            0.28,
+            0.90
           );
-          growthPower = 0.65;
+          growthPower = 0.64;
         }
 
-        const vx = carVx * forwardCarry + leftX * sideSign * outwardSpeed - sinH * backJet;
-        const vz = carVz * forwardCarry + leftZ * sideSign * outwardSpeed - cosH * backJet;
+        const vx = carVx * forwardCarry + leftX * sideSign * lateralDrift - sinH * backJet;
+        const vz = carVz * forwardCarry + leftZ * sideSign * lateralDrift - cosH * backJet;
         // Compensa lo step del frame corrente in _stepBillboardPool così il fumo nasce esattamente
         // al contact patch (mai davanti allo pneumatico) e si distribuisce lungo la scia sub-frame.
         const stepDamp = Math.exp(-drag * dt);

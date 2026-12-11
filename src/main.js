@@ -20,10 +20,11 @@ import {
 } from './config/f1_2026_data.js';
 import { WorldState } from './core/WorldState.js';
 import { GameLoop } from './core/GameLoop.js';
+import { installDebugBridge } from './core/DebugBridge.js';
 import { InputManager } from './input/InputManager.js';
 import { getTrackById } from './tracks/calendar2026/index.js';
 import { SceneManager } from './rendering/SceneManager.js';
-import { preloadF1CarModel } from './cars/CarModel3D.js';
+import { loadRealRacelineData } from './ai/RealRacelineLoader.js';
 import { initGraphicsDebugPane } from './rendering/GraphicsDebugPane.js';
 import { loadDefaultCameraMode } from './rendering/CameraController.js';
 import { loadDynamicRacingLineMode } from './rendering/DynamicRacingLine.js';
@@ -44,9 +45,9 @@ import {
   recordCareerRaceResult,
 } from './career/CareerStorage.js';
 import { RoomManager } from './network/RoomManager.js';
+import { ProceduralAudioEngine } from './audio/ProceduralAudioEngine.js';
 
 function initGame() {
-  preloadF1CarModel();
   const canvas = document.getElementById('game-canvas');
   const trackMapCanvas = document.getElementById('track-map-canvas');
   const pitMapCanvas = document.getElementById('pit-map-canvas');
@@ -96,6 +97,7 @@ function initGame() {
   const worldState = new WorldState(activeTrack);
   const inputManager = new InputManager(window, initialKeybindings);
   const modalManager = new ModalManager(window);
+  const audioEngine = new ProceduralAudioEngine(window);
 
   // 2. Scena 3D (con profilo qualità grafica notturna, cielo 2K Pure Skies e visuale predefinita salvata)
   const initialNightQuality = loadSavedNightQuality();
@@ -135,7 +137,7 @@ function initGame() {
     }
     activeTrack = nextTrack;
     worldState.setTrack(activeTrack);
-    sceneManager.setTrack(activeTrack);
+    sceneManager.setTrack(activeTrack, { trackSurface: worldState.trackSurface });
     if (hudOverlay) {
       hudOverlay.setTrackName(`${activeTrack.name} — ${activeTrack.country}`);
     }
@@ -224,6 +226,12 @@ function initGame() {
       if (voteRes.executed && !worldState.qualifyingState) {
         roomManager.broadcastSessionStart(worldState.sessionConfig, worldState.getSnapshot());
       } else {
+        roomManager.broadcastSnapshot(worldState.getSnapshot(), true);
+      }
+    },
+    onClientLeft: (carId) => {
+      if (!roomManager.isHost()) return;
+      if (worldState.handleRemotePlayerDisconnect(carId)) {
         roomManager.broadcastSnapshot(worldState.getSnapshot(), true);
       }
     },
@@ -436,6 +444,7 @@ function initGame() {
       modeLabel: formatLoadingModeLabel(config, isMultiplayer),
       skyPresetId: skyId,
       renderer: sceneManager.renderer,
+      playerTeamId: config?.playerTeamId || menuManager?.state?.teamId || 'ferrari',
       prepareFn: () => {
         if (closeMenuFn) {
           closeMenuFn();
@@ -752,6 +761,13 @@ function initGame() {
 
   // Pre-carica l'anteprima della sessione in pista dietro al menu iniziale
   worldState.startSession(menuManager.buildSessionConfig(), LOCAL_PLAYER_ID);
+  if (activeTrack?.id) {
+    loadRealRacelineData(activeTrack.id).then((rl) => {
+      if (rl && worldState.refreshTrackRacingLine(activeTrack.id)) {
+        sceneManager.refreshTrackRacingLine(activeTrack.id);
+      }
+    });
+  }
 
   if (restartBtn) {
     restartBtn.addEventListener('click', () => {
@@ -887,26 +903,7 @@ function initGame() {
   }
 
   // 5. Avvio GameLoop (simulazione a 60 Hz + sync P2P Host/Client)
-  const perfLogEnabled =
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('perf') === '1';
-  let perfLastTs = 0;
-  let perfWindowStart = 0;
-  let perfSamples = [];
-
-  const debugTelemetryEnabled = Boolean(import.meta.env?.DEV) && typeof window !== 'undefined';
-  let debugFpsFrames = 0;
-  let debugFpsWindowStart = 0;
-  if (debugTelemetryEnabled) {
-    window.__F1_DEBUG__ = {
-      fps: 0,
-      botCollisions: 0,
-      botOffTrack: 0,
-      activeOvertakes: 0,
-      avgLateralSpread: 0,
-    };
-  }
-
+  let sampleFrameMetrics = null;
   let wasMenuOpen = menuManager.isOpen;
   const gameLoop = new GameLoop({
     onSimulationStep: (dt) => {
@@ -1043,7 +1040,7 @@ function initGame() {
         roomManager.broadcastSnapshot(worldState.getSnapshot());
       }
     },
-    onRender: () => {
+    onRender: (interpolationAlpha) => {
       const activePlayerId = roomManager.getLocalCarId();
       if (!menuManager.isOpen && !modalManager.hasOpenModal()) {
         if (inputManager.consumeCameraToggle()) {
@@ -1058,7 +1055,10 @@ function initGame() {
         inputManager.consumePhysicsDebugToggle();
       }
 
-      sceneManager.render(worldState, activePlayerId);
+      sceneManager.render(worldState, activePlayerId, interpolationAlpha);
+      audioEngine.update(worldState, activePlayerId, 1 / 60, {
+        muted: menuManager.isOpen || modalManager.hasOpenModal() || loadingScreen.isLoading,
+      });
       if (!menuManager.isOpen) {
         const activePreset = sceneManager.getResolvedSkyPreset?.(worldState);
         if (activePreset) {
@@ -1073,55 +1073,22 @@ function initGame() {
         hudOverlay.render(worldState, activePlayerId);
       }
 
-      if (debugTelemetryEnabled && window.__F1_DEBUG__) {
-        const now = performance.now();
-        if (debugFpsWindowStart === 0) {
-          debugFpsWindowStart = now;
-        }
-        debugFpsFrames += 1;
-        const elapsedMs = now - debugFpsWindowStart;
-        if (elapsedMs >= 500) {
-          window.__F1_DEBUG__.fps = Number(((debugFpsFrames * 1000) / elapsedMs).toFixed(1));
-          debugFpsFrames = 0;
-          debugFpsWindowStart = now;
-        }
-        const bt = worldState.botTelemetry;
-        if (bt) {
-          window.__F1_DEBUG__.botCollisions = bt.botCollisions;
-          window.__F1_DEBUG__.botOffTrack = bt.botOffTrack;
-          window.__F1_DEBUG__.activeOvertakes = bt.activeOvertakes;
-          window.__F1_DEBUG__.avgLateralSpread = bt.avgLateralSpread;
-        }
-      }
-
-      if (perfLogEnabled) {
-        const now = performance.now();
-        if (perfLastTs > 0) {
-          perfSamples.push(now - perfLastTs);
-        }
-        perfLastTs = now;
-        if (perfWindowStart === 0) {
-          perfWindowStart = now;
-        }
-        const elapsedMs = now - perfWindowStart;
-        if (elapsedMs >= 1000 && perfSamples.length > 0) {
-          const sorted = [...perfSamples].sort((a, b) => a - b);
-          const sum = sorted.reduce((acc, v) => acc + v, 0);
-          const avgMs = sum / sorted.length;
-          const p95Ms = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
-          const maxMs = sorted[sorted.length - 1];
-          const fps = (sorted.length * 1000) / elapsedMs;
-          const modeTag = menuManager.isOpen
-            ? `menu:${menuManager.activeTab}`
-            : worldState.sessionConfig?.mode || 'track';
-          console.info(
-            `[F1-PERF] mode=${modeTag} track=${activeTrack?.id || 'unknown'} nightQ=${sceneManager.getNightQuality()} fps=${fps.toFixed(1)} frames=${sorted.length} avg=${avgMs.toFixed(2)}ms p95=${p95Ms.toFixed(2)}ms max=${maxMs.toFixed(2)}ms`
-          );
-          perfWindowStart = now;
-          perfSamples = [];
-        }
+      if (sampleFrameMetrics) {
+        sampleFrameMetrics();
       }
     },
+  });
+
+  sampleFrameMetrics = installDebugBridge({
+    worldState,
+    sceneManager,
+    roomManager,
+    menuManager,
+    modalManager,
+    hudOverlay,
+    gameLoop,
+    startConfiguredSession,
+    getActiveTrack: () => activeTrack,
   });
 
   gameLoop.start();

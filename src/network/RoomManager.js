@@ -54,6 +54,7 @@ export class RoomManager {
     this.onSessionStart = callbacks.onSessionStart || null;
     this.onSnapshot = callbacks.onSnapshot || null;
     this.onRemoteSkipVote = callbacks.onRemoteSkipVote || null;
+    this.onClientLeft = callbacks.onClientLeft || null;
 
     this.role = 'offline'; // 'offline' | 'host' | 'client'
     this.roomCode = '';
@@ -65,11 +66,18 @@ export class RoomManager {
     this._localPeerTag = `tag_${Math.random().toString(36).slice(2, 10)}`;
     this._nextCarIndex = 2;
     this._peer = null;
-    this._hostConn = null; // client -> host PeerJS conn
-    this._clientConns = new Map(); // host -> Map<carId, DataConnection>
+    this._hostConn = null; // client -> host reliable PeerJS conn
+    this._hostUnreliableConn = null; // client -> host unreliable PeerJS conn (input_state / snapshots)
+    this._clientConns = new Map(); // host -> Map<carId, DataConnection> (reliable)
+    this._clientUnreliableConns = new Map(); // host -> Map<carId, DataConnection> (unreliable)
     this._clientTagToCarId = new Map();
+    this._pendingUnreliableConns = new Map(); // senderTag -> DataConnection before join_accepted
     this._channel = null; // BroadcastChannel fallback
     this._lastSnapshotSentMs = 0;
+    this._snapshotSeq = 0;
+    this._lastReceivedSnapshotSeq = -1;
+    this._inputSeq = 0;
+    this._lastReceivedInputSeqByCar = new Map();
   }
 
   isActive() {
@@ -122,12 +130,14 @@ export class RoomManager {
     };
   }
 
-  _sendToClients(payload) {
+  _sendToClients(payload, { preferUnreliable = false } = {}) {
     const wrapped = { ...payload, senderTag: this._localPeerTag };
-    for (const conn of this._clientConns.values()) {
-      if (conn && conn.open) {
+    for (const [carId, reliableConn] of this._clientConns.entries()) {
+      const unreliableConn = preferUnreliable ? this._clientUnreliableConns.get(carId) : null;
+      const targetConn = unreliableConn && unreliableConn.open ? unreliableConn : reliableConn;
+      if (targetConn && targetConn.open) {
         try {
-          conn.send(wrapped);
+          targetConn.send(wrapped);
         } catch {
           // Ignore transient send errors on closing channels
         }
@@ -142,11 +152,15 @@ export class RoomManager {
     }
   }
 
-  _sendToHost(payload) {
+  _sendToHost(payload, { preferUnreliable = false } = {}) {
     const wrapped = { ...payload, senderTag: this._localPeerTag };
-    if (this._hostConn && this._hostConn.open) {
+    const targetConn =
+      preferUnreliable && this._hostUnreliableConn && this._hostUnreliableConn.open
+        ? this._hostUnreliableConn
+        : this._hostConn;
+    if (targetConn && targetConn.open) {
       try {
-        this._hostConn.send(wrapped);
+        targetConn.send(wrapped);
       } catch {
         // Ignore
       }
@@ -193,6 +207,11 @@ export class RoomManager {
 
         if (peerConn) {
           this._clientConns.set(carId, peerConn);
+          const pendingUnreliable = this._pendingUnreliableConns.get(senderTag);
+          if (pendingUnreliable && pendingUnreliable.open) {
+            this._clientUnreliableConns.set(carId, pendingUnreliable);
+            this._pendingUnreliableConns.delete(senderTag);
+          }
           peerConn.on('close', () => {
             this._removeClient(carId);
           });
@@ -222,7 +241,23 @@ export class RoomManager {
         return;
       }
 
+      if (msg.type === 'unreliable_hello' && msg.senderTag && peerConn) {
+        const carId = this._clientTagToCarId.get(msg.senderTag);
+        if (carId) {
+          this._clientUnreliableConns.set(carId, peerConn);
+        } else {
+          this._pendingUnreliableConns.set(msg.senderTag, peerConn);
+        }
+        return;
+      }
+
       if (msg.type === 'input_state' && msg.carId) {
+        const seq = Number(msg.seq);
+        if (Number.isFinite(seq)) {
+          const prevSeq = this._lastReceivedInputSeqByCar.get(msg.carId) ?? -1;
+          if (seq <= prevSeq) return;
+          this._lastReceivedInputSeqByCar.set(msg.carId, seq);
+        }
         this.remoteInputs[msg.carId] = msg.input || {};
         return;
       }
@@ -264,6 +299,11 @@ export class RoomManager {
       }
 
       if (msg.type === 'world_snapshot') {
+        const seq = Number(msg.seq);
+        if (Number.isFinite(seq)) {
+          if (seq <= this._lastReceivedSnapshotSeq) return;
+          this._lastReceivedSnapshotSeq = seq;
+        }
         if (this.onSnapshot && msg.snapshot) {
           this.onSnapshot(msg.snapshot);
         }
@@ -279,11 +319,24 @@ export class RoomManager {
 
   _removeClient(carId) {
     this._clientConns.delete(carId);
+    const unreliableConn = this._clientUnreliableConns.get(carId);
+    if (unreliableConn) {
+      try {
+        unreliableConn.close();
+      } catch {
+        // Ignore
+      }
+      this._clientUnreliableConns.delete(carId);
+    }
+    this._lastReceivedInputSeqByCar.delete(carId);
     delete this.remoteInputs[carId];
     this.players = this.players.filter((p) => p.carId !== carId);
     this._sendToClients({ type: 'roster_update', players: this.players });
     this._emitRoster();
     this._emitStatus(`Stanza ${this.roomCode} (${this.players.length} piloti)`);
+    if (this.onClientLeft) {
+      this.onClientLeft(carId);
+    }
   }
 
   createRoom(localProfile = {}) {
@@ -380,7 +433,10 @@ export class RoomManager {
           this._peer = new Peer();
           this._peer.on('open', () => {
             const hostPeerId = getBrokerPeerId(code);
-            const conn = this._peer.connect(hostPeerId, { reliable: true });
+            const conn = this._peer.connect(hostPeerId, {
+              reliable: true,
+              metadata: { channel: 'reliable', senderTag: this._localPeerTag },
+            });
             this._hostConn = conn;
             conn.on('open', () => {
               conn.send(joinReq);
@@ -393,6 +449,32 @@ export class RoomManager {
                 this._emitStatus('Disconnesso dalla stanza.');
               }
             });
+
+            // Canale secondario WebRTC unordered/unreliable per input 60Hz e snapshot 30Hz (zero head-of-line blocking)
+            try {
+              const fastConn = this._peer.connect(hostPeerId, {
+                reliable: false,
+                serialization: 'json',
+                metadata: { channel: 'unreliable', senderTag: this._localPeerTag },
+              });
+              this._hostUnreliableConn = fastConn;
+              fastConn.on('open', () => {
+                fastConn.send({
+                  type: 'unreliable_hello',
+                  senderTag: this._localPeerTag,
+                });
+              });
+              fastConn.on('data', (data) => {
+                this._handleIncomingMessage(data, fastConn);
+              });
+              fastConn.on('close', () => {
+                if (this._hostUnreliableConn === fastConn) {
+                  this._hostUnreliableConn = null;
+                }
+              });
+            } catch {
+              // Fallback trasparente sul canale reliable principale
+            }
           });
           this._peer.on('error', () => {
             this._emitStatus(`Ricerca stanza ${code} (P2P / locale)...`);
@@ -408,11 +490,16 @@ export class RoomManager {
 
   sendInput(inputSnapshot) {
     if (this.role !== 'client') return;
-    this._sendToHost({
-      type: 'input_state',
-      carId: this.localCarId,
-      input: inputSnapshot,
-    });
+    this._inputSeq += 1;
+    this._sendToHost(
+      {
+        type: 'input_state',
+        carId: this.localCarId,
+        seq: this._inputSeq,
+        input: inputSnapshot,
+      },
+      { preferUnreliable: true }
+    );
   }
 
   sendSkipVote(action = 'stage') {
@@ -440,10 +527,15 @@ export class RoomManager {
       return;
     }
     this._lastSnapshotSentMs = now;
-    this._sendToClients({
-      type: 'world_snapshot',
-      snapshot,
-    });
+    this._snapshotSeq += 1;
+    this._sendToClients(
+      {
+        type: 'world_snapshot',
+        seq: this._snapshotSeq,
+        snapshot,
+      },
+      { preferUnreliable: !force }
+    );
   }
 
   leaveRoom(notifyStatus = true) {
@@ -465,6 +557,14 @@ export class RoomManager {
       }
       this._hostConn = null;
     }
+    if (this._hostUnreliableConn) {
+      try {
+        this._hostUnreliableConn.close();
+      } catch {
+        // Ignore
+      }
+      this._hostUnreliableConn = null;
+    }
     for (const conn of this._clientConns.values()) {
       try {
         conn.close();
@@ -473,6 +573,17 @@ export class RoomManager {
       }
     }
     this._clientConns.clear();
+    for (const conn of this._clientUnreliableConns.values()) {
+      try {
+        conn.close();
+      } catch {
+        // Ignore
+      }
+    }
+    this._clientUnreliableConns.clear();
+    this._pendingUnreliableConns.clear();
+    this._lastReceivedInputSeqByCar.clear();
+    this._lastReceivedSnapshotSeq = -1;
     if (this._peer) {
       try {
         this._peer.destroy();

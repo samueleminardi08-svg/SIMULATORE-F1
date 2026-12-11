@@ -18,6 +18,9 @@ import { F1_2026_TEAMS } from '../config/f1_2026_data.js';
 import { CALENDAR_2026_TRACKS } from '../tracks/calendar2026/index.js';
 import { F1_AWARDS, countCareerAwards } from '../career/F1Awards.js';
 
+const _TM_TARGET_POS = new THREE.Vector3();
+const _TM_TARGET_LOOK = new THREE.Vector3();
+
 const PEDESTAL_PITCH_X = 5.6;
 const SHELF_Y = [4.10, 2.58, 1.06];
 const SHELF_SLOT_PITCH_X = 2.08;
@@ -492,8 +495,8 @@ export class TrophyMuseumScene3D {
       const mirrorGeo = new THREE.PlaneGeometry(54, 48);
       const mirror = new Reflector(mirrorGeo, {
         clipBias: 0.003,
-        textureWidth: 1024,
-        textureHeight: 1024,
+        textureWidth: 768,
+        textureHeight: 768,
         color: 0xc2cbd6,
       });
       mirror.rotation.x = -Math.PI / 2;
@@ -1448,8 +1451,8 @@ export class TrophyMuseumScene3D {
     camera.up.set(0, 1, 0);
 
     let desiredFov = 50;
-    const targetPos = new THREE.Vector3();
-    const targetLook = new THREE.Vector3();
+    const targetPos = _TM_TARGET_POS;
+    const targetLook = _TM_TARGET_LOOK;
 
     if (this.room === 'corridor') {
       const px = this.focusedPedestalIndex * PEDESTAL_PITCH_X;
@@ -1515,5 +1518,26 @@ export class TrophyMuseumScene3D {
     this._clearDynamicGroup(this._corridorDynamicGroup);
     this._clearDynamicGroup(this._wallDynamicGroup);
     this._disposeDynamicResources();
+    this._staticGroup?.traverse((obj) => {
+      if (obj.getRenderTarget) {
+        obj.getRenderTarget()?.dispose?.();
+      }
+      if (obj.dispose && obj !== this) {
+        obj.dispose();
+      }
+      if (obj.geometry) obj.geometry.dispose();
+      const mats = Array.isArray(obj.material)
+        ? obj.material
+        : obj.material
+          ? [obj.material]
+          : [];
+      for (const m of mats) {
+        if (!m) continue;
+        m.map?.dispose?.();
+        m.normalMap?.dispose?.();
+        m.roughnessMap?.dispose?.();
+        m.dispose?.();
+      }
+    });
   }
 }

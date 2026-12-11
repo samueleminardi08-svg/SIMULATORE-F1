@@ -757,7 +757,10 @@ export class NightSky {
           : 0.0;
   }
 
-  getMoonDirection() {
+  getMoonDirection(out = null) {
+    if (out) {
+      return out.copy(this._moonDir);
+    }
     return this._moonDir.clone();
   }
 

@@ -13,7 +13,7 @@
  */
 
 import { CAR_PHYSICS_CONFIG } from '../config/constants.js';
-import { getRealRacelineData } from './data/realRacelines.js';
+import { getCachedRealRacelineData } from './RealRacelineLoader.js';
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -267,7 +267,7 @@ export function computeTrackRacingLine(trackSurface, realRacelineData = undefine
   const resolvedReal =
     realRacelineData === false
       ? null
-      : (realRacelineData ?? getRealRacelineData(trackSurface?.id));
+      : (realRacelineData ?? getCachedRealRacelineData(trackSurface?.id));
 
   const hasValidReal =
     resolvedReal &&

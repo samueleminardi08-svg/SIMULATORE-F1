@@ -53,17 +53,17 @@ Questo file viene generato automaticamente dagli script di acquisizione asset (`
 ## 4. Monoposto, Piloti e Garage F1 — Sketchfab (CC-BY / CC-BY-NC-SA)
 | Slot | Titolo Modello | Autore | Licenza | Stato su Disco | Link |
 |---|---|---|---|---|---|
-| `ferrari.glb` | 2026 Ferrari SF-26 | `Tyler_Dave` | CC-BY | Attivo (19.89 MB) | https://sketchfab.com/ |
-| `red_bull.glb` | 2026 Redbull RB22 | `Tyler_Dave` | CC-BY | Attivo (4.42 MB, Draco) | https://sketchfab.com/3d-models/none-0a3d24a58e0549d591a5a48c22eec383 |
-| `mercedes.glb` | 2026 Mercedes W17 | `Tyler_Dave` | CC-BY | Attivo (4.27 MB, Draco) | https://sketchfab.com/3d-models/none-b806f1e70aa343219e7158169549b97b |
-| `mclaren.glb` | 2026 McLaren MCL40 | `Tyler_Dave` | CC-BY | Attivo (4.52 MB, Draco) | https://sketchfab.com/3d-models/none-96214ad5624f42a0861f77008f8d29e7 |
-| `aston_martin.glb` | 2026 Aston Martin AMR26 | `Tyler_Dave` | CC-BY | Attivo (3.99 MB, Draco) | https://sketchfab.com/3d-models/none-a50d1c7bc086455c9412470d93fc3fc7 |
-| `williams.glb` | 2026 Williams FW48 | `Tyler_Dave` | CC-BY | Attivo (10.30 MB, Draco) | https://sketchfab.com/3d-models/none-4efa51e6d64a4192a83418f1b715c671 |
-| `haas.glb` | 2026 Haas VF-26 | `Tyler_Dave` | CC-BY | Attivo (10.00 MB, Draco) | https://sketchfab.com/3d-models/none-1f41e03886724bc6acd16c92402989bc |
-| `audi.glb` | 2026 Audi R26 | `Tyler_Dave` | CC-BY | Attivo (4.35 MB, Draco) | https://sketchfab.com/3d-models/none-32bf228264b047669b100b0f1b8769ac |
-| `cadillac.glb` | 2026 Cadillac MAC-26 | `Tyler_Dave` | CC-BY | Attivo (4.34 MB, Draco) | https://sketchfab.com/3d-models/none-95bcd37aa7c649779efc33b90b6c023e |
-| `alpine.glb` | 2025 Alpine A525 | `abuhossain844` | CC-BY | Attivo (13.27 MB, Draco) | https://sketchfab.com/3d-models/none-5f029644bc2d4eaebbec88712ea46dfa |
-| `racing_bulls.glb` | Visa Cash App Red Bull Racing VCARB01 | `bachlamanh406` | CC-BY | Attivo (3.98 MB, Draco) | https://sketchfab.com/3d-models/visa-cash-app-red-bull-racing-vcarb01-b9fd0d3d26e349cebfceed712b577f97 |
+| `ferrari.glb` | 2026 Ferrari SF-26 | `Tyler_Dave` | CC-BY | Attivo (2.35 MB, Draco) | https://sketchfab.com/ |
+| `red_bull.glb` | 2026 Redbull RB22 | `Tyler_Dave` | CC-BY | Attivo (1.87 MB, Draco) | https://sketchfab.com/3d-models/none-0a3d24a58e0549d591a5a48c22eec383 |
+| `mercedes.glb` | 2026 Mercedes W17 | `Tyler_Dave` | CC-BY | Attivo (2.61 MB, Draco) | https://sketchfab.com/3d-models/none-b806f1e70aa343219e7158169549b97b |
+| `mclaren.glb` | 2026 McLaren MCL40 | `Tyler_Dave` | CC-BY | Attivo (2.21 MB, Draco) | https://sketchfab.com/3d-models/none-96214ad5624f42a0861f77008f8d29e7 |
+| `aston_martin.glb` | 2026 Aston Martin AMR26 | `Tyler_Dave` | CC-BY | Attivo (2.31 MB, Draco) | https://sketchfab.com/3d-models/none-a50d1c7bc086455c9412470d93fc3fc7 |
+| `williams.glb` | 2026 Williams FW48 | `Tyler_Dave` | CC-BY | Attivo (2.00 MB, Draco) | https://sketchfab.com/3d-models/none-4efa51e6d64a4192a83418f1b715c671 |
+| `haas.glb` | 2026 Haas VF-26 | `Tyler_Dave` | CC-BY | Attivo (1.89 MB, Draco) | https://sketchfab.com/3d-models/none-1f41e03886724bc6acd16c92402989bc |
+| `audi.glb` | 2026 Audi R26 | `Tyler_Dave` | CC-BY | Attivo (2.42 MB, Draco) | https://sketchfab.com/3d-models/none-32bf228264b047669b100b0f1b8769ac |
+| `cadillac.glb` | 2026 Cadillac MAC-26 | `Tyler_Dave` | CC-BY | Attivo (2.78 MB, Draco) | https://sketchfab.com/3d-models/none-95bcd37aa7c649779efc33b90b6c023e |
+| `alpine.glb` | 2025 Alpine A525 | `abuhossain844` | CC-BY | Attivo (3.00 MB, Draco) | https://sketchfab.com/3d-models/none-5f029644bc2d4eaebbec88712ea46dfa |
+| `racing_bulls.glb` | Visa Cash App Red Bull Racing VCARB01 | `bachlamanh406` | CC-BY | Attivo (1.41 MB, Draco) | https://sketchfab.com/3d-models/visa-cash-app-red-bull-racing-vcarb01-b9fd0d3d26e349cebfceed712b577f97 |
 | `driver_f1.glb` | rhp_bell_hp77_driver_f1 | `MattDoesBlender` | CC-BY-NC-SA | Attivo (2.13 MB, Draco) | https://sketchfab.com/3d-models/none-2916ac047ea84abe9394c38e4fa2d4bd |
 | `driver_lod.glb` | Race Car Driver | `tomkart` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/3d-models/none-a8503189a20a441893b66e4c57d3231b |
 | `helmet_base.glb` | f1 helmet for blender (Base FIA) | `inspired-ackee03` | CC-BY | Attivo (0.18 MB, Draco) | https://sketchfab.com/3d-models/f1-helmet-for-blender-6855eb186a804fba8e2f2a67142d6eae |

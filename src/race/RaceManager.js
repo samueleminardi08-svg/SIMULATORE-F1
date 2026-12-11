@@ -6,6 +6,9 @@
 import { RACE_TOTAL_LAPS } from '../config/f1_2026_data.js';
 import { queryTrackSurface } from '../tracks/TrackSurface.js';
 
+const _raceCarsScratch = [];
+const _raceSortScratch = [];
+
 /**
  * Calcola le 22 posizioni sfalsate in griglia dietro la linea di partenza/traguardo.
  * @param {ReturnType<import('../tracks/TrackSurface.js').createTrackSurface>} trackSurface
@@ -142,30 +145,41 @@ export function updateRaceState(worldState, dt, localPlayerId = 'player_1') {
     race.lightsOutFlashTimer = Math.max(0, race.lightsOutFlashTimer - dt);
   }
 
-  const cars = Object.values(worldState.cars);
+  const carsMap = worldState.cars;
+  const cars = _raceCarsScratch;
+  cars.length = 0;
+  for (const id in carsMap) {
+    cars.push(carsMap[id]);
+  }
   const totalLen = trackSurface.totalLength;
 
   // 2. Verifica traguardo finale con applicazione penalità Track Limits
   if (race.totalLaps !== null) {
-    for (const car of cars) {
+    let anyHuman = false;
+    let allHumansFinished = true;
+    for (let i = 0; i < cars.length; i++) {
+      const car = cars[i];
       if (!car.raceFinished && (car.timing?.completedLaps ?? 0) >= race.totalLaps) {
         car.raceFinished = true;
         car.rawFinishTime = worldState.elapsedTime - race.raceStartElapsed;
         car.penaltySeconds = car.timing?.penaltySeconds ?? 0;
         car.finishTime = car.rawFinishTime + car.penaltySeconds;
       }
+      if (!car.isBot) {
+        anyHuman = true;
+        if (!car.raceFinished) allHumansFinished = false;
+      }
     }
 
     // 3. Fine gara quando tutti i piloti umani (1 in solo, N in multiplayer) tagliano il traguardo
-    const humanCars = cars.filter((c) => !c.isBot);
-    const localCar = worldState.getCar(localPlayerId);
-    const allHumansFinished =
-      humanCars.length > 0
-        ? humanCars.every((c) => c.raceFinished)
-        : Boolean(localCar && localCar.raceFinished);
+    if (!anyHuman) {
+      const localCar = worldState.getCar(localPlayerId);
+      allHumansFinished = Boolean(localCar && localCar.raceFinished);
+    }
     if (allHumansFinished && race.status === 'racing') {
       race.status = 'finished';
-      for (const car of cars) {
+      for (let i = 0; i < cars.length; i++) {
+        const car = cars[i];
         if (!car.raceFinished) {
           const remProg = Math.max(0, race.totalLaps - getEffectiveTotalProgress(car));
           const remDist = remProg * totalLen;
@@ -180,8 +194,13 @@ export function updateRaceState(worldState, dt, localPlayerId = 'player_1') {
     }
   }
 
-  // 4. Calcolo classifica ordinata (a fine gara include le penalità Track Limits)
-  const sorted = [...cars].sort((a, b) => {
+  // 4. Calcolo classifica ordinata in-place (zero riallocazioni 60 Hz)
+  const sorted = _raceSortScratch;
+  sorted.length = cars.length;
+  for (let i = 0; i < cars.length; i++) {
+    sorted[i] = cars[i];
+  }
+  sorted.sort((a, b) => {
     if (a.raceFinished && b.raceFinished) {
       return (a.finishTime ?? Infinity) - (b.finishTime ?? Infinity);
     }
@@ -200,7 +219,13 @@ export function updateRaceState(worldState, dt, localPlayerId = 'player_1') {
   const leader = sorted[0];
   const leaderProgress = leader ? getEffectiveTotalProgress(leader) : 0;
 
-  race.standings = sorted.map((car, idx) => {
+  if (!Array.isArray(race.standings)) {
+    race.standings = [];
+  }
+  race.standings.length = sorted.length;
+
+  for (let idx = 0; idx < sorted.length; idx++) {
+    const car = sorted[idx];
     const pos = idx + 1;
     car.racePosition = pos;
     const penaltySec = car.timing?.penaltySeconds ?? car.penaltySeconds ?? 0;
@@ -229,26 +254,29 @@ export function updateRaceState(worldState, dt, localPlayerId = 'player_1') {
     }
     car.gapToLeader = gap;
 
-    return {
-      id: car.id,
-      driverId: car.driverId ?? car.id,
-      position: pos,
-      code: car.code,
-      driverName: car.driverName,
-      driverNumber: car.driverNumber,
-      teamId: car.teamId,
-      teamName: car.teamName,
-      color: car.color,
-      isBot: car.isBot,
-      completedLaps: car.timing?.completedLaps ?? 0,
-      bestLapTime: car.timing?.bestLapTime ?? null,
-      gapToLeader: gap,
-      raceFinished: car.raceFinished,
-      rawFinishTime: car.rawFinishTime ?? null,
-      finishTime: car.finishTime,
-      trackLimitsCount: tlCount,
-      penaltySeconds: penaltySec,
-      currentLapInvalidated: Boolean(car.timing?.currentLapInvalidated),
-    };
-  });
+    let row = race.standings[idx];
+    if (!row) {
+      row = {};
+      race.standings[idx] = row;
+    }
+    row.id = car.id;
+    row.driverId = car.driverId ?? car.id;
+    row.position = pos;
+    row.code = car.code;
+    row.driverName = car.driverName;
+    row.driverNumber = car.driverNumber;
+    row.teamId = car.teamId;
+    row.teamName = car.teamName;
+    row.color = car.color;
+    row.isBot = car.isBot;
+    row.completedLaps = car.timing?.completedLaps ?? 0;
+    row.bestLapTime = car.timing?.bestLapTime ?? null;
+    row.gapToLeader = gap;
+    row.raceFinished = car.raceFinished;
+    row.rawFinishTime = car.rawFinishTime ?? null;
+    row.finishTime = car.finishTime;
+    row.trackLimitsCount = tlCount;
+    row.penaltySeconds = penaltySec;
+    row.currentLapInvalidated = Boolean(car.timing?.currentLapInvalidated);
+  }
 }

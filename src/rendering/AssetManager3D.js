@@ -19,6 +19,7 @@ function createEmptyManifest() {
     models: {
       nature: {},
       track: {},
+      buildings: {},
       garage: {},
       optional: {},
     },
@@ -250,11 +251,12 @@ export class AssetManager3D {
       wrapS = THREE.RepeatWrapping,
       wrapT = THREE.RepeatWrapping,
       anisotropy = this._maxAnisotropy,
+      flipY = true,
     } = options;
     const targetAniso = Math.max(1, Math.min(this._maxAnisotropy, anisotropy ?? this._maxAnisotropy));
 
     const url = this.resolvePublicUrl(relPath);
-    const cacheKey = `${url}|${colorSpace}`;
+    const cacheKey = `${url}|${colorSpace}|${flipY ? 1 : 0}`;
     if (this._texturePromises.has(cacheKey)) {
       return this._texturePromises.get(cacheKey);
     }
@@ -268,6 +270,7 @@ export class AssetManager3D {
         url,
         (tex) => {
           tex.colorSpace = colorSpace;
+          tex.flipY = Boolean(flipY);
           tex.wrapS = wrapS;
           tex.wrapT = wrapT;
           tex.generateMipmaps = true;

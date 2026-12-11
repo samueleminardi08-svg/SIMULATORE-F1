@@ -189,6 +189,8 @@ export class TrackFloodlights {
     this._poolLights = [];
     this._slotTowerIndices = new Int32Array(MAX_POOL_LIGHTS).fill(-1);
     this._scratchDistances = [];
+    this._wantedSet = new Set();
+    this._assignedTowers = new Set();
     this._poolDecalTexture = createLightPoolTexture();
     this._coneUniforms = null;
     this._instResources = [];
@@ -525,12 +527,14 @@ export class TrackFloodlights {
     }
 
     // Sticky slot assignment: mantiene le torri già assegnate sul loro slot evitando flicker ombre
-    const wantedSet = new Set();
+    const wantedSet = this._wantedSet;
+    wantedSet.clear();
     for (let k = 0; k < activeSlots; k++) {
       wantedSet.add(this._scratchDistances[k].idx);
     }
 
-    const assignedTowers = new Set();
+    const assignedTowers = this._assignedTowers;
+    assignedTowers.clear();
     for (let slot = 0; slot < activeSlots; slot++) {
       const curIdx = this._slotTowerIndices[slot];
       if (curIdx >= 0 && wantedSet.has(curIdx)) {

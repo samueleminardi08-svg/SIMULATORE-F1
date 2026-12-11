@@ -15,7 +15,9 @@
 import * as THREE from 'three';
 import { assetManager3D } from '../rendering/AssetManager3D.js';
 import { isInsidePitFootprint } from './PitLaneGeometry.js';
-import { queryTrackSurface } from './TrackSurface.js';
+import { getCachedRealEnvironmentData, loadRealEnvironmentData } from './RealEnvironmentLoader.js';
+import { queryTrackSurface, sampleTerrainHeight } from './TrackSurface.js';
+import { getTrackVisualStyle } from './TrackVisualStyles.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -46,13 +48,13 @@ export function isSafePropPoint(
   z,
   clearanceFromBarrier = 4.0,
   pitMargin = 14.0,
-  maxElevationAbs = 0.45
+  maxElevationAbs = Infinity
 ) {
   const check = queryTrackSurface(trackSurface, x, z);
   if (check.surface !== 'grass' || check.inPitLane) {
     return null;
   }
-  if (Math.abs(check.elevation ?? 0) > maxElevationAbs) {
+  if (Number.isFinite(maxElevationAbs) && Math.abs(check.elevation ?? 0) > maxElevationAbs) {
     return null;
   }
   if (isInsidePitFootprint(trackSurface.pitLane, x, z, pitMargin)) {
@@ -463,7 +465,7 @@ export function computeBrakingBoardsLayout(trackSurface, biome = null) {
  * cartelli distanza frenata FIA (`200/150/100/50`), prop bordo pista e natura per bioma su qualsiasi circuito.
  * Esportato come funzione pura per test automatici di collisione su tutte le 24 piste.
  */
-export function computeTrackPropsLayout(trackSurface, biome, trackData = null) {
+export function computeTrackPropsLayout(trackSurface, biome, trackData = null, realEnvData = null) {
   const trackId = trackData?.id || trackSurface?.id || biome?.trackId || 'track';
   const rand = mulberry32(hashString(trackId));
   const { samples, sampleCount, totalLength, barrierHalfWidth, pitLane } = trackSurface;
@@ -471,10 +473,19 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null) {
   const isStreet = Boolean(trackSurface?.isStreet || biome?.biomeId === 'urban_street');
   const isNight = Boolean(biome?.isNight);
   const pitSide = pitLane?.sideSign ?? 1;
+  const envData = realEnvData || getCachedRealEnvironmentData(trackId);
 
   const grandstands = [];
+  const sponsorBridges = [];
+  const cityBuildings = [];
+  const paddockUnits = [];
+  const bigScreens = [];
   const catchFences = [];
   const streetLamps = [];
+  const tecproBarriers = [];
+  const tireBarriers = [];
+  const marshalPosts = [];
+  const tvTowers = [];
   const barrels = [];
   const powerBoxes = [];
   const trees = [];
@@ -483,54 +494,175 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null) {
   const rocks = [];
 
   if (!samples || sampleCount < 16) {
-    return { grandstands, catchFences, streetLamps, barrels, powerBoxes, trees, ferns, grass, rocks };
+    return {
+      grandstands,
+      sponsorBridges,
+      cityBuildings,
+      paddockUnits,
+      bigScreens,
+      catchFences,
+      streetLamps,
+      tecproBarriers,
+      tireBarriers,
+      marshalPosts,
+      tvTowers,
+      barrels,
+      powerBoxes,
+      trees,
+      ferns,
+      grass,
+      rocks,
+      brakingBoards: [],
+    };
   }
 
-  // 1. Tribune Coperte rimosse da tutte le piste (mantenuto array vuoto per compatibilità layout)
+  // 1. Tribune Imponenti Reali (OpenStreetMap 1:1 + integrazione curve iconiche, appoggiate su terreno 3D)
+  if (Array.isArray(envData?.grandstands) && envData.grandstands.length > 0) {
+    for (const gs of envData.grandstands) {
+      if (!Number.isFinite(gs?.x) || !Number.isFinite(gs?.z)) continue;
+      if (!isSafePropPoint(trackSurface, gs.x, gs.z, 1.8, 12.0)) continue;
+      const spanLen = Math.max(12, Number(gs.spanLen) || 16.0);
+      const style = gs.style === 'street' ? 'street' : (gs.style === 'open' ? 'open' : 'main');
+      const depth = Math.max(12, Number(gs.depth) || (style === 'street' ? 13.5 : style === 'open' ? 18.0 : 20.0));
+      const bayCount = Math.max(1, Number(gs.bayCount) || Math.round(spanLen / 16.0));
+      const groundY = sampleTerrainHeight(trackSurface, gs.x, gs.z);
+      grandstands.push({
+        x: gs.x,
+        y: groundY,
+        z: gs.z,
+        yaw: gs.yaw ?? 0,
+        spanLen,
+        depth,
+        halfW: gs.halfW ?? spanLen * 0.5,
+        halfD: gs.halfD ?? depth * 0.5,
+        bayCount,
+        style,
+        name: gs.name || null,
+      });
+    }
+  }
 
-  // 2. Catch-Fence FIA (pannelli lungo il rettilineo principale, davanti alle tribune e sui tornanti esterni)
-  const panelWidth = 3.9;
-  const stepDistFence = panelWidth * 1.02;
-  const maxFencePanels = 110;
-  let lastFenceDist = -999;
+  if (Array.isArray(envData?.sponsorBridges)) {
+    for (const br of envData.sponsorBridges) {
+      if (!Number.isFinite(br?.x) || !Number.isFinite(br?.z)) continue;
+      sponsorBridges.push({
+        x: br.x,
+        y: br.y ?? 0,
+        z: br.z,
+        yaw: br.yaw ?? 0,
+        span: br.span ?? 22.4,
+      });
+    }
+  }
 
-  for (let i = 0; i < sampleCount && catchFences.length < maxFencePanels; i++) {
+  const defaultArchStyle = envData?.architectureStyle || biome?.architectureStyle || (isStreet ? 'modern_glass' : 'historic_euro');
+  if (Array.isArray(envData?.cityBuildings)) {
+    for (let i = 0; i < envData.cityBuildings.length; i++) {
+      const b = envData.cityBuildings[i];
+      if (!Number.isFinite(b?.x) || !Number.isFinite(b?.z)) continue;
+      if (!isSafePropPoint(trackSurface, b.x, b.z, 4.2, 14.0)) continue;
+      cityBuildings.push({
+        x: b.x,
+        y: sampleTerrainHeight(trackSurface, b.x, b.z),
+        z: b.z,
+        yaw: b.yaw ?? 0,
+        w: b.w ?? 20,
+        h: b.h ?? 24,
+        d: b.d ?? 16,
+        style: b.style || defaultArchStyle,
+        variant: b.variant ?? (i % 2),
+      });
+    }
+  }
+
+  if (Array.isArray(envData?.paddockUnits)) {
+    for (let i = 0; i < envData.paddockUnits.length; i++) {
+      const p = envData.paddockUnits[i];
+      if (!Number.isFinite(p?.x) || !Number.isFinite(p?.z)) continue;
+      if (!isSafePropPoint(trackSurface, p.x, p.z, 2.2, 10.0)) continue;
+      paddockUnits.push({
+        x: p.x,
+        y: sampleTerrainHeight(trackSurface, p.x, p.z),
+        z: p.z,
+        yaw: p.yaw ?? 0,
+        w: p.w ?? 13.5,
+        h: p.h ?? 4.8,
+        d: p.d ?? 7.5,
+      });
+    }
+  }
+
+  if (Array.isArray(envData?.bigScreens)) {
+    for (const bs of envData.bigScreens) {
+      if (!Number.isFinite(bs?.x) || !Number.isFinite(bs?.z)) continue;
+      if (!isSafePropPoint(trackSurface, bs.x, bs.z, 2.8, 12.0)) continue;
+      bigScreens.push({
+        x: bs.x,
+        y: sampleTerrainHeight(trackSurface, bs.x, bs.z),
+        z: bs.z,
+        yaw: bs.yaw ?? 0,
+      });
+    }
+  }
+
+  // 2. Barriere TecPro & Muri di Gomme FIA lungo le staccate critiche e curve esterne
+  const brakingBoards = computeBrakingBoardsLayout(trackSurface, biome);
+  const safetyStep = Math.max(8, Math.floor(sampleCount / 90));
+  for (let i = 12; i < sampleCount; i += safetyStep) {
     const s = samples[i];
-    const dist = s.distance ?? (i / sampleCount) * totalLength;
-    if (dist - lastFenceDist < stepDistFence) continue;
-    if (Math.abs(s.y ?? 0) > 0.4) continue;
+    if (!s.hasKerb || s.radius > 160) continue;
+    const rlSc = trackSurface?.racingLine?.signedCurvature?.[i] ?? 0;
+    const outsideSide = rlSc >= 0 ? 1 : -1;
+    const localBar = outsideSide > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth);
+    const px = s.x + s.nx * outsideSide * (localBar + 1.45);
+    const pz = s.z + s.nz * outsideSide * (localBar + 1.45);
+    if (isInsideAnyBox(px, pz, grandstands, 2.0)) continue;
+    const check = isSafePropPoint(trackSurface, px, pz, 1.0, 10.0);
+    if (!check) continue;
+    const yaw = Math.atan2(-outsideSide * s.nx, -outsideSide * s.nz);
+    const groundY = sampleTerrainHeight(trackSurface, px, pz);
+    if (s.radius < 75 && tecproBarriers.length < 48) {
+      tecproBarriers.push({ x: px, y: groundY, z: pz, yaw, scale: 1.0 });
+    } else if (tireBarriers.length < 44) {
+      tireBarriers.push({ x: px, y: groundY, z: pz, yaw, scale: 1.0 });
+    }
+  }
 
-    const progress = totalLength > 0 ? dist / totalLength : i / sampleCount;
-    const isMainStraight = progress < 0.08 || progress > 0.92;
-    const isCorner = Boolean(s.hasKerb);
-    if (!isMainStraight && !isCorner && !isStreet) continue;
-    if (!isMainStraight && isStreet && i % 2 === 1) continue;
-
-    let addedHere = false;
-    for (const side of [1, -1]) {
-      if (isMainStraight && pitLane && side === pitSide && dist < 350) continue;
-      if (isCorner && !isMainStraight && side === 1 && i % 3 === 0) continue;
-
-      const localBar = side > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth);
-      const distOut = localBar + 0.62;
-      const fx = s.x + s.nx * side * distOut;
-      const fz = s.z + s.nz * side * distOut;
-
-      const check = isSafePropPoint(trackSurface, fx, fz, 0.35, 6.0, 0.45);
-      if (!check) continue;
-
-      const yaw = Math.atan2(-side * s.nx, -side * s.nz);
-      catchFences.push({
-        x: fx,
-        y: check.elevation ?? 0,
-        z: fz,
-        yaw,
+  // Postazioni Commissari FIA & Torri Telecamera Broadcast
+  for (const frac of [0.11, 0.25, 0.39, 0.53, 0.67, 0.81, 0.93]) {
+    const idx = Math.floor(frac * sampleCount) % sampleCount;
+    const s = samples[idx];
+    const side = idx % 2 === 0 ? -pitSide : pitSide;
+    const localBar = side > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth);
+    const mx = s.x + s.nx * side * (localBar + 2.8);
+    const mz = s.z + s.nz * side * (localBar + 2.8);
+    if (!isInsideAnyBox(mx, mz, grandstands, 2.0) && isSafePropPoint(trackSurface, mx, mz, 2.0, 14.0)) {
+      marshalPosts.push({
+        x: mx,
+        y: sampleTerrainHeight(trackSurface, mx, mz),
+        z: mz,
+        yaw: Math.atan2(-side * s.nx, -side * s.nz),
         scale: 1.0,
       });
-      addedHere = true;
-      if (catchFences.length >= maxFencePanels) break;
     }
-    if (addedHere) lastFenceDist = dist;
+  }
+
+  for (const frac of [0.16, 0.42, 0.69, 0.87]) {
+    const idx = Math.floor(frac * sampleCount) % sampleCount;
+    const s = samples[idx];
+    const side = -pitSide;
+    const localBar = side > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth);
+    const tx = s.x + s.nx * side * (localBar + 5.2);
+    const tz = s.z + s.nz * side * (localBar + 5.2);
+    if (!isInsideAnyBox(tx, tz, grandstands, 3.0) && isSafePropPoint(trackSurface, tx, tz, 4.0, 15.0)) {
+      tvTowers.push({
+        x: tx,
+        y: sampleTerrainHeight(trackSurface, tx, tz),
+        z: tz,
+        yaw: Math.atan2(-side * s.nx, -side * s.nz),
+        scale: 1.0,
+      });
+    }
   }
 
   // 3. Lampioni / Torri Faro Bordo Pista (street_lamp_01) esclusivamente sui GP notturni
@@ -550,13 +682,13 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null) {
       const lz = s.z + s.nz * side * (localBar + extraOut);
 
       if (isInsideAnyBox(lx, lz, grandstands, 2.5)) continue;
-      const check = isSafePropPoint(trackSurface, lx, lz, 4.2, 12.0, 0.45);
+      const check = isSafePropPoint(trackSurface, lx, lz, 4.2, 12.0);
       if (!check) continue;
 
       const yaw = Math.atan2(-side * s.nx, -side * s.nz);
       streetLamps.push({
         x: lx,
-        y: 0,
+        y: sampleTerrainHeight(trackSurface, lx, lz),
         z: lz,
         yaw,
         scale: 2.6,
@@ -565,149 +697,147 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null) {
     }
   }
 
-  // Marshal / Safety Barrels & Power Boxes dietro barriere in curve / ingressi box
-  const propStep = Math.max(24, Math.floor(sampleCount / 36));
-  for (let i = 10; i < sampleCount; i += propStep) {
-    const s = samples[i];
-    if (!s.hasKerb && i % (propStep * 2) !== 0) continue;
-    const side = rand() < 0.5 ? 1 : -1;
-    const localBar = side > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth);
-    const px = s.x + s.nx * side * (localBar + 2.2);
-    const pz = s.z + s.nz * side * (localBar + 2.2);
-
-    if (isInsideAnyBox(px, pz, grandstands, 1.5)) continue;
-    const check = isSafePropPoint(trackSurface, px, pz, 1.5, 9.0, 0.45);
-    if (!check) continue;
-
-    if (barrels.length < 36 && rand() < 0.65) {
-      barrels.push({
-        x: px,
-        y: 0,
-        z: pz,
-        yaw: rand() * Math.PI * 2,
-        scale: 1.05 + rand() * 0.15,
-      });
-      if (barrels.length < 36 && rand() < 0.55) {
-        const bx = px + s.tx * 0.72;
-        const bz = pz + s.tz * 0.72;
-        if (isSafePropPoint(trackSurface, bx, bz, 1.4, 9.0, 0.45)) {
-          barrels.push({ x: bx, y: 0, z: bz, yaw: rand() * Math.PI * 2, scale: 1.0 });
-        }
-      }
-    } else if (powerBoxes.length < 22) {
-      powerBoxes.push({
-        x: px,
-        y: 0,
-        z: pz,
-        yaw: Math.atan2(-side * s.nx, -side * s.nz),
-        scale: 2.2,
-      });
-    }
-  }
-
-  // 4. Natura 3D Istanziata per Bioma (Alberi, Felci/Cespugli, Ciuffi d'Erba 3D, Rocce)
+  // 4. Natura 3D Volumetric PBR Istanziata per Bioma (ZERO coni / ZERO dodecaedri!)
   const treeTargetMax =
     vegProfile === 'park'
-      ? 210
+      ? 240
       : vegProfile === 'tropical'
         ? isStreet
-          ? 72
-          : 145
+          ? 84
+          : 165
         : vegProfile === 'urban'
-          ? 38
-          : 22; // desert
+          ? 48
+          : 28;
 
-  const treeSpeciesPool =
+  const treeSpeciesNearPool =
     vegProfile === 'park'
       ? ['fir_tree_01', 'pine_tree_01', 'tree_small_02']
       : vegProfile === 'tropical'
-        ? ['palm_tree', 'palm_tree', 'island_tree_01', 'tree_small_02']
+        ? isStreet
+          ? trackId === 'monaco_2026'
+            ? ['palm_tree', 'mediterranean_cypress', 'tree_small_02']
+            : ['tree_small_02', 'island_tree_01', 'palm_tree']
+          : ['palm_tree', 'palm_tree', 'island_tree_01', 'tree_small_02']
         : vegProfile === 'desert'
           ? ['palm_tree', 'island_tree_01']
           : ['tree_small_02'];
 
-  const treeClearance = vegProfile === 'urban' || vegProfile === 'desert' ? 12.0 : 8.2;
-  const treeStep = Math.max(4, Math.floor(sampleCount / 220));
+  const treeSpeciesLod1Pool =
+    vegProfile === 'park'
+      ? ['fir_tree_lod1', 'pine_tree_lod1', 'deciduous_tree_lod1']
+      : vegProfile === 'tropical'
+        ? trackId === 'monaco_2026'
+          ? ['palm_tree_lod1', 'mediterranean_cypress', 'deciduous_tree_lod1']
+          : ['palm_tree_lod1', 'deciduous_tree_lod1']
+        : vegProfile === 'desert'
+          ? ['palm_tree_lod1']
+          : ['deciduous_tree_lod1'];
 
-  for (let i = 0; i < sampleCount && trees.length < treeTargetMax; i += treeStep) {
-    const s = samples[i];
-    if (Math.abs(s.y ?? 0) > 0.4) continue;
+  const treeClearance = vegProfile === 'urban' || vegProfile === 'desert' ? 10.5 : 8.2;
+  const hasRealTrees = Array.isArray(envData?.trees) && envData.trees.length > 0;
 
-    for (const side of [1, -1]) {
-      if (trees.length >= treeTargetMax) break;
-      if (vegProfile === 'desert' && rand() > 0.25) continue;
-      if (vegProfile === 'urban' && rand() > 0.35) continue;
-
-      const localBar = side > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth);
-      const distOut = localBar + treeClearance + 4.0 + rand() * (vegProfile === 'park' ? 42.0 : 28.0);
-      const alongJitter = (rand() - 0.5) * 8.0;
-      const tx = s.x + s.nx * side * distOut + s.tx * alongJitter;
-      const tz = s.z + s.nz * side * distOut + s.tz * alongJitter;
-
-      if (isInsideAnyBox(tx, tz, grandstands, 6.0)) continue;
-      if (!isSafePropPoint(trackSurface, tx, tz, treeClearance, 16.0, 0.45)) continue;
-      if (isTooCloseToPlaced(tx, tz, trees, 6.5 * 6.5)) continue;
-
-      const species = treeSpeciesPool[Math.floor(rand() * treeSpeciesPool.length)];
-      const baseHeightScale =
-        species === 'fir_tree_01' || species === 'pine_tree_01'
-          ? 0.85 + rand() * 0.35
-          : species === 'island_tree_01'
-            ? 0.95 + rand() * 0.35
-            : 0.92 + rand() * 0.42;
-
+  if (hasRealTrees) {
+    for (let idx = 0; idx < envData.trees.length; idx++) {
+      const rt = envData.trees[idx];
+      if (!Number.isFinite(rt?.x) || !Number.isFinite(rt?.z)) continue;
+      if (isInsideAnyBox(rt.x, rt.z, grandstands, 4.0)) continue;
+      if (isInsideAnyBox(rt.x, rt.z, cityBuildings, 2.5)) continue;
+      if (!isSafePropPoint(trackSurface, rt.x, rt.z, 7.6, 14.0)) continue;
+      const species =
+        rt.lod === 'bg'
+          ? treeSpeciesLod1Pool[Math.floor(rand() * treeSpeciesLod1Pool.length)]
+          : treeSpeciesNearPool[Math.floor(rand() * treeSpeciesNearPool.length)];
       trees.push({
         species,
-        x: tx,
-        y: 0,
-        z: tz,
-        yaw: rand() * Math.PI * 2,
-        scale: baseHeightScale,
-        tint: 0.86 + rand() * 0.24,
+        x: rt.x,
+        y: sampleTerrainHeight(trackSurface, rt.x, rt.z),
+        z: rt.z,
+        yaw: rt.yaw ?? rand() * Math.PI * 2,
+        scale: rt.scale ?? 1.0,
+        tint: rt.tint ?? 0.92,
       });
+    }
+  } else {
+    const treeStep = Math.max(4, Math.floor(sampleCount / 220));
+
+    for (let i = 0; i < sampleCount && trees.length < treeTargetMax; i += treeStep) {
+      const s = samples[i];
+
+      for (const side of [1, -1]) {
+        if (trees.length >= treeTargetMax) break;
+        if (vegProfile === 'desert' && rand() > 0.25) continue;
+        if (vegProfile === 'urban' && rand() > 0.35) continue;
+
+        const localBar = side > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth);
+        const distOut = localBar + treeClearance + 4.0 + rand() * (vegProfile === 'park' ? 42.0 : 28.0);
+        const alongJitter = (rand() - 0.5) * 8.0;
+        const tx = s.x + s.nx * side * distOut + s.tx * alongJitter;
+        const tz = s.z + s.nz * side * distOut + s.tz * alongJitter;
+
+        if (isInsideAnyBox(tx, tz, grandstands, 6.0)) continue;
+        if (!isSafePropPoint(trackSurface, tx, tz, treeClearance, 16.0)) continue;
+        if (isTooCloseToPlaced(tx, tz, trees, 6.5 * 6.5)) continue;
+
+        const species = treeSpeciesNearPool[Math.floor(rand() * treeSpeciesNearPool.length)];
+        const baseHeightScale =
+          species === 'fir_tree_01' || species === 'pine_tree_01'
+            ? 0.85 + rand() * 0.35
+            : species === 'island_tree_01'
+              ? 0.95 + rand() * 0.35
+              : 0.92 + rand() * 0.42;
+
+        trees.push({
+          species,
+          x: tx,
+          y: sampleTerrainHeight(trackSurface, tx, tz),
+          z: tz,
+          yaw: rand() * Math.PI * 2,
+          scale: baseHeightScale,
+          tint: 0.86 + rand() * 0.24,
+        });
+      }
     }
   }
 
-  // Felci / Cespugli 3D (`fern_02`)
-  const fernMax = vegProfile === 'park' ? 130 : vegProfile === 'tropical' ? 95 : 0;
+  // Felci / Cespugli 3D (`fern_02`) - assenti sui cittadini asfaltati per 60 FPS
+  const fernMax = isStreet ? 0 : vegProfile === 'park' ? 180 : vegProfile === 'tropical' ? 110 : 0;
   if (fernMax > 0) {
-    const fernStep = Math.max(6, Math.floor(sampleCount / 160));
+    const fernStep = Math.max(4, Math.floor(sampleCount / 260));
     for (let i = 0; i < sampleCount && ferns.length < fernMax; i += fernStep) {
       const s = samples[i];
-      if (Math.abs(s.y ?? 0) > 0.4) continue;
       const side = rand() < 0.5 ? 1 : -1;
       const localBar = side > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth);
-      const distOut = localBar + 3.2 + rand() * 20.0;
+      const distOut = localBar + 2.8 + rand() * 26.0;
       const fx = s.x + s.nx * side * distOut + s.tx * (rand() - 0.5) * 4.0;
       const fz = s.z + s.nz * side * distOut + s.tz * (rand() - 0.5) * 4.0;
 
       if (isInsideAnyBox(fx, fz, grandstands, 2.5)) continue;
-      if (!isSafePropPoint(trackSurface, fx, fz, 2.2, 11.0, 0.45)) continue;
+      if (!isSafePropPoint(trackSurface, fx, fz, 2.2, 11.0)) continue;
 
       ferns.push({
         x: fx,
-        y: 0,
+        y: sampleTerrainHeight(trackSurface, fx, fz),
         z: fz,
         yaw: rand() * Math.PI * 2,
-        scale: 1.55 + rand() * 0.85,
+        scale: 1.65 + rand() * 0.95,
         tint: 0.85 + rand() * 0.25,
       });
     }
   }
 
   // Ciuffi d'erba 3D (`grass_medium_01`) lungo il margine esterno delle barriere e sotto gli alberi
-  const grassMax =
-    vegProfile === 'park'
-      ? 240
+  const grassMax = isStreet
+    ? 40
+    : vegProfile === 'park'
+      ? 260
       : vegProfile === 'tropical'
-        ? 160
+        ? 180
         : vegProfile === 'desert'
-          ? 48
-          : 36;
-  const grassStep = Math.max(4, Math.floor(sampleCount / 220));
+          ? 70
+          : 60;
+  const grassStep = Math.max(3, Math.floor(sampleCount / 360));
   for (let i = 0; i < sampleCount && grass.length < grassMax; i += grassStep) {
     const s = samples[i];
-    if (Math.abs(s.y ?? 0) > 0.4) continue;
     if (vegProfile === 'desert' && rand() > 0.3) continue;
     if (vegProfile === 'urban' && rand() > 0.25) continue;
 
@@ -718,11 +848,11 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null) {
     const gz = s.z + s.nz * side * distOut + s.tz * (rand() - 0.5) * 3.0;
 
     if (isInsideAnyBox(gx, gz, grandstands, 1.5)) continue;
-    if (!isSafePropPoint(trackSurface, gx, gz, 1.4, 9.5, 0.45)) continue;
+    if (!isSafePropPoint(trackSurface, gx, gz, 1.4, 9.5)) continue;
 
     grass.push({
       x: gx,
-      y: 0,
+      y: sampleTerrainHeight(trackSurface, gx, gz),
       z: gz,
       yaw: rand() * Math.PI * 2,
       scale: 2.2 + rand() * 1.4,
@@ -737,7 +867,6 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null) {
     const rockStep = Math.max(8, Math.floor(sampleCount / 110));
     for (let i = 0; i < sampleCount && rocks.length < rockMax; i += rockStep) {
       const s = samples[i];
-      if (Math.abs(s.y ?? 0) > 0.4) continue;
       const side = rand() < 0.5 ? 1 : -1;
       const localBar = side > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth);
       const distOut = localBar + 5.5 + rand() * 26.0;
@@ -745,13 +874,13 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null) {
       const rz = s.z + s.nz * side * distOut + s.tz * (rand() - 0.5) * 5.0;
 
       if (isInsideAnyBox(rx, rz, grandstands, 3.0)) continue;
-      if (!isSafePropPoint(trackSurface, rx, rz, 4.5, 13.0, 0.45)) continue;
+      if (!isSafePropPoint(trackSurface, rx, rz, 4.5, 13.0)) continue;
       if (isTooCloseToPlaced(rx, rz, rocks, 5.0 * 5.0)) continue;
 
       rocks.push({
         modelId: rockId,
         x: rx,
-        y: 0,
+        y: sampleTerrainHeight(trackSurface, rx, rz),
         z: rz,
         yaw: rand() * Math.PI * 2,
         scale: vegProfile === 'desert' ? 1.15 + rand() * 0.95 : 0.85 + rand() * 0.65,
@@ -759,12 +888,18 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null) {
     }
   }
 
-  const brakingBoards = computeBrakingBoardsLayout(trackSurface, biome);
-
   return {
     grandstands,
+    sponsorBridges,
+    cityBuildings,
+    paddockUnits,
+    bigScreens,
     catchFences,
     streetLamps,
+    tecproBarriers,
+    tireBarriers,
+    marshalPosts,
+    tvTowers,
     barrels,
     powerBoxes,
     trees,
@@ -773,6 +908,39 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null) {
     rocks,
     brakingBoards,
   };
+}
+
+function createBigScreenTexture(trackData, maxAnisotropy = 16) {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillStyle = '#e10600';
+  ctx.fillRect(0, 0, 512, 42);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '900 24px Arial, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const label = String(trackData?.city || trackData?.name || 'F1 2026').toUpperCase();
+  ctx.fillText(`F1 LIVE  •  ${label}`, 20, 22, 470);
+
+  const rows = ['1  HAM   1:20.412', '2  VER   +0.184', '3  LEC   +0.312', '4  NOR   +0.490'];
+  ctx.font = '700 28px monospace';
+  rows.forEach((line, idx) => {
+    ctx.fillStyle = idx === 0 ? '#a855f7' : '#e2e8f0';
+    ctx.fillText(line, 28, 86 + idx * 42);
+  });
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(1, Math.min(16, Math.floor(Number(maxAnisotropy) || 16)));
+  tex.needsUpdate = true;
+  return tex;
 }
 
 function createStartBannerTexture(trackData, maxAnisotropy = 16) {
@@ -1001,7 +1169,7 @@ function buildGrandstandsGroup(grandstands, trackData, biome, maxAnisotropy = 16
 
     const w = gs.spanLen;
     const d = gs.depth;
-    const tiers = gs.tierCount;
+    const tiers = gs.tierCount ?? 10;
     const tierStepD = (d - 1.5) / tiers;
     const tierRise = 0.72;
     const topTierY = tiers * tierRise;
@@ -1094,6 +1262,7 @@ function extractNormalizedParts(gltf, nodeNameMatcher = null, options = {}) {
     tintColor = null,
     roughnessBoost = null,
     targetHeightM = null,
+    preserveOriginY = false,
   } = options;
 
   const targetMeshes = [];
@@ -1162,6 +1331,7 @@ function extractNormalizedParts(gltf, nodeNameMatcher = null, options = {}) {
     });
 
     bakedEntries.push({
+      name: mesh.name || '',
       geometry: geo,
       material: Array.isArray(mesh.material) ? clonedMats : clonedMats[0],
     });
@@ -1170,7 +1340,7 @@ function extractNormalizedParts(gltf, nodeNameMatcher = null, options = {}) {
   if (combinedBox.isEmpty()) return null;
   const cx = (combinedBox.min.x + combinedBox.max.x) * 0.5;
   const cz = (combinedBox.min.z + combinedBox.max.z) * 0.5;
-  const minY = combinedBox.min.y;
+  const minY = preserveOriginY ? 0 : combinedBox.min.y;
 
   const size = new THREE.Vector3();
   combinedBox.getSize(size);
@@ -1199,29 +1369,116 @@ function buildInstancedFromParts(parts, transforms, { castShadow = false, receiv
   const colorTmp = new THREE.Color();
 
   for (const part of parts) {
-    const inst = new THREE.InstancedMesh(part.geometry, part.material, transforms.length);
-    inst.castShadow = castShadow;
+    const posAttr = part.geometry?.getAttribute?.('position');
+    if (!posAttr || posAttr.count === 0) continue;
+    const validList = transforms.filter(
+      (tr) => Number.isFinite(tr.x) && Number.isFinite(tr.y ?? 0) && Number.isFinite(tr.z)
+    );
+    if (validList.length === 0) continue;
+
+    const inst = new THREE.InstancedMesh(part.geometry, part.material, validList.length);
+    inst.castShadow = typeof part.castShadow === 'boolean' ? part.castShadow : castShadow;
     inst.receiveShadow = receiveShadow;
     inst.frustumCulled = true;
 
-    for (let i = 0; i < transforms.length; i++) {
-      const tr = transforms[i];
+    for (let i = 0; i < validList.length; i++) {
+      const tr = validList[i];
       dummy.position.set(tr.x, tr.y ?? 0, tr.z);
       dummy.rotation.set(0, tr.yaw ?? 0, 0);
-      dummy.scale.setScalar(tr.scale ?? 1.0);
+      if (tr.scaleX !== undefined || tr.scaleY !== undefined || tr.scaleZ !== undefined) {
+        dummy.scale.set(
+          tr.scaleX ?? tr.scale ?? 1.0,
+          tr.scaleY ?? tr.scale ?? 1.0,
+          tr.scaleZ ?? tr.scale ?? 1.0
+        );
+      } else {
+        dummy.scale.setScalar(tr.scale ?? 1.0);
+      }
       dummy.updateMatrix();
       inst.setMatrixAt(i, dummy.matrix);
 
-      if (useColorTint && tr.tint !== undefined) {
-        colorTmp.setRGB(tr.tint, tr.tint, tr.tint);
-        inst.setColorAt(i, colorTmp);
+      if (useColorTint && part.allowColorTint !== false) {
+        if (tr.colorHex !== undefined) {
+          colorTmp.setHex(tr.colorHex);
+          inst.setColorAt(i, colorTmp);
+        } else if (tr.tint !== undefined) {
+          colorTmp.setRGB(tr.tint, tr.tint, tr.tint);
+          inst.setColorAt(i, colorTmp);
+        }
       }
     }
     inst.instanceMatrix.needsUpdate = true;
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    if (!part.geometry.boundingSphere || Number.isNaN(part.geometry.boundingSphere.radius)) {
+      part.geometry.computeBoundingSphere();
+    }
+    inst.computeBoundingSphere?.();
+    inst.matrixAutoUpdate = false;
+    inst.updateMatrix();
     meshes.push(inst);
   }
   return meshes;
+}
+
+/**
+ * Suddivide le istanze in celle spaziali (chunking) per rendere efficace il frustum culling
+ * di Three.js su circuiti lunghi 5-6 km e mantenere i 60 FPS.
+ */
+function buildChunkedInstancedFromParts(parts, transforms, options = {}) {
+  if (!parts?.length || !transforms?.length) return [];
+  const chunkSize = options.chunkSize ?? 320;
+  if (chunkSize <= 0 || transforms.length <= 8) {
+    const plain = buildInstancedFromParts(parts, transforms, options);
+    for (const m of plain) {
+      if (options.cullList && options.maxCullDist > 0) {
+        options.cullList.push({ mesh: m, cx, cz, maxDistSq });
+      }
+      if (options.regroundList) {
+        options.regroundList.push({ inst: m, items: transforms, yOffset: options.yOffset || 0, fixedScale: null });
+      }
+    }
+    return plain;
+  }
+
+  const buckets = new Map();
+  for (let i = 0; i < transforms.length; i++) {
+    const tr = transforms[i];
+    const cx = Math.floor((tr.x || 0) / chunkSize);
+    const cz = Math.floor((tr.z || 0) / chunkSize);
+    const key = `${cx}_${cz}`;
+    let list = buckets.get(key);
+    if (!list) {
+      list = [];
+      buckets.set(key, list);
+    }
+    list.push(tr);
+  }
+
+  const allMeshes = [];
+  const halfDiag = chunkSize * 0.72 + 25;
+  for (const list of buckets.values()) {
+    const chunkMeshes = buildInstancedFromParts(parts, list, options);
+    let sx = 0;
+    let sz = 0;
+    for (let i = 0; i < list.length; i++) {
+      sx += list[i].x || 0;
+      sz += list[i].z || 0;
+    }
+    const avgX = sx / list.length;
+    const avgZ = sz / list.length;
+    const cutoff = (options.maxCullDist || 0) + halfDiag;
+    const maxDistSq = cutoff * cutoff;
+    for (const m of chunkMeshes) {
+      if (options.cullList && options.maxCullDist > 0) {
+        options.cullList.push({ mesh: m, cx: avgX, cz: avgZ, maxDistSq });
+      }
+      if (options.regroundList) {
+        options.regroundList.push({ inst: m, items: list, yOffset: options.yOffset || 0, fixedScale: null });
+      }
+      allMeshes.push(m);
+    }
+  }
+  return allMeshes;
 }
 
 const BRAKING_BOARD_TEXTURE_CACHE = new Map();
@@ -1451,54 +1708,351 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
     return { layout, propsGroup, dispose: () => {} };
   }
 
-  // 2. Caricamento asincrono GLB ad alta risoluzione per bioma & strutture FIA
+  // 2. Caricamento asincrono dati reali OpenStreetMap + GLB ad alta risoluzione per bioma & strutture FIA
   let cancelled = false;
+  const distanceCulledChunks = [];
   const asyncGroup = new THREE.Group();
   asyncGroup.name = 'TrackProps3D_GLB';
   propsGroup.add(asyncGroup);
 
   const loadTasks = [];
 
-  // 2a. Alberi 3D per bioma
-  const treesBySpecies = new Map();
-  for (const t of layout.trees) {
-    if (!treesBySpecies.has(t.species)) treesBySpecies.set(t.species, []);
-    treesBySpecies.get(t.species).push(t);
-  }
-  for (const [species, list] of treesBySpecies.entries()) {
-    const isSketchfabPalm = species === 'palm_tree';
-    const loaderPromise = isSketchfabPalm
-      ? assetManager3D
-          .loadModel('optional', 'palm_tree')
-          .then((gltf) =>
-            gltf
-              ? { gltf, targetHeightM: 10.5 }
-              : assetManager3D.loadModel('nature', 'island_tree_01').then((fb) => (fb ? { gltf: fb, targetHeightM: null } : null))
-          )
-      : assetManager3D
-          .loadModel('nature', species)
-          .then((gltf) => (gltf ? { gltf, targetHeightM: null } : null));
+  const envPromise = trackData?.id ? loadRealEnvironmentData(trackData.id) : Promise.resolve(null);
+  let onTerrainUpdated = () => {};
 
-    loadTasks.push(
-      loaderPromise.then((res) => {
-        if (cancelled || !res?.gltf) return;
-        const extracted = extractNormalizedParts(res.gltf, null, {
-          envMapIntensity: 0.22,
-          alphaTest: 0.40,
-          targetHeightM: res.targetHeightM,
+  loadTasks.push(
+    envPromise.then((envData) => {
+      if (cancelled) return;
+      const activeLayout = envData ? computeTrackPropsLayout(trackSurface, biome, trackData, envData) : layout;
+      const subTasks = [];
+      const regroundHandles = [];
+
+      const registerRegroundable = (inst, items, yOffset = 0, fixedScale = null) => {
+        regroundHandles.push({ inst, items, yOffset, fixedScale });
+      };
+
+      onTerrainUpdated = () => {
+        if (cancelled) return;
+        const dummy = new THREE.Object3D();
+        for (const h of regroundHandles) {
+          const { inst, items, yOffset, fixedScale } = h;
+          for (let i = 0; i < items.length; i++) {
+            const tr = items[i];
+            const ny = sampleTerrainHeight(trackSurface, tr.x, tr.z) + yOffset;
+            tr.y = ny;
+            dummy.position.set(tr.x, ny, tr.z);
+            dummy.rotation.set(0, tr.yaw ?? 0, 0);
+            if (fixedScale) {
+              dummy.scale.set(fixedScale.x ?? 1, fixedScale.y ?? 1, fixedScale.z ?? 1);
+            } else if (tr.scaleX !== undefined || tr.scaleY !== undefined || tr.scaleZ !== undefined) {
+              dummy.scale.set(tr.scaleX ?? tr.scale ?? 1, tr.scaleY ?? tr.scale ?? 1, tr.scaleZ ?? tr.scale ?? 1);
+            } else {
+              dummy.scale.setScalar(tr.scale ?? 1);
+            }
+            dummy.updateMatrix();
+            inst.setMatrixAt(i, dummy.matrix);
+          }
+          inst.instanceMatrix.needsUpdate = true;
+        }
+      };
+
+      // 2a-bis. Tribune Imponenti Istanziate (`grandstand_main.glb`, `grandstand_open.glb`, `grandstand_street.glb`)
+      if (activeLayout.grandstands.length > 0) {
+        const visualStyle = getTrackVisualStyle(trackData, biome);
+        const crowdTintHex = visualStyle?.crowdTintHex ?? 0xf8fafc;
+        const mainBays = [];
+        const openBays = [];
+        const streetBays = [];
+
+        for (let gsIdx = 0; gsIdx < activeLayout.grandstands.length; gsIdx++) {
+          const gs = activeLayout.grandstands[gsIdx];
+          const bayUnit = 16.0;
+          const bayCount = Math.max(1, gs.bayCount || Math.round((gs.spanLen || bayUnit) / bayUnit));
+          const bayPitch = (gs.spanLen || bayCount * bayUnit) / bayCount;
+          const scaleX = bayPitch / bayUnit;
+          const cosY = Math.cos(gs.yaw || 0);
+          const sinY = Math.sin(gs.yaw || 0);
+
+          for (let b = 0; b < bayCount; b++) {
+            const u = (b - (bayCount - 1) * 0.5) * bayPitch;
+            const bx = gs.x + cosY * u;
+            const bz = gs.z - sinY * u;
+            const by = sampleTerrainHeight(trackSurface, bx, bz);
+            const entry = {
+              x: bx,
+              y: by,
+              z: bz,
+              yaw: gs.yaw ?? 0,
+              scale: 1.0,
+              scaleX,
+              scaleZ: 1.0,
+              colorHex: crowdTintHex,
+            };
+            if (gs.style === 'street') streetBays.push(entry);
+            else if (gs.style === 'open') openBays.push(entry);
+            else mainBays.push(entry);
+          }
+        }
+
+        const spawnStandModel = (modelKey, transforms, meshLabel) => {
+          if (transforms.length === 0) return Promise.resolve();
+          return assetManager3D.loadModel('track', modelKey).then((gltf) => {
+            if (cancelled || !gltf) return;
+            const tpl = extractNormalizedParts(gltf, null, {
+              envMapIntensity: 0.28,
+              alphaTest: 0.0,
+              preserveOriginY: true,
+            });
+            if (!tpl) return;
+            for (const part of tpl.parts) {
+              const mname = (part.material?.name || part.name || '').toLowerCase();
+              const isCrowd = mname.includes('crowd') || mname.includes('seat');
+              part.castShadow = false;
+              part.allowColorTint = isCrowd;
+            }
+            for (const inst of buildChunkedInstancedFromParts(tpl.parts, transforms, {
+              castShadow: false,
+              receiveShadow: true,
+              useColorTint: true,
+              chunkSize: 180,
+              maxCullDist: 950,
+              cullList: distanceCulledChunks,
+              regroundList: regroundHandles,
+            })) {
+              inst.name = meshLabel;
+              asyncGroup.add(inst);
+            }
+            grandstandsGroup.visible = false;
+          });
+        };
+
+        subTasks.push(
+          spawnStandModel('grandstand_main', mainBays, 'TrackGrandstandMain'),
+          spawnStandModel('grandstand_open', openBays, 'TrackGrandstandOpen'),
+          spawnStandModel('grandstand_street', streetBays, 'TrackGrandstandStreet')
+        );
+      }
+
+      // 2a-ter. Ponti Sponsor F1 sopra la pista (`sponsor_bridge.glb`)
+      if (activeLayout.sponsorBridges?.length > 0) {
+        const bridgeTransforms = activeLayout.sponsorBridges.map((br) => ({
+          x: br.x,
+          y: br.y ?? 0,
+          z: br.z,
+          yaw: br.yaw ?? 0,
+          scale: 1.0,
+          scaleX: Math.max(0.85, (br.span || 22.4) / 22.4),
+          scaleZ: 1.0,
+        }));
+        subTasks.push(
+          assetManager3D.loadModel('track', 'sponsor_bridge').then((gltf) => {
+            if (cancelled || !gltf) return;
+            const tpl = extractNormalizedParts(gltf, null, { envMapIntensity: 0.35, preserveOriginY: true });
+            if (!tpl) return;
+            for (const inst of buildInstancedFromParts(tpl.parts, bridgeTransforms, {
+              castShadow: true,
+              receiveShadow: true,
+            })) {
+              inst.name = 'TrackSponsorBridges';
+              asyncGroup.add(inst);
+            }
+          })
+        );
+      }
+
+      // 2a. Alberi 3D Volumetrici PBR per Bioma (GLB Poly Haven vicino pista + LOD1 botanico reale sullo sfondo)
+      const treesBySpecies = new Map();
+      for (const t of activeLayout.trees) {
+        if (!treesBySpecies.has(t.species)) treesBySpecies.set(t.species, []);
+        treesBySpecies.get(t.species).push(t);
+      }
+      for (const [species, list] of treesBySpecies.entries()) {
+        const isLod1 = species.endsWith('_lod1') || species === 'mediterranean_cypress';
+        const isSketchfabPalm = species === 'palm_tree';
+        const loaderPromise = isSketchfabPalm
+          ? assetManager3D
+              .loadModel('optional', 'palm_tree')
+              .then((gltf) =>
+                gltf
+                  ? { gltf, targetHeightM: 10.5 }
+                  : assetManager3D.loadModel('nature', 'palm_tree_lod1').then((fb) => (fb ? { gltf: fb, targetHeightM: 10.5 } : null))
+              )
+          : assetManager3D
+              .loadModel('nature', species)
+              .then((gltf) => (gltf ? { gltf, targetHeightM: species === 'mediterranean_cypress' ? 11.0 : null } : null));
+
+        subTasks.push(
+          loaderPromise.then((res) => {
+            if (cancelled || !res?.gltf) return;
+            const extracted = extractNormalizedParts(res.gltf, null, {
+              envMapIntensity: 0.22,
+              alphaTest: 0.38,
+              targetHeightM: res.targetHeightM,
+            });
+            if (!extracted) return;
+            const maxCull = isLod1 ? 1650 : 420;
+            for (const inst of buildChunkedInstancedFromParts(extracted.parts, list, {
+              castShadow: false,
+              receiveShadow: true,
+              useColorTint: true,
+              chunkSize: isLod1 ? 220 : 180,
+              maxCullDist: maxCull,
+              cullList: distanceCulledChunks,
+              regroundList: regroundHandles,
+            })) {
+              inst.name = `NatureTree_${species}`;
+              asyncGroup.add(inst);
+            }
+          })
+        );
+      }
+
+      // 2a-quater. Edifici Architettonici Regionali PBR (Blender Kit con fondazione -14m)
+      if (activeLayout.cityBuildings?.length > 0) {
+        const bldBuckets = new Map();
+        const pickModelKey = (b) => {
+          const st = b.style || 'historic_euro';
+          const v = (b.variant ?? 0) % 2;
+          if (st === 'riviera') return v === 0 ? 'bld_riviera_a' : 'bld_riviera_b';
+          if (st === 'vegas_resort') return v === 0 ? 'bld_vegas_resort' : 'bld_modern_tower_a';
+          if (st === 'alpine') return 'bld_chalet_alpine';
+          if (st === 'baku_mix') return v === 0 ? 'bld_historic_euro' : 'bld_modern_tower_a';
+          if (st === 'modern_glass') return v === 0 ? 'bld_modern_tower_a' : 'bld_modern_tower_b';
+          return 'bld_historic_euro';
+        };
+        for (const b of activeLayout.cityBuildings) {
+          const key = pickModelKey(b);
+          if (!bldBuckets.has(key)) bldBuckets.set(key, []);
+          bldBuckets.get(key).push({
+            x: b.x,
+            y: sampleTerrainHeight(trackSurface, b.x, b.z),
+            z: b.z,
+            yaw: b.yaw ?? 0,
+            scaleX: b.w,
+            scaleY: b.h,
+            scaleZ: b.d,
+          });
+        }
+
+        for (const [modelKey, transforms] of bldBuckets.entries()) {
+          subTasks.push(
+            assetManager3D.loadModel('buildings', modelKey).then((gltf) => {
+              if (cancelled || !gltf) return;
+              const tpl = extractNormalizedParts(gltf, null, {
+                envMapIntensity: 0.35,
+                alphaTest: 0.0,
+                preserveOriginY: true,
+              });
+              if (!tpl) return;
+              for (const inst of buildChunkedInstancedFromParts(tpl.parts, transforms, {
+                castShadow: false,
+                receiveShadow: true,
+                chunkSize: 240,
+                maxCullDist: 1450,
+                cullList: distanceCulledChunks,
+                regroundList: regroundHandles,
+              })) {
+                inst.name = `TrackBuilding_${modelKey}`;
+                asyncGroup.add(inst);
+              }
+            })
+          );
+        }
+      }
+
+      // Paddock Hospitality & Motorhome 2 piani PBR (`buildings/paddock_hospitality`)
+      if (activeLayout.paddockUnits?.length > 0) {
+        const pTransforms = activeLayout.paddockUnits.map((p) => ({
+          x: p.x,
+          y: sampleTerrainHeight(trackSurface, p.x, p.z),
+          z: p.z,
+          yaw: p.yaw ?? 0,
+          scaleX: p.w,
+          scaleY: p.h,
+          scaleZ: p.d,
+        }));
+        subTasks.push(
+          assetManager3D.loadModel('buildings', 'paddock_hospitality').then((gltf) => {
+            if (cancelled || !gltf) return;
+            const tpl = extractNormalizedParts(gltf, null, {
+              envMapIntensity: 0.42,
+              alphaTest: 0.0,
+              preserveOriginY: true,
+            });
+            if (!tpl) return;
+            for (const inst of buildInstancedFromParts(tpl.parts, pTransforms, {
+              castShadow: true,
+              receiveShadow: true,
+            })) {
+              inst.name = 'TrackPaddockHospitality';
+              registerRegroundable(inst, pTransforms);
+              asyncGroup.add(inst);
+            }
+          })
+        );
+      }
+
+      // Maxischermi TV F1
+      if (activeLayout.bigScreens?.length > 0) {
+        const postGeo = new THREE.BoxGeometry(0.6, 5.2, 0.6);
+        postGeo.translate(0, 2.6, 0);
+        const postMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.6 });
+        const scrGeo = new THREE.BoxGeometry(9.6, 5.4, 0.35);
+        scrGeo.translate(0, 7.6, 0);
+        const scrTex = createBigScreenTexture(trackData, maxAnisotropy);
+        const scrMat = new THREE.MeshStandardMaterial({
+          map: scrTex || null,
+          color: 0xffffff,
+          roughness: 0.35,
+          emissive: new THREE.Color(0xdbeafe),
+          emissiveMap: scrTex || null,
+          emissiveIntensity: biome?.isNight ? 0.72 : 0.45,
         });
-        if (!extracted) return;
-        for (const inst of buildInstancedFromParts(extracted.parts, list, {
-          castShadow: true,
-          receiveShadow: true,
-          useColorTint: true,
-        })) {
-          inst.name = `NatureTree_${species}`;
+        for (const inst of buildInstancedFromParts(
+          [
+            { geometry: postGeo, material: postMat, allowColorTint: false },
+            { geometry: scrGeo, material: scrMat, allowColorTint: false },
+          ],
+          activeLayout.bigScreens,
+          { castShadow: false, receiveShadow: true }
+        )) {
+          inst.name = 'TrackBigScreens';
+          registerRegroundable(inst, activeLayout.bigScreens);
           asyncGroup.add(inst);
         }
-      })
-    );
-  }
+      }
+
+      // Barriere TecPro, Muri di Gomme, Postazioni Commissari & Torri TV
+      const spawnTrackFurniture = (modelKey, items, label, cullDist = 420) => {
+        if (!items?.length) return;
+        subTasks.push(
+          assetManager3D.loadModel('track', modelKey).then((gltf) => {
+            if (cancelled || !gltf) return;
+            const tpl = extractNormalizedParts(gltf, null, { envMapIntensity: 0.32, preserveOriginY: true });
+            if (!tpl) return;
+            for (const inst of buildChunkedInstancedFromParts(tpl.parts, items, {
+              castShadow: false,
+              receiveShadow: true,
+              chunkSize: 180,
+              maxCullDist: cullDist,
+              cullList: distanceCulledChunks,
+              regroundList: regroundHandles,
+            })) {
+              inst.name = label;
+              asyncGroup.add(inst);
+            }
+          })
+        );
+      };
+
+      spawnTrackFurniture('tecpro_barrier', activeLayout.tecproBarriers, 'FIA_TecProBarriers', 400);
+      spawnTrackFurniture('tire_barrier', activeLayout.tireBarriers, 'FIA_TireBarriers', 400);
+      spawnTrackFurniture('marshal_post', activeLayout.marshalPosts, 'FIA_MarshalPosts', 480);
+      spawnTrackFurniture('tv_camera_tower', activeLayout.tvTowers, 'BroadcastTVTowers', 620);
+
+      return Promise.allSettled(subTasks);
+    })
+  );
 
   // 2b. Felci / Cespugli 3D (`fern_02`)
   if (layout.ferns.length > 0) {
@@ -1510,14 +2064,16 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
           (name) => name === 'fern_02_a' || name === 'fern_02_d',
           { envMapIntensity: 0.22, alphaTest: 0.42 }
         );
-        // Se non trova i singoli, prende il primo figlio mesh disponibile
         const tpl = extracted || extractNormalizedParts(gltf, (n) => n.startsWith('fern_02_b'), { envMapIntensity: 0.22 });
         if (!tpl) return;
-        // Prende solo la prima parte per un instancing compatto
-        for (const inst of buildInstancedFromParts([tpl.parts[0]], layout.ferns, {
+        for (const inst of buildChunkedInstancedFromParts([tpl.parts[0]], layout.ferns, {
           castShadow: false,
           receiveShadow: true,
           useColorTint: true,
+          chunkSize: 180,
+          maxCullDist: 170,
+          cullList: distanceCulledChunks,
+          regroundList: regroundHandles,
         })) {
           inst.name = 'NatureFerns_fern_02';
           asyncGroup.add(inst);
@@ -1542,10 +2098,14 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
           }
         );
         if (!tpl) return;
-        for (const inst of buildInstancedFromParts([tpl.parts[0]], layout.grass, {
+        for (const inst of buildChunkedInstancedFromParts([tpl.parts[0]], layout.grass, {
           castShadow: false,
           receiveShadow: true,
           useColorTint: true,
+          chunkSize: 180,
+          maxCullDist: 140,
+          cullList: distanceCulledChunks,
+          regroundList: regroundHandles,
         })) {
           inst.name = 'NatureGrass_3D';
           asyncGroup.add(inst);
@@ -1567,40 +2127,18 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
         const tpl = extractNormalizedParts(gltf, matcher, { envMapIntensity: 0.24 });
         if (!tpl) return;
         for (const inst of buildInstancedFromParts([tpl.parts[0]], layout.rocks, {
-          castShadow: true,
+          castShadow: false,
           receiveShadow: true,
         })) {
           inst.name = `NatureRocks_${rockModelId}`;
+          registerRegroundable(inst, layout.rocks);
           asyncGroup.add(inst);
         }
       })
     );
   }
 
-  // 2e. Catch-Fence FIA (`modular_chainlink_fence`)
-  if (layout.catchFences.length > 0) {
-    loadTasks.push(
-      assetManager3D.loadModel('track', 'modular_chainlink_fence').then((gltf) => {
-        if (cancelled || !gltf) return;
-        const tpl = extractNormalizedParts(
-          gltf,
-          (name) => name === 'modular_chainlink_fence_double' || name === 'modular_chainlink_fence',
-          { envMapIntensity: 0.34, alphaTest: 0.35 }
-        );
-        if (!tpl) return;
-        const panelPart = tpl.parts[0];
-        for (const inst of buildInstancedFromParts([panelPart], layout.catchFences, {
-          castShadow: true,
-          receiveShadow: true,
-        })) {
-          inst.name = 'FIA_CatchFence';
-          asyncGroup.add(inst);
-        }
-      })
-    );
-  }
-
-  // 2f. Lampioni / Torri Faro (`street_lamp_01` + bulbi HDR accesi sui GP notturni)
+  // 2e. Lampioni / Torri Faro (`street_lamp_01` + bulbi HDR accesi sui GP notturni)
   if (layout.streetLamps.length > 0) {
     loadTasks.push(
       assetManager3D.loadModel('track', 'street_lamp_01').then((gltf) => {
@@ -1612,10 +2150,10 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
           receiveShadow: true,
         })) {
           inst.name = 'TrackStreetLamps';
+          registerRegroundable(inst, layout.streetLamps);
           asyncGroup.add(inst);
         }
 
-        // Sui GP notturni accendiamo la lanterna superiore con un bulbo emissivo HDR per il bloom
         if (biome?.isNight) {
           const bulbGeo = new THREE.SphereGeometry(0.18, 8, 6);
           const bulbMat = new THREE.MeshBasicMaterial({
@@ -1643,48 +2181,26 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
     );
   }
 
-  // 2g. Barili sicurezza & Power Box FIA (`Barrel_01`, `power_box_01`)
-  if (layout.barrels.length > 0) {
-    loadTasks.push(
-      assetManager3D.loadModel('track', 'Barrel_01').then((gltf) => {
-        if (cancelled || !gltf) return;
-        const tpl = extractNormalizedParts(gltf, null, { envMapIntensity: 0.32 });
-        if (!tpl) return;
-        for (const inst of buildInstancedFromParts(tpl.parts, layout.barrels, {
-          castShadow: true,
-          receiveShadow: true,
-        })) {
-          inst.name = 'TrackSafetyBarrels';
-          asyncGroup.add(inst);
-        }
-      })
-    );
-  }
-
-  if (layout.powerBoxes.length > 0) {
-    loadTasks.push(
-      assetManager3D.loadModel('garage', 'power_box_01').then((gltf) => {
-        if (cancelled || !gltf) return;
-        const tpl = extractNormalizedParts(gltf, null, { envMapIntensity: 0.34 });
-        if (!tpl) return;
-        for (const inst of buildInstancedFromParts(tpl.parts, layout.powerBoxes, {
-          castShadow: false,
-          receiveShadow: true,
-        })) {
-          inst.name = 'TrackPowerBoxes';
-          asyncGroup.add(inst);
-        }
-      })
-    );
-  }
-
   Promise.allSettled(loadTasks);
+
+  const updateVisibility = (focusX, focusZ) => {
+    if (!Number.isFinite(focusX) || !Number.isFinite(focusZ)) return;
+    for (let i = 0; i < distanceCulledChunks.length; i++) {
+      const entry = distanceCulledChunks[i];
+      const dx = entry.cx - focusX;
+      const dz = entry.cz - focusZ;
+      entry.mesh.visible = dx * dx + dz * dz <= entry.maxDistSq;
+    }
+  };
 
   return {
     layout,
     propsGroup,
+    updateVisibility,
+    onTerrainUpdated: () => onTerrainUpdated(),
     dispose: () => {
       cancelled = true;
+      distanceCulledChunks.length = 0;
     },
   };
 }
