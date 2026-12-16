@@ -13,6 +13,64 @@ import { assetManager3D } from '../rendering/AssetManager3D.js';
 import { applyStructureDetail, upgradeToPhysicalMaterial } from '../rendering/StructureDetailShader.js';
 import { chainMaterialOnBeforeCompile } from '../rendering/SurfaceDetailShader.js';
 
+export function pointInWaterPolygon(x, z, points) {
+  if (!Array.isArray(points) || points.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const xi = points[i][0];
+    const zi = points[i][1];
+    const xj = points[j][0];
+    const zj = points[j][1];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi + 1e-9) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+export function resolveWaterPolygonY(poly, water, trackSurface = null) {
+  const rawY = poly?.y ?? water?.seaLevelY ?? -1.5;
+  if (trackSurface?.id === 'zandvoort_2026') {
+    return Math.min(rawY, -3.25);
+  }
+  return rawY;
+}
+
+export function filterValidWaterPolygons(water, trackSurface = null) {
+  const polygons = Array.isArray(water?.polygons) ? water.polygons : [];
+  if (polygons.length === 0) return [];
+  const samples = trackSurface?.samples;
+  if (!samples || samples.length === 0) return polygons;
+
+  const sampleStep = Math.max(1, Math.floor(samples.length / 400));
+  return polygons.filter((poly) => {
+    const pts = poly?.points;
+    if (!Array.isArray(pts) || pts.length < 3) return false;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let k = 0; k < pts.length; k++) {
+      const px = pts[k][0];
+      const pz = pts[k][1];
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (pz < minZ) minZ = pz;
+      if (pz > maxZ) maxZ = pz;
+    }
+    let trackHits = 0;
+    for (let i = 0; i < samples.length; i += sampleStep) {
+      const s = samples[i];
+      if (s.x < minX || s.x > maxX || s.z < minZ || s.z > maxZ) continue;
+      if (pointInWaterPolygon(s.x, s.z, pts)) {
+        trackHits++;
+        if (trackHits > 20) return false;
+      }
+    }
+    return true;
+  });
+}
+
 function createWaterNormalTexture() {
   if (typeof document === 'undefined') return null;
   const size = 256;
@@ -290,7 +348,7 @@ export function buildTrackWater3D(trackSurface, biome, trackData, initialEnvData
   const populate = (envData) => {
     if (disposed) return;
     const water = envData?.water;
-    const polygons = Array.isArray(water?.polygons) ? water.polygons : [];
+    const polygons = filterValidWaterPolygons(water, trackSurface);
     const berths = Array.isArray(water?.yachtBerths) ? water.yachtBerths : [];
     const key = `${polygons.length}_${berths.length}_${water?.seaLevelY ?? 'none'}`;
     if (key === lastBuiltKey) return;
@@ -312,7 +370,7 @@ export function buildTrackWater3D(trackSurface, biome, trackData, initialEnvData
 
     for (let i = 0; i < polygons.length; i++) {
       const poly = polygons[i];
-      const geo = buildWaterPolygonGeometry(poly.points, poly.y ?? water?.seaLevelY ?? -1.5);
+      const geo = buildWaterPolygonGeometry(poly.points, resolveWaterPolygonY(poly, water, trackSurface));
       if (!geo) continue;
       const mesh = new THREE.Mesh(geo, waterMat);
       mesh.name = `WaterSurface_${poly.kind || i}`;
@@ -322,8 +380,11 @@ export function buildTrackWater3D(trackSurface, biome, trackData, initialEnvData
       waterGroup.add(mesh);
     }
 
-    if (berths.length > 0 && typeof window !== 'undefined') {
-      const seaY = water?.seaLevelY ?? -1.5;
+    const validBerths = berths.filter((b) =>
+      polygons.some((p) => pointInWaterPolygon(b.x, b.z, p.points))
+    );
+    if (validBerths.length > 0 && typeof window !== 'undefined') {
+      const seaY = resolveWaterPolygonY(null, water, trackSurface);
       assetManager3D.loadModel('track', 'yacht_luxury').then((gltf) => {
         if (disposed || !gltf?.scene) return;
         const sourceMeshes = [];
@@ -355,13 +416,13 @@ export function buildTrackWater3D(trackSurface, biome, trackData, initialEnvData
             wetKind: 'paint',
           });
 
-          const inst = new THREE.InstancedMesh(geo, mat, berths.length);
+          const inst = new THREE.InstancedMesh(geo, mat, validBerths.length);
           inst.name = 'HarborYachtPart';
           inst.castShadow = currentQualityId === 'high' || currentQualityId === 'ultra';
           inst.receiveShadow = true;
           yachtShadowMeshes.push(inst);
-          for (let i = 0; i < berths.length; i++) {
-            const b = berths[i];
+          for (let i = 0; i < validBerths.length; i++) {
+            const b = validBerths[i];
             dummy.position.set(b.x, seaY - 0.15, b.z);
             dummy.rotation.set(0, b.yaw ?? 0, 0);
             dummy.scale.setScalar(b.scale ?? 0.92);

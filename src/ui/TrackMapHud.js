@@ -6,6 +6,7 @@
  */
 
 import { getSectorIndex } from '../race/TimingSystem.js';
+import { normalizeSectorSplits } from '../tracks/TrackSurface.js';
 
 const PENDING_SECTOR_COLORS = ['#60a5fa', '#cbd5e1', '#94a3b8'];
 
@@ -96,11 +97,11 @@ export class TrackMapHud {
   }
 
   _computeSectorGeometry() {
-    const { samples, sampleCount, totalLength, sectorSplits } = this.trackSurface;
-    const splits = sectorSplits || [0.33, 0.66, 1.0];
+    const { samples, sampleCount, totalLength, sectorSplits, startIdx } = this.trackSurface;
+    const splits = normalizeSectorSplits(sectorSplits);
 
-    const startSampleIdx = samples.findIndex((s) => Math.abs(s.x) < 5 && Math.abs(s.z) < 12);
-    const baseIdx = startSampleIdx >= 0 ? startSampleIdx : 0;
+    const baseIdx =
+      Number.isInteger(startIdx) && startIdx >= 0 && startIdx < sampleCount ? startIdx : 0;
     const startDist = samples[baseIdx].distance;
 
     // Ordina i campioni a partire dalla linea del traguardo e li suddivide in 3 gruppi contigui
@@ -147,15 +148,17 @@ export class TrackMapHud {
 
     // Posizione etichette S1, S2, S3 spostate leggermente all'esterno del centro di ciascun settore
     const mapCenter = { x: this.size * 0.5, y: this.size * 0.5 };
+    const padLabel = 12;
+    const maxCoord = Math.max(padLabel, this.size - padLabel);
     this._sectorLabelCoords = this._sectorBuckets.map((bucket, idx) => {
-      if (bucket.length === 0) return { x: 0, y: 0, label: `S${idx + 1}` };
+      if (bucket.length === 0) return { x: padLabel, y: padLabel, label: `S${idx + 1}` };
       const mid = bucket[Math.floor(bucket.length * 0.5)];
       const vx = mid.x - mapCenter.x;
       const vy = mid.y - mapCenter.y;
       const vLen = Math.max(1, Math.hypot(vx, vy));
       return {
-        x: mid.x + (vx / vLen) * 12,
-        y: mid.y + (vy / vLen) * 12,
+        x: Math.max(padLabel, Math.min(maxCoord, mid.x + (vx / vLen) * 12)),
+        y: Math.max(padLabel, Math.min(maxCoord, mid.y + (vy / vLen) * 12)),
         label: `S${idx + 1}`,
       };
     });

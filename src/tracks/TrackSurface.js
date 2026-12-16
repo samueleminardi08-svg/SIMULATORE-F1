@@ -15,6 +15,38 @@ function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
+export function normalizeSectorSplits(raw) {
+  if (
+    Array.isArray(raw) &&
+    raw.length >= 2 &&
+    Number.isFinite(raw[0]) &&
+    Number.isFinite(raw[1]) &&
+    raw[0] > 0.05 &&
+    raw[1] > raw[0] + 0.05 &&
+    raw[1] < 0.95
+  ) {
+    return [raw[0], raw[1], 1.0];
+  }
+  return [0.33, 0.66, 1.0];
+}
+
+function findTrackStartSampleIndex(samples, startTransform = null) {
+  const tx = startTransform && Number.isFinite(startTransform.x) ? startTransform.x : 0;
+  const tz = startTransform && Number.isFinite(startTransform.z) ? startTransform.z : 0;
+  let bestIdx = 0;
+  let bestDistSq = Infinity;
+  for (let i = 0; i < samples.length; i++) {
+    const dx = samples[i].x - tx;
+    const dz = samples[i].z - tz;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestDistSq) {
+      bestDistSq = d2;
+      bestIdx = i;
+    }
+  }
+  return bestDistSq < 400 ? bestIdx : 0;
+}
+
 function evalCentripetalSegment(p0, p1, p2, p3, u) {
   const d01 = Math.max(1e-4, Math.hypot(p1[0] - p0[0], p1[2] - p0[2]));
   const d12 = Math.max(1e-4, Math.hypot(p2[0] - p1[0], p2[2] - p1[2]));
@@ -262,11 +294,10 @@ export function createTrackSurface(trackData, sampleCount = 3200) {
   const straightHalf = mainStraightWidth * 0.5;
   const kerbWidth = trackData.kerbWidth ?? (isStreet ? 1.1 : 1.4);
   const runoffWidth = trackData.runoffWidth ?? (isStreet ? 1.8 : 7.5);
-  const sectorSplits = trackData.sectorSplits || [0.33, 0.66, 1.0];
+  const sectorSplits = normalizeSectorSplits(trackData.sectorSplits);
 
   // Larghezza locale per campione lungo la centerline invariata (allargamento progressivo sul rettilineo principale)
-  const startIdxRaw = samples.findIndex((s) => Math.abs(s.x) < 5 && Math.abs(s.z) < 12);
-  const startIdx = startIdxRaw >= 0 ? startIdxRaw : 0;
+  const startIdx = findTrackStartSampleIndex(samples, trackData.startTransform);
   const startDist = samples[startIdx].distance;
 
   for (let i = 0; i < sampleCount; i++) {
@@ -291,23 +322,51 @@ export function createTrackSurface(trackData, sampleCount = 3200) {
   const rawLeftOffsets = new Array(sampleCount);
   const rawRightOffsets = new Array(sampleCount);
   for (let i = 0; i < sampleCount; i++) {
-    const nominalBarrier = samples[i].halfWidth + kerbWidth + runoffWidth;
-    rawLeftOffsets[i] = nominalBarrier;
-    rawRightOffsets[i] = nominalBarrier;
+    const s = samples[i];
+    const nominalBarrier = s.halfWidth + kerbWidth + runoffWidth;
+    let leftOff = nominalBarrier;
+    let rightOff = nominalBarrier;
+    if ((s.radius ?? 9999) < 62) {
+      const prev = samples[(i - chordSpan + sampleCount) % sampleCount];
+      const next = samples[(i + chordSpan) % sampleCount];
+      const mx = (prev.x + next.x) * 0.5 - s.x;
+      const mz = (prev.z + next.z) * 0.5 - s.z;
+      const bendProj = mx * s.nx + mz * s.nz;
+      if (Math.abs(bendProj) > 0.05) {
+        const minCurvFloor = s.radius * 0.55 < s.halfWidth + kerbWidth + 0.30
+          ? s.halfWidth + 0.24
+          : s.halfWidth + kerbWidth + 0.30;
+        const safeInsideOffset = Math.max(minCurvFloor, s.radius * 0.48);
+        if (bendProj > 0) {
+          leftOff = Math.min(leftOff, safeInsideOffset);
+          if (safeInsideOffset < s.halfWidth + kerbWidth + 0.28) s.leftHasKerb = false;
+        } else {
+          rightOff = Math.min(rightOff, safeInsideOffset);
+          if (safeInsideOffset < s.halfWidth + kerbWidth + 0.28) s.rightHasKerb = false;
+        }
+      }
+    }
+    rawLeftOffsets[i] = leftOff;
+    rawRightOffsets[i] = rightOff;
   }
 
   const maxNominalBarrier = straightHalf + kerbWidth + runoffWidth;
-  const minNonAdjIndexGap = Math.max(18, Math.round(92.0 / avgStepM));
+  const minNonAdjIndexGap = Math.max(8, Math.round(24.0 / avgStepM));
+  const hairpinLegMinGap = Math.max(18, Math.round(96.0 / avgStepM));
   const checkMaxDistSq = (maxNominalBarrier * 2.35) ** 2;
 
   for (let i = 0; i < sampleCount; i++) {
     const s = samples[i];
     for (let j = 0; j < sampleCount; j++) {
       const idxDiff = Math.abs(i - j);
-      if (idxDiff <= minNonAdjIndexGap || sampleCount - idxDiff <= minNonAdjIndexGap) {
+      const circDiff = Math.min(idxDiff, sampleCount - idxDiff);
+      if (circDiff <= minNonAdjIndexGap) {
         continue;
       }
       const o = samples[j];
+      if (circDiff < hairpinLegMinGap && s.tx * o.tx + s.tz * o.tz >= -0.08) {
+        continue;
+      }
       if (Math.abs(s.y - o.y) >= 3.5) continue;
       const dx = o.x - s.x;
       const dz = o.z - s.z;
@@ -358,7 +417,7 @@ export function createTrackSurface(trackData, sampleCount = 3200) {
       for (let k = -smoothWin; k <= smoothWin; k++) {
         acc += arr[(i + k + sampleCount) % sampleCount];
       }
-      tmp[i] = Math.max(floorArr[i], Math.min(arr[i] + 0.45, acc / denom));
+      tmp[i] = Math.max(floorArr[i], Math.min(arr[i] + 0.12, acc / denom));
     }
     const maxStepJump = Math.max(0.06, avgStepM * 0.085);
     for (let p = 0; p < 2; p++) {
@@ -432,6 +491,8 @@ export function createTrackSurface(trackData, sampleCount = 3200) {
     kerbWidth,
     barrierHalfWidth: maxBarrierHalfWidth,
     sectorSplits,
+    startIdx,
+    startDist,
     bounds: { minX, maxX, minY, maxY, minZ, maxZ },
     terrainHeightGrid: null,
     sculptedGroundGrid: null,
@@ -514,7 +575,8 @@ export function queryTrackSurfaceInto(
   z,
   hintIndex = null,
   outQuery = {},
-  outPitQuery = null
+  outPitQuery = null,
+  carY = null
 ) {
   const { samples, sampleCount, halfTrackWidth, kerbWidth, barrierHalfWidth } = trackSurface;
 
@@ -592,7 +654,7 @@ export function queryTrackSurfaceInto(
   let pitQuery = null;
   if (trackSurface.pitLane) {
     const pitBuf = outPitQuery || outQuery._pitScratch || (outQuery._pitScratch = {});
-    pitQuery = queryPitLaneInto(trackSurface.pitLane, x, z, null, pitBuf);
+    pitQuery = queryPitLaneInto(trackSurface.pitLane, x, z, null, pitBuf, carY);
   }
   let inPitLane = false;
   let pitZone = null;
@@ -602,15 +664,15 @@ export function queryTrackSurfaceInto(
     pitZone = pitQuery.zone;
     surface = 'pitlane';
     outElevation = pitQuery.elevation;
-    // Garantisce coerenza di arco/direzione sul rettilineo principale anche su piste compatte (es. Zandvoort)
+    // Garantisce coerenza di arco/direzione sul rettilineo principale e lungo il tunnel d'uscita
     outSampleIndex = pitQuery.sample?.trackSampleIndex ?? outSampleIndex;
     arcDistance = pitQuery.sample?.trackArcDist ?? arcDistance;
     outClosestX = pitQuery.trackX;
     outClosestZ = pitQuery.trackZ;
-    outTx = pitQuery.trackTx;
-    outTz = pitQuery.trackTz;
-    outNx = pitQuery.trackNx;
-    outNz = pitQuery.trackNz;
+    outTx = pitQuery.isCustomExitSpline ? pitQuery.tx : pitQuery.trackTx;
+    outTz = pitQuery.isCustomExitSpline ? pitQuery.tz : pitQuery.trackTz;
+    outNx = pitQuery.isCustomExitSpline ? pitQuery.nx : pitQuery.trackNx;
+    outNz = pitQuery.isCustomExitSpline ? pitQuery.nz : pitQuery.trackNz;
     outLateralOffset = pitQuery.lateralFromTrackCenter * pitQuery.sideSign;
     outAbsOffset = Math.abs(outLateralOffset);
     outHalfWidth = pitQuery.trackHalfWidth;
@@ -643,8 +705,8 @@ export function queryTrackSurfaceInto(
  * @param {number} z
  * @param {number | null} [hintIndex=null]
  */
-export function queryTrackSurface(trackSurface, x, z, hintIndex = null) {
-  return queryTrackSurfaceInto(trackSurface, x, z, hintIndex, {}, {});
+export function queryTrackSurface(trackSurface, x, z, hintIndex = null, carY = null) {
+  return queryTrackSurfaceInto(trackSurface, x, z, hintIndex, {}, {}, carY);
 }
 
 /**

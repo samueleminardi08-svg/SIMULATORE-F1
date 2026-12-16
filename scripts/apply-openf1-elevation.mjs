@@ -344,8 +344,31 @@ function ensureSuzukaBridgeClearance(controlPoints, relYs) {
 
 function updateTrackFileControlPoints(filePath, newYs) {
   const src = fs.readFileSync(filePath, 'utf8');
+  const cpMatch = /controlPoints\s*:\s*\[/.exec(src);
+  if (!cpMatch) {
+    throw new Error(`Missing controlPoints block in ${filePath}`);
+  }
+  const blockStart = cpMatch.index + cpMatch[0].length - 1;
+  let depth = 0;
+  let blockEnd = -1;
+  for (let i = blockStart; i < src.length; i++) {
+    const ch = src[i];
+    if (ch === '[') depth++;
+    else if (ch === ']') {
+      depth--;
+      if (depth === 0) {
+        blockEnd = i;
+        break;
+      }
+    }
+  }
+  if (blockEnd < 0) {
+    throw new Error(`Unterminated controlPoints block in ${filePath}`);
+  }
+
+  const block = src.slice(blockStart, blockEnd + 1);
   let ptIndex = 0;
-  const updated = src.replace(
+  const updatedBlock = block.replace(
     /(\[\s*-?\d+(?:\.\d+)?\s*,\s*)(-?\d+(?:\.\d+)?)(\s*,\s*-?\d+(?:\.\d+)?\s*\])/g,
     (full, pre, _oldY, post) => {
       if (ptIndex >= newYs.length) return full;
@@ -356,6 +379,7 @@ function updateTrackFileControlPoints(filePath, newYs) {
   if (ptIndex !== newYs.length) {
     throw new Error(`Mismatch controlPoints count in ${filePath}: parsed ${ptIndex}, expected ${newYs.length}`);
   }
+  const updated = src.slice(0, blockStart) + updatedBlock + src.slice(blockEnd + 1);
   fs.writeFileSync(filePath, updated, 'utf8');
 }
 

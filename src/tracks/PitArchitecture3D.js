@@ -20,7 +20,7 @@ import { F1_2026_DRIVERS } from '../config/f1_2026_data.js';
 import { assetManager3D } from '../rendering/AssetManager3D.js';
 import { applyStructureDetail } from '../rendering/StructureDetailShader.js';
 import { applySurfaceDetail } from '../rendering/SurfaceDetailShader.js';
-import { queryPitLaneInto } from './PitLaneGeometry.js';
+import { getPitSampleWorldXZ, queryPitLaneInto } from './PitLaneGeometry.js';
 
 function configureTex(tex, maxAnisotropy = 16, { repeatX, repeatY, wrapS, wrapT } = {}) {
   if (!tex) return null;
@@ -226,33 +226,39 @@ function createCatchFenceAlphaTexture() {
 function createTunnelStripeTexture(maxAnisotropy = 8) {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 128;
+  canvas.width = 512;
+  canvas.height = 192;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
+  // Sfondo cemento rivestito scuro alla base, pannelli architettonici chiari sopra
   ctx.fillStyle = '#1e293b';
-  ctx.fillRect(0, 0, 256, 128);
+  ctx.fillRect(0, 0, 512, 192);
 
-  // Pannelli chiari Yas Marina + fascia turchese circuito
-  ctx.fillStyle = '#cbd5e1';
-  ctx.fillRect(0, 12, 256, 62);
-  ctx.fillStyle = '#06b6d4';
-  ctx.fillRect(0, 78, 256, 16);
-  ctx.fillStyle = '#334155';
-  ctx.fillRect(124, 0, 6, 128);
-  ctx.fillRect(250, 0, 6, 128);
+  // Pannelli rivestiti Yas Marina chiari con giunti verticali netti
+  ctx.fillStyle = '#dce4ee';
+  ctx.fillRect(0, 12, 512, 92);
+  ctx.fillStyle = '#64748b';
+  for (let x = 0; x < 512; x += 128) {
+    ctx.fillRect(x, 12, 4, 92);
+  }
 
-  // Chevron direzionali bianchi sulla fascia bassa
-  ctx.fillStyle = '#f8fafc';
-  for (let x = 24; x < 240; x += 64) {
+  // Doppia fascia turchese / blu Yas Marina iconica
+  ctx.fillStyle = '#0891b2';
+  ctx.fillRect(0, 108, 512, 22);
+  ctx.fillStyle = '#22d3ee';
+  ctx.fillRect(0, 130, 512, 6);
+
+  // Chevron riflettenti gialli/bianchi ad alta visibilità sulla curva a sinistra ~95°
+  for (let x = 28; x < 500; x += 84) {
+    ctx.fillStyle = (x / 84) % 2 < 1 ? '#facc15' : '#f8fafc';
     ctx.beginPath();
-    ctx.moveTo(x, 102);
-    ctx.lineTo(x + 20, 102);
-    ctx.lineTo(x + 32, 112);
-    ctx.lineTo(x + 20, 122);
-    ctx.lineTo(x, 122);
-    ctx.lineTo(x + 12, 112);
+    ctx.moveTo(x, 148);
+    ctx.lineTo(x + 26, 148);
+    ctx.lineTo(x + 42, 165);
+    ctx.lineTo(x + 26, 182);
+    ctx.lineTo(x, 182);
+    ctx.lineTo(x + 16, 165);
     ctx.closePath();
     ctx.fill();
   }
@@ -1433,7 +1439,7 @@ export function buildPitArchitecture3D({
   if (pitLane.exitTunnel && pitLane.tunnelSamples && pitLane.tunnelSamples.length >= 4) {
     hasExitTunnel = true;
     const tSamples = pitLane.tunnelSamples;
-    const ceilH = pitLane.exitTunnel.ceilingHeightM ?? 4.2;
+    const ceilH = pitLane.exitTunnel.ceilingHeightM ?? 4.15;
     const tunnelGroup = new THREE.Group();
     tunnelGroup.name = 'YasMarinaExitTunnel';
     root.add(tunnelGroup);
@@ -1455,83 +1461,149 @@ export function buildPitArchitecture3D({
       wetKind: 'hard',
     });
 
+    const wallCapMat = trackDisposable(
+      new THREE.MeshStandardMaterial({
+        color: 0xdbe3ee,
+        roughness: 0.56,
+        metalness: 0.12,
+        envMapIntensity: 0.34,
+        side: THREE.DoubleSide,
+      })
+    );
+
     const linerTex = trackDisposable(createTunnelStripeTexture(maxAnisotropy));
     const tunnelLinerMat = trackDisposable(
       new THREE.MeshStandardMaterial({
         map: linerTex,
         color: 0xffffff,
-        emissive: new THREE.Color(0x164e63),
-        emissiveIntensity: 0.28,
-        roughness: 0.42,
-        metalness: 0.18,
-        envMapIntensity: 0.38,
+        emissive: new THREE.Color(0x0e4d64),
+        emissiveIntensity: 0.24,
+        roughness: 0.44,
+        metalness: 0.15,
+        envMapIntensity: 0.36,
         side: THREE.DoubleSide,
       })
     );
     const tunnelLedMat = trackDisposable(
       new THREE.MeshBasicMaterial({
-        color: new THREE.Color(1.75, 2.05, 2.35),
+        color: new THREE.Color(1.85, 2.15, 2.45),
         toneMapped: false,
       })
     );
     const tunnelCoverMat = trackDisposable(
       new THREE.MeshStandardMaterial({
-        color: 0x262d38,
+        color: 0x2c3440,
         roughness: 0.88,
         metalness: 0.04,
         envMapIntensity: 0.18,
+        side: THREE.DoubleSide,
       })
     );
 
-    const wallInnerTopY = (s) => Math.max((s.y ?? 0) + ceilH + 0.15, (s.trackY ?? 0) + 0.02);
+    const ptAt = (s, off, y) => {
+      const [wx, wz] = getPitSampleWorldXZ(s, sideSign, off);
+      return [wx, y, wz];
+    };
 
-    // Pareti interne ed esterne in cemento armato lungo tutta la rampa e la galleria
+    const vaultSamples = tSamples.filter((s) => s.isCoveredTunnel);
+    const firstVaultIdx = vaultSamples.length > 0 ? tSamples.indexOf(vaultSamples[0]) : -1;
+    const lastVaultIdx =
+      vaultSamples.length > 0 ? tSamples.indexOf(vaultSamples[vaultSamples.length - 1]) : -1;
+
+    const rampDescSamples =
+      firstVaultIdx > 0 ? tSamples.slice(0, firstVaultIdx + 1) : [];
+    const rampAscSamples =
+      lastVaultIdx >= 0 && lastVaultIdx < tSamples.length - 1
+        ? tSamples.slice(lastVaultIdx)
+        : [];
+
     const tGeos = [];
-    tGeos.push(
-      createContinuousQuadStrip(
-        tSamples,
-        (s) => [
-          s.trackX + s.trackNx * sideSign * s.innerEdge,
-          (s.y ?? 0) - 0.1,
-          s.trackZ + s.trackNz * sideSign * s.innerEdge,
-        ],
-        (s) => [
-          s.trackX + s.trackNx * sideSign * s.innerEdge,
-          wallInnerTopY(s),
-          s.trackZ + s.trackNz * sideSign * s.innerEdge,
-        ],
+    const pushRetainingRamp = (rSamples) => {
+      if (rSamples.length < 2) return;
+      const topY = (s) => (s.trackY ?? 0) + 1.12;
+      // Parete interna + esterna della rampa incassata fino alla quota barriera di superficie
+      tGeos.push(
+        createContinuousQuadStrip(
+          rSamples,
+          (s) => ptAt(s, s.innerEdge, (s.y ?? 0) - 0.15),
+          (s) => ptAt(s, s.innerEdge, topY(s)),
+          null,
+          null,
+          true
+        )
+      );
+      tGeos.push(
+        createContinuousQuadStrip(
+          rSamples,
+          (s) => ptAt(s, s.outerBarrierOffset, (s.y ?? 0) - 0.15),
+          (s) => ptAt(s, s.outerBarrierOffset, topY(s)),
+          null,
+          null,
+          true
+        )
+      );
+      // Cordolo superiore dei muri di contenimento delle rampe
+      const capGeoIn = createContinuousQuadStrip(
+        rSamples,
+        (s) => ptAt(s, s.innerEdge - 0.45, topY(s)),
+        (s) => ptAt(s, s.innerEdge + 0.04, topY(s)),
         null,
         null,
-        true
-      )
-    );
-    tGeos.push(
-      createContinuousQuadStrip(
-        tSamples,
-        (s) => [
-          s.trackX + s.trackNx * sideSign * s.outerBarrierOffset,
-          (s.y ?? 0) - 0.1,
-          s.trackZ + s.trackNz * sideSign * s.outerBarrierOffset,
-        ],
-        (s) => [
-          s.trackX + s.trackNx * sideSign * s.outerBarrierOffset,
-          wallInnerTopY(s),
-          s.trackZ + s.trackNz * sideSign * s.outerBarrierOffset,
-        ],
+        false
+      );
+      const capGeoOut = createContinuousQuadStrip(
+        rSamples,
+        (s) => ptAt(s, s.outerBarrierOffset - 0.04, topY(s)),
+        (s) => ptAt(s, s.outerBarrierOffset + 0.45, topY(s)),
         null,
         null,
-        true
-      )
-    );
+        false
+      );
+      for (const cg of [capGeoIn, capGeoOut]) {
+        if (cg) {
+          trackDisposable(cg);
+          const cm = new THREE.Mesh(cg, wallCapMat);
+          cm.receiveShadow = true;
+          tunnelGroup.add(cm);
+        }
+      }
+    };
 
-    // Segmenti coperti con volta curva + lastra superiore a quota terreno (`trackY`) + LED soffitto
-    const vaultSamples = tSamples.filter((s) => s.tunnelPortalFactor > 0.14);
+    pushRetainingRamp(rampDescSamples);
+    pushRetainingRamp(rampAscSamples);
+
+    // Sezione coperta sotterranea sotto Curva 1: mai sporgente oltre `(trackY - 0.30)`!
     if (vaultSamples.length >= 2) {
-      // Sotto-volta curva interna (3 pannelli trasversali ad arco)
+      const coveredWallTopY = (s) =>
+        Math.min((s.y ?? 0) + ceilH + 0.08, (s.trackY ?? 0) - 0.30);
+
+      // Pareti portanti sotterranee
+      tGeos.push(
+        createContinuousQuadStrip(
+          vaultSamples,
+          (s) => ptAt(s, s.innerEdge, (s.y ?? 0) - 0.15),
+          (s) => ptAt(s, s.innerEdge, coveredWallTopY(s)),
+          null,
+          null,
+          true
+        )
+      );
+      tGeos.push(
+        createContinuousQuadStrip(
+          vaultSamples,
+          (s) => ptAt(s, s.outerBarrierOffset, (s.y ?? 0) - 0.15),
+          (s) => ptAt(s, s.outerBarrierOffset, coveredWallTopY(s)),
+          null,
+          null,
+          true
+        )
+      );
+
+      // Volta curva interna completamente sottoterra (altezza max <= s.y + ceilH)
       const archSlices = [
-        [0.0, 0.25, 0.0, 0.65],
-        [0.25, 0.75, 0.65, 0.65],
-        [0.75, 1.0, 0.65, 0.0],
+        [0.0, 0.25, -0.45, 0.0],
+        [0.25, 0.75, 0.0, 0.0],
+        [0.75, 1.0, 0.0, -0.45],
       ];
       for (const [fA, fB, archA, archB] of archSlices) {
         tGeos.push(
@@ -1539,19 +1611,13 @@ export function buildPitArchitecture3D({
             vaultSamples,
             (s) => {
               const off = s.innerEdge + (s.outerBarrierOffset - s.innerEdge) * fA;
-              return [
-                s.trackX + s.trackNx * sideSign * off,
-                (s.y ?? 0) + ceilH - 0.55 + archA,
-                s.trackZ + s.trackNz * sideSign * off,
-              ];
+              const y = Math.min((s.y ?? 0) + ceilH + archA, (s.trackY ?? 0) - 0.32);
+              return ptAt(s, off, y);
             },
             (s) => {
               const off = s.innerEdge + (s.outerBarrierOffset - s.innerEdge) * fB;
-              return [
-                s.trackX + s.trackNx * sideSign * off,
-                (s.y ?? 0) + ceilH - 0.55 + archB,
-                s.trackZ + s.trackNz * sideSign * off,
-              ];
+              const y = Math.min((s.y ?? 0) + ceilH + archB, (s.trackY ?? 0) - 0.32);
+              return ptAt(s, off, y);
             },
             null,
             null,
@@ -1560,21 +1626,13 @@ export function buildPitArchitecture3D({
         );
       }
 
-      // Pannelli interni rivestiti Yas Marina lungo le pareti coperte
+      // Pannelli interni rivestiti Yas Marina (parete bianca/turchese + chevron riflettenti)
       const linerGeos = [];
-      for (const edgeFn of [(s) => s.innerEdge + 0.04, (s) => s.outerBarrierOffset - 0.04]) {
+      for (const edgeFn of [(s) => s.innerEdge + 0.05, (s) => s.outerBarrierOffset - 0.05]) {
         const lg = createContinuousQuadStrip(
           vaultSamples,
-          (s) => [
-            s.trackX + s.trackNx * sideSign * edgeFn(s),
-            (s.y ?? 0) + 0.12,
-            s.trackZ + s.trackNz * sideSign * edgeFn(s),
-          ],
-          (s) => [
-            s.trackX + s.trackNx * sideSign * edgeFn(s),
-            (s.y ?? 0) + 2.65,
-            s.trackZ + s.trackNz * sideSign * edgeFn(s),
-          ],
+          (s) => ptAt(s, edgeFn(s), (s.y ?? 0) + 0.12),
+          (s) => ptAt(s, edgeFn(s), (s.y ?? 0) + 2.85),
           null,
           null,
           true
@@ -1597,20 +1655,12 @@ export function buildPitArchitecture3D({
         const lg = createContinuousQuadStrip(
           vaultSamples,
           (s) => {
-            const off = s.innerEdge + (s.outerBarrierOffset - s.innerEdge) * (frac - 0.03);
-            return [
-              s.trackX + s.trackNx * sideSign * off,
-              (s.y ?? 0) + ceilH - 0.14,
-              s.trackZ + s.trackNz * sideSign * off,
-            ];
+            const off = s.innerEdge + (s.outerBarrierOffset - s.innerEdge) * (frac - 0.035);
+            return ptAt(s, off, (s.y ?? 0) + ceilH - 0.12);
           },
           (s) => {
-            const off = s.innerEdge + (s.outerBarrierOffset - s.innerEdge) * (frac + 0.03);
-            return [
-              s.trackX + s.trackNx * sideSign * off,
-              (s.y ?? 0) + ceilH - 0.14,
-              s.trackZ + s.trackNz * sideSign * off,
-            ];
+            const off = s.innerEdge + (s.outerBarrierOffset - s.innerEdge) * (frac + 0.035);
+            return ptAt(s, off, (s.y ?? 0) + ceilH - 0.12);
           },
           null,
           null,
@@ -1628,23 +1678,15 @@ export function buildPitArchitecture3D({
         }
       }
 
-      // Soletta superiore opaca a quota tracciato (`trackY`) solo dove l'intera volta è effettivamente sotterranea
-      const coveredDeckSamples = vaultSamples.filter(
-        (s) => (s.y ?? 0) + ceilH - 0.15 <= (s.trackY ?? 0)
-      );
-      if (coveredDeckSamples.length >= 2) {
+      // Soletta superiore di copertura a filo terreno attorno ai portali (nasconde la pendenza della griglia)
+      const deckFromIdx = Math.max(0, firstVaultIdx - 1);
+      const deckToIdx = Math.min(tSamples.length - 1, lastVaultIdx + 1);
+      const deckSamples = tSamples.slice(deckFromIdx, deckToIdx + 1);
+      if (deckSamples.length >= 2) {
         const slabGeo = createContinuousQuadStrip(
-          coveredDeckSamples,
-          (s) => [
-            s.trackX + s.trackNx * sideSign * (s.innerEdge - 0.45),
-            (s.trackY ?? 0) - 0.02,
-            s.trackZ + s.trackNz * sideSign * (s.innerEdge - 0.45),
-          ],
-          (s) => [
-            s.trackX + s.trackNx * sideSign * (s.outerBarrierOffset + 0.45),
-            (s.trackY ?? 0) - 0.02,
-            s.trackZ + s.trackNz * sideSign * (s.outerBarrierOffset + 0.45),
-          ],
+          deckSamples,
+          (s) => ptAt(s, s.innerEdge - 3.2, (s.trackY ?? 0) - 0.085),
+          (s) => ptAt(s, s.outerBarrierOffset + 3.2, (s.trackY ?? 0) - 0.085),
           null,
           null,
           false
@@ -1658,13 +1700,13 @@ export function buildPitArchitecture3D({
         }
       }
 
-      // Illuminazione interna dedicata lungo la volta (senza ombre per evitare pavimento nero)
-      const lightSlots = 4;
+      // Illuminazione interna diffusa lungo la curva sotterranea ~95° (zero ombre)
+      const lightSlots = 6;
       for (let li = 0; li < lightSlots; li++) {
         const frac = (li + 0.5) / lightSlots;
         const ls = vaultSamples[Math.min(vaultSamples.length - 1, Math.floor(frac * vaultSamples.length))];
         if (!ls) continue;
-        const pt = new THREE.PointLight(0xe0f2fe, 28, 38, 1.35);
+        const pt = new THREE.PointLight(0xe8f6ff, 30, 42, 1.35);
         pt.castShadow = false;
         pt.position.set(ls.x, (ls.y ?? 0) + ceilH - 0.55, ls.z);
         tunnelGroup.add(pt);
@@ -1684,7 +1726,7 @@ export function buildPitArchitecture3D({
       }
     }
 
-    // Portali architettonici ingresso e uscita del tunnel
+    // Portali architettonici incassati a filo muro di contenimento (senza mai sporgere fuori dal profilo)
     const cyanBeaconMat = trackDisposable(
       new THREE.MeshBasicMaterial({ color: new THREE.Color(0.15, 1.85, 2.25), toneMapped: false })
     );
@@ -1693,26 +1735,35 @@ export function buildPitArchitecture3D({
       const pGrp = new THREE.Group();
       pGrp.name = name;
       const midOff = (sample.innerEdge + sample.outerBarrierOffset) * 0.5;
-      const span = sample.outerBarrierOffset - sample.innerEdge + 0.9;
-      pGrp.position.set(
-        sample.trackX + sample.trackNx * sideSign * midOff,
-        sample.y ?? 0,
-        sample.trackZ + sample.trackNz * sideSign * midOff
-      );
+      const [px, pz] = getPitSampleWorldXZ(sample, sideSign, midOff);
+      const span = sample.outerBarrierOffset - sample.innerEdge + 1.4;
+      const sampleBaseY = sample.y ?? 0;
+      const groundTopY = (sample.trackY ?? 0) + 1.12;
+      const headBottomY = sampleBaseY + ceilH - 0.12;
+      const headH = Math.max(0.75, groundTopY - headBottomY);
+
+      pGrp.position.set(px, sampleBaseY, pz);
       pGrp.rotation.y = Math.atan2(sample.tx, sample.tz);
 
-      const lintel = new THREE.Mesh(
-        trackDisposable(new THREE.BoxGeometry(span, 0.72, 1.15)),
+      const headwall = new THREE.Mesh(
+        trackDisposable(new THREE.BoxGeometry(span, headH, 1.25)),
         tunnelConcreteMat
       );
-      lintel.position.set(0, ceilH + 0.15, 0);
-      registerPitShadow(lintel);
+      headwall.position.set(0, ceilH - 0.12 + headH * 0.5, 0);
+      registerPitShadow(headwall);
+
+      const topCoping = new THREE.Mesh(
+        trackDisposable(new THREE.BoxGeometry(span + 0.5, 0.18, 1.45)),
+        wallCapMat
+      );
+      topCoping.position.set(0, ceilH - 0.12 + headH + 0.06, 0);
+
       const ledStrip = new THREE.Mesh(
-        trackDisposable(new THREE.BoxGeometry(span - 0.5, 0.14, 1.2)),
+        trackDisposable(new THREE.BoxGeometry(span - 1.1, 0.15, 1.32)),
         cyanBeaconMat
       );
-      ledStrip.position.set(0, ceilH - 0.12, 0);
-      pGrp.add(lintel, ledStrip);
+      ledStrip.position.set(0, ceilH - 0.16, 0);
+      pGrp.add(headwall, topCoping, ledStrip);
       tunnelGroup.add(pGrp);
     };
 
@@ -1781,8 +1832,8 @@ export function buildPitArchitecture3D({
       const probeZ = activeCar?.z ?? camera?.position?.z;
       const probeY = activeCar?.y ?? camera?.position?.y ?? 0;
       if (Number.isFinite(probeX) && Number.isFinite(probeZ)) {
-        const pq = queryPitLaneInto(pitLane, probeX, probeZ, null, _pitQueryScratch);
-        if (pq.inTunnel && Math.abs(probeY - (pq.elevation ?? 0)) < 4.5) {
+        const pq = queryPitLaneInto(pitLane, probeX, probeZ, null, _pitQueryScratch, probeY);
+        if (pq.inPitLane && pq.inTunnel && Math.abs(probeY - (pq.elevation ?? 0)) < 2.8) {
           tunnelFactor = pq.tunnelPortalFactor ?? 0;
         }
       }

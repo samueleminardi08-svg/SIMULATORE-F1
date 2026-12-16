@@ -22,8 +22,10 @@ import {
 } from '../rendering/StructureDetailShader.js';
 import { isInsidePitFootprint } from './PitLaneGeometry.js';
 import { getCachedRealEnvironmentData, loadRealEnvironmentData } from './RealEnvironmentLoader.js';
+import { computeTrackLandmarkExclusionZones } from './TrackLandmarks3D.js';
 import { queryTrackSurface, sampleTerrainHeight } from './TrackSurface.js';
 import { getTrackVisualStyle } from './TrackVisualStyles.js';
+import { filterValidWaterPolygons, pointInWaterPolygon } from './TrackWater3D.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -564,15 +566,71 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
   }
 
   const defaultArchStyle = envData?.architectureStyle || biome?.architectureStyle || (isStreet ? 'modern_glass' : 'historic_euro');
+  const validWaterAABBs = filterValidWaterPolygons(envData?.water, trackSurface).map((poly) => {
+    const pts = poly.points;
+    let wMinX = Infinity;
+    let wMaxX = -Infinity;
+    let wMinZ = Infinity;
+    let wMaxZ = -Infinity;
+    for (let k = 0; k < pts.length; k++) {
+      const px = pts[k][0];
+      const pz = pts[k][1];
+      if (px < wMinX) wMinX = px;
+      if (px > wMaxX) wMaxX = px;
+      if (pz < wMinZ) wMinZ = pz;
+      if (pz > wMaxZ) wMaxZ = pz;
+    }
+    return { points: pts, minX: wMinX, maxX: wMaxX, minZ: wMinZ, maxZ: wMaxZ };
+  });
+  const isInWater = (px, pz, pad = 2.0) => {
+    for (let wi = 0; wi < validWaterAABBs.length; wi++) {
+      const w = validWaterAABBs[wi];
+      if (px < w.minX - pad || px > w.maxX + pad || pz < w.minZ - pad || pz > w.maxZ + pad) continue;
+      if (pointInWaterPolygon(px, pz, w.points)) return true;
+      if (pad > 0) {
+        if (
+          pointInWaterPolygon(px + pad, pz, w.points) ||
+          pointInWaterPolygon(px - pad, pz, w.points) ||
+          pointInWaterPolygon(px, pz + pad, w.points) ||
+          pointInWaterPolygon(px, pz - pad, w.points)
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  const landmarkZones = computeTrackLandmarkExclusionZones(trackSurface);
+  const isNearLandmarkOrTunnel = (px, pz, extraPad = 0) => {
+    for (let zi = 0; zi < landmarkZones.length; zi++) {
+      const z = landmarkZones[zi];
+      const r = z.radius + extraPad;
+      const dx = px - z.x;
+      const dz = pz - z.z;
+      if (dx * dx + dz * dz <= r * r) return true;
+    }
+    return false;
+  };
+
+  // Filtra anche eventuali tribune dentro acqua o troppo vicine ai landmark monumentali
+  for (let gi = grandstands.length - 1; gi >= 0; gi--) {
+    const g = grandstands[gi];
+    if (isInWater(g.x, g.z, 3.0) || isNearLandmarkOrTunnel(g.x, g.z, 6.0)) {
+      grandstands.splice(gi, 1);
+    }
+  }
+
   const buildingBoxes = [...grandstands];
   if (Array.isArray(envData?.cityBuildings)) {
     for (let i = 0; i < envData.cityBuildings.length; i++) {
       const b = envData.cityBuildings[i];
       if (!Number.isFinite(b?.x) || !Number.isFinite(b?.z)) continue;
       if (!isSafePropPoint(trackSurface, b.x, b.z, 4.2, 14.0)) continue;
+      if (isInWater(b.x, b.z, 4.0) || isNearLandmarkOrTunnel(b.x, b.z, 6.0)) continue;
       const bw = b.w ?? 20;
       const bd = b.d ?? 16;
       const byaw = b.yaw ?? 0;
+      if (isInsideAnyBox(b.x, b.z, buildingBoxes, Math.max(bw, bd) * 0.45)) continue;
       const item = {
         x: b.x,
         y: sampleTerrainHeight(trackSurface, b.x, b.z),
@@ -614,6 +672,7 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
   const tryPlaceCityBuilding = (cx, cz, yaw, w, h, d, style, variant) => {
     if (cityBuildings.length >= maxBuildingCap) return false;
     if (!isSafePropPoint(trackSurface, cx, cz, 5.2, 16.0)) return false;
+    if (isInWater(cx, cz, 5.0) || isNearLandmarkOrTunnel(cx, cz, 6.0)) return false;
     if (!isSafeFootprint(trackSurface, cx, cz, w * 0.5 + 2.2, d * 0.5 + 2.2, yaw, 4.6, 16.0)) return false;
     if (isInsideAnyBox(cx, cz, buildingBoxes, Math.max(w, d) * 0.55 + 3.0)) return false;
     const item = {
@@ -720,6 +779,7 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
       const p = envData.paddockUnits[i];
       if (!Number.isFinite(p?.x) || !Number.isFinite(p?.z)) continue;
       if (!isSafePropPoint(trackSurface, p.x, p.z, 2.2, 10.0)) continue;
+      if (isInWater(p.x, p.z, 3.0) || isNearLandmarkOrTunnel(p.x, p.z, 4.0)) continue;
       paddockUnits.push({
         x: p.x,
         y: sampleTerrainHeight(trackSurface, p.x, p.z),
@@ -736,6 +796,7 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
     for (const bs of envData.bigScreens) {
       if (!Number.isFinite(bs?.x) || !Number.isFinite(bs?.z)) continue;
       if (!isSafePropPoint(trackSurface, bs.x, bs.z, 2.8, 12.0)) continue;
+      if (isInWater(bs.x, bs.z, 2.5) || isNearLandmarkOrTunnel(bs.x, bs.z, 4.0)) continue;
       bigScreens.push({
         x: bs.x,
         y: sampleTerrainHeight(trackSurface, bs.x, bs.z),
@@ -880,6 +941,7 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
     for (let idx = 0; idx < envData.trees.length; idx++) {
       const rt = envData.trees[idx];
       if (!Number.isFinite(rt?.x) || !Number.isFinite(rt?.z)) continue;
+      if (isInWater(rt.x, rt.z, 3.0) || isNearLandmarkOrTunnel(rt.x, rt.z, 2.0)) continue;
       if (isInsideAnyBox(rt.x, rt.z, grandstands, 4.0)) continue;
       if (isInsideAnyBox(rt.x, rt.z, cityBuildings, 2.5)) continue;
       if (!isSafePropPoint(trackSurface, rt.x, rt.z, 7.6, 14.0)) continue;
@@ -914,6 +976,7 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
         const tx = s.x + s.nx * side * distOut + s.tx * alongJitter;
         const tz = s.z + s.nz * side * distOut + s.tz * alongJitter;
 
+        if (isInWater(tx, tz, 3.0) || isNearLandmarkOrTunnel(tx, tz, 2.0)) continue;
         if (isInsideAnyBox(tx, tz, grandstands, 6.0)) continue;
         if (!isSafePropPoint(trackSurface, tx, tz, treeClearance, 16.0)) continue;
         if (isTooCloseToPlaced(tx, tz, trees, 6.5 * 6.5)) continue;
@@ -951,6 +1014,7 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
       const fx = s.x + s.nx * side * distOut + s.tx * (rand() - 0.5) * 4.0;
       const fz = s.z + s.nz * side * distOut + s.tz * (rand() - 0.5) * 4.0;
 
+      if (isInWater(fx, fz, 2.0) || isNearLandmarkOrTunnel(fx, fz, 2.0)) continue;
       if (isInsideAnyBox(fx, fz, grandstands, 2.5)) continue;
       if (!isSafePropPoint(trackSurface, fx, fz, 2.2, 11.0)) continue;
 
@@ -978,6 +1042,7 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
       const rx = s.x + s.nx * side * distOut + s.tx * (rand() - 0.5) * 5.0;
       const rz = s.z + s.nz * side * distOut + s.tz * (rand() - 0.5) * 5.0;
 
+      if (isInWater(rx, rz, 3.0) || isNearLandmarkOrTunnel(rx, rz, 2.0)) continue;
       if (isInsideAnyBox(rx, rz, grandstands, 3.0)) continue;
       if (!isSafePropPoint(trackSurface, rx, rz, 4.5, 13.0)) continue;
       if (isTooCloseToPlaced(rx, rz, rocks, 5.0 * 5.0)) continue;
@@ -2480,7 +2545,13 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
 
   Promise.allSettled(loadTasks);
 
-  const updateVisibility = (focusX, focusZ) => {
+  const updateVisibility = (focusX, focusZ, forceAllVisible = false) => {
+    if (forceAllVisible) {
+      for (let i = 0; i < distanceCulledChunks.length; i++) {
+        distanceCulledChunks[i].mesh.visible = true;
+      }
+      return;
+    }
     if (!Number.isFinite(focusX) || !Number.isFinite(focusZ)) return;
     for (let i = 0; i < distanceCulledChunks.length; i++) {
       const entry = distanceCulledChunks[i];

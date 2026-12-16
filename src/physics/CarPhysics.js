@@ -216,7 +216,7 @@ export function stepCarPhysics(
   let surfaceQuery = null;
   if (trackSurface) {
     const qBuf = car._cachedTrackQuery || (car._cachedTrackQuery = {});
-    surfaceQuery = queryTrackSurfaceInto(trackSurface, car.x, car.z, car.trackSampleIndex, qBuf);
+    surfaceQuery = queryTrackSurfaceInto(trackSurface, car.x, car.z, car.trackSampleIndex, qBuf, null, car.y ?? null);
     car.surface = surfaceQuery.surface;
     car.trackSampleIndex = surfaceQuery.sampleIndex;
   } else {
@@ -757,7 +757,7 @@ export function stepCarPhysics(
   car.z += car.vz * dt;
   if (trackSurface) {
     const qBuf = car._cachedTrackQuery || (car._cachedTrackQuery = {});
-    const postQuery = queryTrackSurfaceInto(trackSurface, car.x, car.z, car.trackSampleIndex, qBuf);
+    const postQuery = queryTrackSurfaceInto(trackSurface, car.x, car.z, car.trackSampleIndex, qBuf, null, car.y ?? null);
     car.surface = postQuery.surface;
     car.y = postQuery.elevation ?? 0;
     car.trackSampleIndex = postQuery.sampleIndex;

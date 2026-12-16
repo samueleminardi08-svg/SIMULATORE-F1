@@ -205,7 +205,7 @@ export function computeBotInput(botCar, worldState) {
     trackSurface.pitLane
   ) {
     const pit = trackSurface.pitLane;
-    const pq = queryPitLaneInto(pit, botCar.x, botCar.z, botCar.teamId, _pitQueryScratch);
+    const pq = queryPitLaneInto(pit, botCar.x, botCar.z, botCar.teamId, _pitQueryScratch, botCar.y ?? null);
     const garage = getCarPitGarage(pit, botCar);
     if (pq.sample && pq.inPitLane) {
       let targetX;
@@ -221,6 +221,28 @@ export function computeBotInput(botCar, worldState) {
         const tgt = findPitSampleAtS(pit, pq.sMeters + 12.0) || pit.samples[pit.samples.length - 1];
         targetX = tgt.x;
         targetZ = tgt.z;
+      }
+
+      if (pitTargetSpeed > 2.0 && Math.abs(botCar.forwardSpeed) < 0.8) {
+        botCar.pitEntryStuckTimer = (botCar.pitEntryStuckTimer ?? 0) + DT;
+        if (botCar.pitEntryStuckTimer >= 2.5) {
+          botCar.pitEntryStuckTimer = 0;
+          const recS =
+            findPitSampleAtS(pit, Math.min(pit.exitEndM, pq.sMeters + 2.0)) || pq.sample;
+          botCar.x = recS.x;
+          botCar.z = recS.z;
+          botCar.y = recS.y ?? botCar.y ?? 0;
+          botCar.heading = Math.atan2(recS.tx, recS.tz);
+          const launch = Math.min(6.0, pitTargetSpeed);
+          botCar.vx = recS.tx * launch;
+          botCar.vz = recS.tz * launch;
+          botCar.forwardSpeed = launch;
+          botCar.lateralSpeed = 0;
+          botCar.speed = launch;
+          botCar.yawRate = 0;
+        }
+      } else {
+        botCar.pitEntryStuckTimer = Math.max(0, (botCar.pitEntryStuckTimer ?? 0) - DT * 2.0);
       }
 
       const desiredH = Math.atan2(targetX - botCar.x, targetZ - botCar.z);
@@ -240,7 +262,7 @@ export function computeBotInput(botCar, worldState) {
   // Guida dedicata in uscita Pit Lane (segue fast lane + coda 2m + semaforo 10s + rampa uscita)
   if (botCar.pitState === 'PIT_EXIT_LANE' && trackSurface.pitLane) {
     const pit = trackSurface.pitLane;
-    const pq = queryPitLaneInto(pit, botCar.x, botCar.z, null, _pitQueryScratch);
+    const pq = queryPitLaneInto(pit, botCar.x, botCar.z, null, _pitQueryScratch, botCar.y ?? null);
     if (pq.sample && pq.inPitLane) {
       const targetS = pq.sMeters + 14.0;
       let targetX;
@@ -264,6 +286,28 @@ export function computeBotInput(botCar, worldState) {
         targetZ = mergeSample.z;
       }
 
+      if (pitTargetSpeed > 2.0 && Math.abs(botCar.forwardSpeed) < 0.8) {
+        botCar.pitEntryStuckTimer = (botCar.pitEntryStuckTimer ?? 0) + DT;
+        if (botCar.pitEntryStuckTimer >= 2.5) {
+          botCar.pitEntryStuckTimer = 0;
+          const recS =
+            findPitSampleAtS(pit, Math.min(pit.exitEndM, pq.sMeters + 2.0)) || pq.sample;
+          botCar.x = recS.x;
+          botCar.z = recS.z;
+          botCar.y = recS.y ?? botCar.y ?? 0;
+          botCar.heading = Math.atan2(recS.tx, recS.tz);
+          const launch = Math.min(6.0, pitTargetSpeed);
+          botCar.vx = recS.tx * launch;
+          botCar.vz = recS.tz * launch;
+          botCar.forwardSpeed = launch;
+          botCar.lateralSpeed = 0;
+          botCar.speed = launch;
+          botCar.yawRate = 0;
+        }
+      } else {
+        botCar.pitEntryStuckTimer = Math.max(0, (botCar.pitEntryStuckTimer ?? 0) - DT * 2.0);
+      }
+
       const desiredH = Math.atan2(targetX - botCar.x, targetZ - botCar.z);
       const errH = normalizeAngle(desiredH - botCar.heading);
       const steer = clamp(errH * 1.9 - (botCar.yawRate ?? 0) * 0.18, -1, 1);
@@ -277,7 +321,7 @@ export function computeBotInput(botCar, worldState) {
         const other = carsMap[otherId];
         if (!other || other.id === botCar.id) continue;
         if (PIT_BYPASS_OTHER_STATES.has(other.pitState)) continue;
-        const opq = queryPitLaneInto(pit, other.x, other.z, null, _otherPitQueryScratch);
+        const opq = queryPitLaneInto(pit, other.x, other.z, null, _otherPitQueryScratch, other.y ?? null);
         if (!opq.inPitLane || opq.inGarage) continue;
         const aheadM = opq.sMeters - pq.sMeters;
         if (aheadM > 0.2 && aheadM < 26.0) {
@@ -317,6 +361,28 @@ export function computeBotInput(botCar, worldState) {
         pitTargetSpeed = Math.min(pitTargetSpeed, botCar.pitExitGateMaxSpeedMs);
       }
 
+      if (pitTargetSpeed > 2.5 && Math.abs(botCar.forwardSpeed) < 1.0) {
+        botCar.pitExitStuckTimer = (botCar.pitExitStuckTimer ?? 0) + DT;
+        if (botCar.pitExitStuckTimer >= 2.2) {
+          botCar.pitExitStuckTimer = 0;
+          const recS =
+            findPitSampleAtS(pit, Math.min(pit.exitEndM, pq.sMeters + 2.5)) || pq.sample;
+          botCar.x = recS.x;
+          botCar.z = recS.z;
+          botCar.y = recS.y ?? botCar.y ?? 0;
+          botCar.heading = Math.atan2(recS.tx, recS.tz);
+          const launch = Math.min(6.5, pitTargetSpeed);
+          botCar.vx = recS.tx * launch;
+          botCar.vz = recS.tz * launch;
+          botCar.forwardSpeed = launch;
+          botCar.lateralSpeed = 0;
+          botCar.speed = launch;
+          botCar.yawRate = 0;
+        }
+      } else if (Math.abs(botCar.forwardSpeed) > 2.5 || pitTargetSpeed <= 0.5) {
+        botCar.pitExitStuckTimer = Math.max(0, (botCar.pitExitStuckTimer ?? 0) - DT * 2.0);
+      }
+
       const curSpd = Math.max(0, botCar.forwardSpeed);
       return {
         forward: pitTargetSpeed > 0.25 && curSpd < pitTargetSpeed - 0.1,
@@ -347,7 +413,9 @@ export function computeBotInput(botCar, worldState) {
     botCar.x,
     botCar.z,
     botCar.trackSampleIndex,
-    botCar._cachedTrackQuery || (botCar._cachedTrackQuery = {})
+    botCar._cachedTrackQuery || (botCar._cachedTrackQuery = {}),
+    null,
+    botCar.y ?? null
   );
   botCar.trackSampleIndex = query.sampleIndex;
   const myDist = query.arcDistance;
@@ -580,7 +648,9 @@ export function computeBotInput(botCar, worldState) {
             other.x,
             other.z,
             other.trackSampleIndex,
-            _otherTrackQueryScratch
+            _otherTrackQueryScratch,
+            null,
+            other.y ?? null
           );
     let forwardDelta = (otherQ.arcDistance - myDist + totalLength) % totalLength;
     if (forwardDelta > totalLength * 0.5) forwardDelta -= totalLength;

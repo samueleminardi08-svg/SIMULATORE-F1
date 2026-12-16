@@ -4,7 +4,11 @@
  */
 
 import { TIMING_CONFIG } from '../config/constants.js';
-import { queryTrackSurface, queryTrackSurfaceInto } from '../tracks/TrackSurface.js';
+import {
+  normalizeSectorSplits,
+  queryTrackSurface,
+  queryTrackSurfaceInto,
+} from '../tracks/TrackSurface.js';
 
 const _tlWheelQueryScratch = {};
 const _tlEvalScratch = { allFourOut: false, wheelsOutside: 0, inPitExempt: false };
@@ -119,8 +123,16 @@ function buildSplitTimes(sectorDurations) {
  * Crea lo stato di cronometraggio globale della sessione (record assoluti per i settori viola).
  */
 export function createSessionTimingState(trackSurface, startTransform = { x: 0, z: 0 }) {
-  const startQuery = queryTrackSurface(trackSurface, startTransform.x ?? 0, startTransform.z ?? 0);
-  const sectorSplits = trackSurface.sectorSplits || TIMING_CONFIG.defaultSectorSplits;
+  const startQuery = queryTrackSurface(
+    trackSurface,
+    startTransform.x ?? 0,
+    startTransform.z ?? 0,
+    null,
+    startTransform.y ?? null
+  );
+  const sectorSplits = normalizeSectorSplits(
+    trackSurface.sectorSplits || TIMING_CONFIG.defaultSectorSplits
+  );
   const baselineOverall = computeBaselineSectors(
     trackSurface,
     startQuery.arcDistance,
@@ -151,14 +163,20 @@ export function createCarTimingState(
   const lineQuery = queryTrackSurface(
     trackSurface,
     finishLineTransform.x ?? 0,
-    finishLineTransform.z ?? 0
+    finishLineTransform.z ?? 0,
+    null,
+    finishLineTransform.y ?? null
   );
   const carQuery = queryTrackSurface(
     trackSurface,
     carTransform.x ?? 0,
-    carTransform.z ?? 0
+    carTransform.z ?? 0,
+    null,
+    carTransform.y ?? null
   );
-  const sectorSplits = trackSurface.sectorSplits || TIMING_CONFIG.defaultSectorSplits;
+  const sectorSplits = normalizeSectorSplits(
+    trackSurface.sectorSplits || TIMING_CONFIG.defaultSectorSplits
+  );
   const baselineOverall = computeBaselineSectors(
     trackSurface,
     lineQuery.arcDistance,
@@ -175,6 +193,7 @@ export function createCarTimingState(
   return {
     startArcDistance: lineQuery.arcDistance,
     lapStarted: false,
+    isOutLap: false,
     currentLap: 1,
     completedLaps: 0,
     currentLapTime: 0,
@@ -210,6 +229,7 @@ export function createCarTimingState(
     // Eventi completamento settore/giro per record persistenti pista
     sectorCompletionSeq: 0,
     lastCompletedSector: null,
+    pendingCompletedSectors: [],
     lapCompletionSeq: 0,
     lastCompletedLap: null,
   };
@@ -247,12 +267,20 @@ function finalizeSector(timing, sessionTiming, sectorIdx, duration, isLapInvalid
   timing.currentSectorTimes[sectorIdx] = duration;
   timing.currentLapSplits[sectorIdx] = timing.currentLapTime;
   timing.sectorCompletionSeq = (timing.sectorCompletionSeq ?? 0) + 1;
-  timing.lastCompletedSector = {
+  const completedEvent = {
     seq: timing.sectorCompletionSeq,
     sectorIndex: sectorIdx,
     duration,
     valid: !isLapInvalidated,
   };
+  timing.lastCompletedSector = completedEvent;
+  if (!Array.isArray(timing.pendingCompletedSectors)) {
+    timing.pendingCompletedSectors = [];
+  }
+  timing.pendingCompletedSectors.push(completedEvent);
+  while (timing.pendingCompletedSectors.length > 12) {
+    timing.pendingCompletedSectors.shift();
+  }
 }
 
 /**
@@ -304,7 +332,15 @@ export function evaluateFiaTrackLimits(car, trackSurface, centerQuery) {
     const tireHalfW = isFront ? cfg.frontTireHalfWidthM : cfg.rearTireHalfWidthM;
     const wx = car.x + leftX * latLocal + sinH * fwdLocal;
     const wz = car.z + leftZ * latLocal + cosH * fwdLocal;
-    const wq = queryTrackSurfaceInto(trackSurface, wx, wz, centerQuery.sampleIndex, _tlWheelQueryScratch);
+    const wq = queryTrackSurfaceInto(
+      trackSurface,
+      wx,
+      wz,
+      centerQuery.sampleIndex,
+      _tlWheelQueryScratch,
+      null,
+      car.y ?? null
+    );
 
     if (wq.inPitLane || wq.surface === 'pitlane') {
       _tlEvalScratch.allFourOut = false;
@@ -432,7 +468,15 @@ export function updateCarTiming(
 
   const timing = car.timing;
   const nSectors = sessionTiming.sectorCount;
-  const sectorSplits = sessionTiming.sectorSplits;
+  const rawSplits = sessionTiming.sectorSplits;
+  const sectorSplits =
+    Array.isArray(rawSplits) &&
+    rawSplits.length === 3 &&
+    rawSplits[0] > 0 &&
+    rawSplits[0] < rawSplits[1] &&
+    rawSplits[1] < 1
+      ? rawSplits
+      : normalizeSectorSplits(rawSplits || trackSurface.sectorSplits);
 
   timing.trackLimitCooldown = Math.max(0, (timing.trackLimitCooldown ?? 0) - dt);
   timing.trackLimitAlertTimer = Math.max(0, (timing.trackLimitAlertTimer ?? 0) - dt);
@@ -441,6 +485,104 @@ export function updateCarTiming(
   }
 
   if (raceStatus === 'countdown' || raceStatus === 'grid_wait') {
+    return;
+  }
+
+  const query =
+    car._cachedTrackQuery && Number.isFinite(car._cachedTrackQuery.arcDistance)
+      ? car._cachedTrackQuery
+      : queryTrackSurfaceInto(
+          trackSurface,
+          car.x,
+          car.z,
+          car.trackSampleIndex,
+          _tlCenterScratch,
+          null,
+          car.y ?? null
+        );
+  car.trackSampleIndex = query.sampleIndex;
+
+  const prevRawProgress = timing.rawLapProgress ?? 0;
+  const rawDist =
+    (query.arcDistance - timing.startArcDistance + trackSurface.totalLength) %
+    trackSurface.totalLength;
+  const lapProgress = rawDist / trackSurface.totalLength;
+  const effectiveLapProgress =
+    timing.highestSectorReached === 0 && lapProgress > 0.85 ? 0 : lapProgress;
+  timing.rawLapProgress = lapProgress;
+
+  const fiaCfg = TIMING_CONFIG.fiaTrackLimits;
+  const pitExemptState = Boolean(car.pitState && car.pitState !== 'ON_TRACK');
+  const inPit = Boolean(pitExemptState || query.surface === 'pitlane' || query.inPitLane);
+
+  // Out-Lap in Qualifica: il cronometro e il giro valido partono al passaggio sulla linea del traguardo in pista (s = 0)
+  if (sessionMode === 'qualifying' && timing.isOutLap) {
+    timing.lapProgress = lapProgress;
+    timing.currentLapTime = 0;
+    timing.sectorStartTime = 0;
+    timing.currentSectorIndex = 0;
+    timing.highestSectorReached = 0;
+    timing.liveDelta = 0;
+
+    if (!car.raceFinished && raceStatus === 'racing') {
+      const justifiedContact =
+        (car.recentCarContactTimer ?? 0) > 0 || Boolean(car.collidingWithBarrier);
+      if (inPit) {
+        timing.offTrackDuration = 0;
+        timing.inTrackLimitsViolation = false;
+        timing.wheelsOutsideCount = 0;
+      } else {
+        const tlEval = evaluateFiaTrackLimits(car, trackSurface, query);
+        timing.wheelsOutsideCount = tlEval.wheelsOutside;
+
+        if (tlEval.inPitExempt) {
+          timing.offTrackDuration = 0;
+          timing.inTrackLimitsViolation = false;
+        } else if (tlEval.allFourOut && Math.abs(car.forwardSpeed) >= 4.5 && !justifiedContact) {
+          timing.offTrackDuration = (timing.offTrackDuration ?? 0) + dt;
+          if (
+            !timing.inTrackLimitsViolation &&
+            timing.trackLimitCooldown <= 0 &&
+            timing.offTrackDuration >= fiaCfg.minViolationDurationS
+          ) {
+            timing.inTrackLimitsViolation = true;
+            timing.trackLimitCooldown = fiaCfg.violationCooldownS;
+            recordTrackLimitViolation(timing, sessionMode, { lapProgress: effectiveLapProgress });
+            // Durante out-lap non annulla un giro ancora non iniziato: mantiene solo eventuale nextLapInvalidated (ultima curva)
+            timing.currentLapInvalidated = false;
+          }
+        } else if (!tlEval.allFourOut && tlEval.wheelsOutside <= 2) {
+          timing.offTrackDuration = 0;
+          timing.inTrackLimitsViolation = false;
+        }
+      }
+    }
+
+    // Passaggio sulla linea del traguardo IN PISTA (mai mentre si percorre la pit lane)
+    if (!inPit && prevRawProgress > 0.75 && lapProgress < 0.25) {
+      timing.isOutLap = false;
+      timing.lapStarted = true;
+      timing.currentLapTime = 0;
+      timing.sectorStartTime = 0;
+      timing.currentSectorIndex = 0;
+      timing.highestSectorReached = 0;
+      const carryNextInvalid = Boolean(timing.nextLapInvalidated);
+      timing.currentLapInvalidated = carryNextInvalid;
+      timing.nextLapInvalidated = false;
+      if (carryNextInvalid) {
+        timing.trackLimitAlertText =
+          'FIA ART. 33.3: GIRO ANNULLATO (TRACK LIMITS ULTIMA CURVA OUT-LAP)';
+        timing.trackLimitAlertSeverity = 'penalty';
+        timing.trackLimitAlertTimer = 3.2;
+      }
+      for (let i = 0; i < nSectors; i++) {
+        timing.currentSectorStatuses[i] = 'pending';
+        timing.currentSectorTimes[i] = null;
+        timing.currentLapSplits[i] = null;
+      }
+      timing.liveDelta = 0;
+      timing.lapProgress = lapProgress;
+    }
     return;
   }
 
@@ -454,19 +596,11 @@ export function updateCarTiming(
 
   timing.currentLapTime += dt;
 
-  const query =
-    car._cachedTrackQuery && Number.isFinite(car._cachedTrackQuery.arcDistance)
-      ? car._cachedTrackQuery
-      : queryTrackSurfaceInto(trackSurface, car.x, car.z, car.trackSampleIndex, _tlCenterScratch);
-  car.trackSampleIndex = query.sampleIndex;
-
   // Controllo ufficiale FIA Articolo 33.3: tutte e 4 le ruote completamente oltre la linea bianca
   // (i cordoli non fanno parte della pista; pit lane, velocità < 4.5 m/s e contatti recenti esentati)
-  const fiaCfg = TIMING_CONFIG.fiaTrackLimits;
   if (!car.raceFinished && raceStatus === 'racing') {
-    const pitExemptState = car.pitState && car.pitState !== 'ON_TRACK';
     const justifiedContact = (car.recentCarContactTimer ?? 0) > 0 || Boolean(car.collidingWithBarrier);
-    if (pitExemptState || query.surface === 'pitlane' || query.inPitLane) {
+    if (inPit) {
       timing.offTrackDuration = 0;
       timing.inTrackLimitsViolation = false;
       timing.wheelsOutsideCount = 0;
@@ -486,7 +620,7 @@ export function updateCarTiming(
         ) {
           timing.inTrackLimitsViolation = true;
           timing.trackLimitCooldown = fiaCfg.violationCooldownS;
-          recordTrackLimitViolation(timing, sessionMode, { lapProgress: timing.lapProgress });
+          recordTrackLimitViolation(timing, sessionMode, { lapProgress: effectiveLapProgress });
         }
       } else if (!tlEval.allFourOut && tlEval.wheelsOutside <= 2) {
         // Rientro confermato dentro la linea bianca: azzera stato violazione corrente
@@ -495,12 +629,6 @@ export function updateCarTiming(
       }
     }
   }
-
-  const rawDist =
-    (query.arcDistance - timing.startArcDistance + trackSurface.totalLength) %
-    trackSurface.totalLength;
-  const lapProgress = rawDist / trackSurface.totalLength;
-  timing.rawLapProgress = lapProgress;
 
   // Ignora lieve arretramento dietro la linea del traguardo ad inizio giro
   if (timing.highestSectorReached === 0 && lapProgress > 0.85) {
@@ -581,14 +709,11 @@ export function updateCarTiming(
     return;
   }
 
-  // 2. Passaggio normale al settore successivo (S1 -> S2 o S2 -> S3)
-  if (nextIdx > prevIdx) {
+  // 2. Passaggio normale al settore successivo (solo avanzamento singolo forward: S1 -> S2 o S2 -> S3)
+  if (nextIdx === prevIdx + 1) {
     const duration = Math.max(0.01, timing.currentLapTime - timing.sectorStartTime);
-    const perSector = duration / (nextIdx - prevIdx);
     const lapInvalid = Boolean(timing.currentLapInvalidated);
-    for (let s = prevIdx; s < nextIdx; s++) {
-      finalizeSector(timing, sessionTiming, s, perSector, lapInvalid);
-    }
+    finalizeSector(timing, sessionTiming, prevIdx, duration, lapInvalid);
 
     timing.sectorStartTime = timing.currentLapTime;
     timing.currentSectorIndex = nextIdx;

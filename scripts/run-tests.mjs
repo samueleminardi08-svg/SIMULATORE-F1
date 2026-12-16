@@ -10,7 +10,33 @@ import { LoadingScreenManager } from '../src/ui/LoadingScreenManager.js';
 import { WorldState } from '../src/core/WorldState.js';
 import { getTrackById, CALENDAR_2026_TRACKS } from '../src/tracks/calendar2026/index.js';
 import { getTrackBiomeConfig } from '../src/tracks/TrackBiomes.js';
-import { createTrackSurface, queryTrackSurface, queryTrackSurfaceInto } from '../src/tracks/TrackSurface.js';
+import { createTrackSurface, normalizeSectorSplits, queryTrackSurface, queryTrackSurfaceInto } from '../src/tracks/TrackSurface.js';
+import { resolveTrackBarrierCollision } from '../src/physics/Collisions.js';
+import {
+  TRACK_RECORDS_S2_FIX_KEY,
+  TRACK_RECORDS_STORAGE_KEY,
+  evaluateSectorRecord,
+  loadAllTrackRecords,
+} from '../src/career/TrackRecordsStorage.js';
+import {
+  createCarTimingState,
+  createSessionTimingState,
+  recordTrackLimitViolation,
+  updateCarTiming,
+} from '../src/race/TimingSystem.js';
+import { getEffectiveTotalProgress, updateRaceState } from '../src/race/RaceManager.js';
+import {
+  MIN_PIT_RELEASE_INTERVAL_S,
+  PIT_EXIT_GATE_INTERVAL_S,
+  getCarPitGarage,
+  handleAutoPitBoxControl,
+} from '../src/race/PitLaneManager.js';
+import {
+  createInitialQualifyingState,
+  finalizeQualifyingStage,
+  isDriverEliminatedInQualifying,
+  updateQualifyingState,
+} from '../src/race/QualifyingManager.js';
 import {
   PIT_ARCHITECTURE_STYLES,
   PIT_LANE_CONFIG_BY_TRACK,
@@ -21,10 +47,14 @@ import {
   isInsidePitFootprint,
   queryPitLaneInto,
 } from '../src/tracks/PitLaneGeometry.js';
-import { buildTrackMeshGroup } from '../src/tracks/TrackBuilder.js';
+import { buildTrackMeshGroup, evaluateGrassMeshHeightAt } from '../src/tracks/TrackBuilder.js';
 import { PitGuideOverlay3D } from '../src/rendering/PitGuideOverlay3D.js';
 import { PitStopAnimator3D } from '../src/rendering/PitStopAnimator3D.js';
-import { buildTrackWater3D } from '../src/tracks/TrackWater3D.js';
+import {
+  buildTrackWater3D,
+  filterValidWaterPolygons,
+  resolveWaterPolygonY,
+} from '../src/tracks/TrackWater3D.js';
 import * as THREE from 'three';
 import {
   AdaptiveQualityController,
@@ -869,6 +899,503 @@ async function runAllTests() {
   }
 
   console.log('  PASS Step 1 Core Loop, InputManager, VirtualInputFilter & LoadingScreenManager');
+
+  console.log('\n--- Test Step 4: Yas Marina 1:1 Underpass Tunnel, Monaco startIdx & 24-Track Grid/Pit Separation ---');
+  // 1) Monaco startIdx e posizione box su Boulevard Albert 1er
+  {
+    const monacoData = getTrackById('monaco_2026');
+    const monacoSurface = createTrackSurface(monacoData, 800);
+    assert.equal(monacoSurface.startIdx, 0, 'Monaco TrackSurface startIdx must match startTransform');
+    assert.equal(monacoSurface.pitLane.startIdx, 0, 'Monaco PitLane startIdx must match startTransform');
+    const firstGarage = monacoSurface.pitLane.garages[0];
+    assert.ok(
+      Math.hypot(firstGarage.centerPos.x - monacoData.startTransform.x, firstGarage.centerPos.z - monacoData.startTransform.z) < 220,
+      'Monaco garages must lie on Boulevard Albert 1er near start/finish'
+    );
+  }
+
+  // 2) Zero sovrapposizioni griglia P1..P22 / finestra ingresso pit su tutti i 24 circuiti
+  for (const td of CALENDAR_2026_TRACKS) {
+    const surf = createTrackSurface(td, 600);
+    assert.ok(
+      surf.pitLane.pitWallStartM < -170.3,
+      `${td.id} pitWallStartM (${surf.pitLane.pitWallStartM.toFixed(1)}m) must protect P22 slot (-170.3m)`
+    );
+  }
+
+  // 3) Yas Marina 1:1 underpass Turn 1: curvatura spline >= 29m, volta sotterranea, isolamento verticale & zero teletrasporto rettilineo
+  {
+    const ymData = getTrackById('yas_marina_2026');
+    const ymSurface = createTrackSurface(ymData, 800);
+    const pit = ymSurface.pitLane;
+    assert.equal(pit.exitTunnel?.mode, 'underpass_turn1', 'Yas Marina must use underpass_turn1 mode');
+
+    const covered = pit.samples.filter((s) => s.isCoveredTunnel);
+    assert.ok(covered.length >= 20, 'Yas Marina must emit covered tunnel samples');
+    const ceilH = pit.exitTunnel.ceilingHeightM;
+    for (const s of covered) {
+      assert.ok(s.y + ceilH < s.trackY - 0.5, 'Covered tunnel roof must stay strictly below Turn 1 ground');
+    }
+
+    const custom = pit.samples.filter((s) => s.isCustomExitSpline);
+    let minR = Infinity;
+    for (let i = 1; i < custom.length - 1; i++) {
+      const a = custom[i - 1];
+      const b = custom[i];
+      const c = custom[i + 1];
+      const ux = b.x - a.x;
+      const uz = b.z - a.z;
+      const vx = c.x - b.x;
+      const vz = c.z - b.z;
+      const dTheta = Math.atan2(Math.abs(ux * vz - uz * vx), Math.max(1e-6, ux * vx + uz * vz));
+      const ds = 0.5 * (Math.hypot(ux, uz) + Math.hypot(vx, vz));
+      if (dTheta > 1e-4) minR = Math.min(minR, ds / dTheta);
+    }
+    assert.ok(minR >= 29.0, `Yas Marina exit spline min radius must be >= 29m, got ${minR.toFixed(1)}m`);
+
+    const midCov = covered[Math.floor(covered.length / 2)];
+    const qUnder = {};
+    queryTrackSurfaceInto(ymSurface, midCov.x, midCov.z, null, qUnder, null, midCov.y);
+    assert.equal(qUnder.inPitLane, true, 'At tunnel elevation, queryTrackSurfaceInto must resolve pitlane');
+    assert.equal(qUnder.surface, 'pitlane');
+    assert.equal(qUnder.pitQuery?.isCoveredTunnel, true);
+
+    const qAbove = {};
+    queryTrackSurfaceInto(ymSurface, midCov.x, midCov.z, null, qAbove, null, midCov.trackY);
+    assert.equal(qAbove.inPitLane, false, 'At Turn 1 surface elevation above tunnel, inPitLane must be false');
+    assert.equal(qAbove.pitQuery?.inTunnel, false);
+
+    // Anti-teletrasporto partenza: guida sul lato sinistro del rettilineo principale s=0..220m (d=+2.5m)
+    const testCar = {
+      x: 0,
+      y: 0,
+      z: 0,
+      vx: 70,
+      vz: -9.5,
+      heading: ymData.startTransform.heading,
+      forwardSpeed: 70,
+      lateralSpeed: 0,
+      speed: 70,
+      trackSampleIndex: 0,
+      pitState: 'ON_TRACK',
+      surface: 'asphalt',
+      collidingWithBarrier: false,
+      collisionImpact: 0,
+    };
+    const startSample = ymSurface.samples[ymSurface.startIdx];
+    const dStep = ymSurface.totalLength / ymSurface.sampleCount;
+    for (let sOff = 0; sOff <= 220; sOff += 10) {
+      const idx = (ymSurface.startIdx + Math.round(sOff / dStep)) % ymSurface.sampleCount;
+      const s = ymSurface.samples[idx];
+      testCar.x = s.x + s.nx * 2.5;
+      testCar.z = s.z + s.nz * 2.5;
+      testCar.y = s.y;
+      testCar.vx = s.tx * 70;
+      testCar.vz = s.tz * 70;
+      resolveTrackBarrierCollision(testCar, ymSurface);
+      assert.notEqual(testCar.surface, 'pitlane', `Main straight s=${sOff}m must never resolve to pitlane`);
+      assert.equal(testCar.collidingWithBarrier, false, `Main straight left lane s=${sOff}m must not hit barrier`);
+    }
+
+    // TunnelFactor attivo solo dentro al tunnel, mai sul rettilineo principale o sopra Curva 1
+    const builtYm = buildTrackMeshGroup(ymData, { maxAnisotropy: 4 });
+    const grp = builtYm.group;
+    const fUnder = grp.userData.updatePitArchitecture?.(0.016, {
+      activeCar: { x: midCov.x, y: midCov.y, z: midCov.z },
+    });
+    const fAbove = grp.userData.updatePitArchitecture?.(0.016, {
+      activeCar: { x: midCov.x, y: midCov.trackY, z: midCov.z },
+    });
+    const fStraight = grp.userData.updatePitArchitecture?.(0.016, {
+      activeCar: { x: startSample.x + 95, y: startSample.y, z: startSample.z - 13 },
+    });
+    assert.ok(fUnder.tunnelFactor > 0.9, 'tunnelFactor must be active inside covered tunnel');
+    assert.equal(fAbove.tunnelFactor, 0, 'tunnelFactor must be 0 above Turn 1');
+    assert.equal(fStraight.tunnelFactor, 0, 'tunnelFactor must be 0 on main straight');
+    builtYm.disposePbr();
+  }
+
+  // 4) normalizeSectorSplits sanity
+  assert.deepEqual(normalizeSectorSplits([0.33, 0, 1]), [0.33, 0.66, 1.0]);
+  assert.deepEqual(normalizeSectorSplits([0.26, 0.52, 1]), [0.26, 0.52, 1.0]);
+
+  console.log('  PASS Step 4 Yas Marina 1:1 Tunnel, Monaco startIdx & 24-Track Grid/Pit Checks');
+
+  console.log('\n--- Test Step 5: 24-Track S2/Y Integrity, TrackRecords, Timing, Qualifying & Pit Exit ---');
+
+  // 1) Scan completo 24/24 piste: sectorSplits, controlPoints[0][1] === startTransform.y, wrap Y, startIdx
+  for (const trackData of CALENDAR_2026_TRACKS) {
+    const splits = trackData.sectorSplits;
+    assert.ok(Array.isArray(splits) && splits.length === 3, `${trackData.id} sectorSplits length`);
+    assert.ok(
+      splits[0] > 0 && splits[0] < splits[1] && splits[1] < 1 && splits[2] === 1,
+      `${trackData.id} sectorSplits valid (${JSON.stringify(splits)})`
+    );
+    const cps = trackData.controlPoints;
+    const n = cps.length;
+    assert.equal(cps[0][1], trackData.startTransform.y, `${trackData.id} cp[0].y === startTransform.y`);
+    if (trackData.id !== 'monaco_2026') {
+      assert.equal(cps[0][1], 0, `${trackData.id} cp[0].y === 0`);
+    }
+    assert.ok(Math.abs(cps[0][1] - cps[n - 1][1]) < 1.2, `${trackData.id} smooth Y wrap at S/F`);
+    const surf = createTrackSurface(trackData, 600);
+    const sPt = surf.samples[surf.startIdx];
+    const dStart = Math.hypot(
+      sPt.x - trackData.startTransform.x,
+      sPt.z - trackData.startTransform.z
+    );
+    assert.ok(dStart < 5.0, `${trackData.id} startIdx within 5m of startTransform (${dStart.toFixed(2)}m)`);
+  }
+
+  // 2) TrackRecordsStorage one-shot S2 migration
+  {
+    const store = new Map();
+    const mockStorage = {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+    };
+    const mkEntry = (time) => ({
+      time,
+      driverName: 'Leclerc',
+      driverCode: 'LEC',
+      teamId: 'ferrari',
+      teamName: 'Ferrari',
+      mode: 'practice',
+    });
+    store.set(
+      TRACK_RECORDS_STORAGE_KEY,
+      JSON.stringify({
+        yas_marina_2026: {
+          raceBestLap: mkEntry(84.5),
+          bestSectors: [mkEntry(17.2), mkEntry(0.012), mkEntry(31.4)],
+        },
+        monza_2026: {
+          bestSectors: [mkEntry(26.1), mkEntry(0.015), mkEntry(28.9)],
+        },
+        madrid_2026: {
+          bestSectors: [mkEntry(25.0), mkEntry(30.0), mkEntry(24.0)],
+        },
+      })
+    );
+    const loaded1 = loadAllTrackRecords(mockStorage);
+    assert.equal(mockStorage.getItem(TRACK_RECORDS_S2_FIX_KEY), '1');
+    assert.equal(loaded1.yas_marina_2026.bestSectors[1], null, 'yas_marina corrupted S2 cleared');
+    assert.equal(loaded1.yas_marina_2026.bestSectors[0].time, 17.2, 'yas_marina S1 preserved');
+    assert.equal(loaded1.yas_marina_2026.bestSectors[2].time, 31.4, 'yas_marina S3 preserved');
+    assert.equal(loaded1.yas_marina_2026.raceBestLap.time, 84.5, 'yas_marina raceBestLap preserved');
+    assert.equal(loaded1.monza_2026.bestSectors[1], null, 'monza corrupted S2 cleared');
+    assert.equal(loaded1.madrid_2026.bestSectors[1].time, 30.0, 'madrid valid S2 untouched');
+    // Scrittura di un nuovo record S2 dopo la migrazione: non deve essere più azzerato
+    evaluateSectorRecord('yas_marina_2026', 1, 35.123, { mode: 'practice' }, mockStorage);
+    const loaded2 = loadAllTrackRecords(mockStorage);
+    assert.equal(loaded2.yas_marina_2026.bestSectors[1].time, 35.123);
+  }
+
+  // 3) TimingSystem: 3 settori su Yas Marina & Monza, no exploit skip, out-lap qualifica & track limits S/F
+  for (const tid of ['yas_marina_2026', 'monza_2026']) {
+    const tData = getTrackById(tid);
+    const tSurf = createTrackSurface(tData, 800);
+    const sessTiming = createSessionTimingState(tSurf, tData.startTransform);
+    const car = {
+      id: 'test_car',
+      x: tData.startTransform.x,
+      y: tData.startTransform.y,
+      z: tData.startTransform.z,
+      vx: 0,
+      vz: 0,
+      forwardSpeed: 65,
+      throttleInput: 1,
+      trackSampleIndex: tSurf.startIdx,
+      pitState: 'ON_TRACK',
+      surface: 'asphalt',
+      timing: createCarTimingState(tSurf, tData.startTransform, tData.startTransform),
+    };
+    const stepsPerLap = 120;
+    const stepSamples = tSurf.sampleCount / stepsPerLap;
+    for (let k = 1; k <= stepsPerLap + 2; k++) {
+      const idx = (tSurf.startIdx + Math.round(k * stepSamples)) % tSurf.sampleCount;
+      const s = tSurf.samples[idx];
+      car.x = s.x;
+      car.y = s.y;
+      car.z = s.z;
+      car.trackSampleIndex = idx;
+      car._cachedTrackQuery = null;
+      updateCarTiming(car, sessTiming, tSurf, 0.75, 'racing', 'practice');
+    }
+    assert.equal(car.timing.completedLaps, 1, `${tid} must complete 1 full lap`);
+    assert.ok(Array.isArray(car.timing.lastLapSectorTimes), `${tid} lastLapSectorTimes present`);
+    assert.ok(
+      car.timing.lastLapSectorTimes.every((sec) => Number.isFinite(sec) && sec > 5),
+      `${tid} all 3 sectors (S1, S2, S3) must have valid durations: ${JSON.stringify(car.timing.lastLapSectorTimes)}`
+    );
+    assert.equal(car.timing.pendingCompletedSectors.length, 3, `${tid} queued all 3 sector events`);
+    assert.deepEqual(
+      car.timing.pendingCompletedSectors.map((e) => e.sectorIndex),
+      [0, 1, 2],
+      `${tid} sector queue order [0, 1, 2]`
+    );
+  }
+
+  {
+    const ymData = getTrackById('yas_marina_2026');
+    const ymSurf = createTrackSurface(ymData, 800);
+    const sessTiming = createSessionTimingState(ymSurf, ymData.startTransform);
+
+    // Exploit guard: S1 (10%) -> salto a S3 (75%) NON deve completare S1/S2
+    const jumpCar = {
+      id: 'jump_car',
+      x: ymData.startTransform.x,
+      y: ymData.startTransform.y,
+      z: ymData.startTransform.z,
+      forwardSpeed: 50,
+      throttleInput: 1,
+      trackSampleIndex: ymSurf.startIdx,
+      pitState: 'ON_TRACK',
+      surface: 'asphalt',
+      timing: createCarTimingState(ymSurf, ymData.startTransform, ymData.startTransform),
+    };
+    const s10 = ymSurf.samples[(ymSurf.startIdx + Math.round(ymSurf.sampleCount * 0.1)) % ymSurf.sampleCount];
+    jumpCar.x = s10.x;
+    jumpCar.y = s10.y;
+    jumpCar.z = s10.z;
+    updateCarTiming(jumpCar, sessTiming, ymSurf, 1.0, 'racing', 'practice');
+    assert.equal(jumpCar.timing.currentSectorIndex, 0);
+
+    const s75 = ymSurf.samples[(ymSurf.startIdx + Math.round(ymSurf.sampleCount * 0.75)) % ymSurf.sampleCount];
+    jumpCar.x = s75.x;
+    jumpCar.y = s75.y;
+    jumpCar.z = s75.z;
+    jumpCar._cachedTrackQuery = null;
+    updateCarTiming(jumpCar, sessTiming, ymSurf, 1.0, 'racing', 'practice');
+    assert.equal(jumpCar.timing.currentSectorIndex, 0, 'Skip-sector exploit blocked');
+    assert.equal(jumpCar.timing.pendingCompletedSectors.length, 0);
+
+    // Track limits cross S/F (0.99 -> 0.01): effectiveLapProgress is 0.01 so nextLapInvalidated stays false
+    jumpCar.timing.lapProgress = 0.99;
+    recordTrackLimitViolation(jumpCar.timing, 'qualifying', { lapProgress: 0.01 });
+    assert.equal(jumpCar.timing.nextLapInvalidated, false, 'Violation after S/F must not invalidate next lap');
+
+    // Out-lap Qualifica: in pit crossing s=0 non avvia il giro, in pista 0.9 -> 0.05 avvia il flying lap
+    const outCar = {
+      id: 'out_car',
+      x: ymSurf.pitLane.samples[Math.floor(ymSurf.pitLane.samples.length * 0.5)].x,
+      y: ymSurf.pitLane.samples[Math.floor(ymSurf.pitLane.samples.length * 0.5)].y,
+      z: ymSurf.pitLane.samples[Math.floor(ymSurf.pitLane.samples.length * 0.5)].z,
+      forwardSpeed: 20,
+      throttleInput: 1,
+      trackSampleIndex: ymSurf.startIdx,
+      pitState: 'PIT_EXIT_LANE',
+      surface: 'pitlane',
+      timing: createCarTimingState(ymSurf, ymData.startTransform, ymData.startTransform),
+    };
+    outCar.timing.isOutLap = true;
+    outCar.timing.rawLapProgress = 0.98;
+    const pitCrossSample = ymSurf.samples[ymSurf.startIdx];
+    outCar.x = pitCrossSample.x;
+    outCar.y = pitCrossSample.y;
+    outCar.z = pitCrossSample.z;
+    // Simula attraversamento in pit lane (inPit = true via pitState PIT_EXIT_LANE)
+    updateCarTiming(outCar, sessTiming, ymSurf, 1.0, 'racing', 'qualifying');
+    assert.equal(outCar.timing.isOutLap, true, 'Crossing S/F inside pit lane keeps isOutLap=true');
+    assert.equal(outCar.timing.currentLapTime, 0);
+
+    // Ora su asfalto in pista: 0.9 -> 0.04 attraversa il traguardo e fa partire il giro lanciato
+    outCar.pitState = 'ON_TRACK';
+    outCar.surface = 'asphalt';
+    const s90 = ymSurf.samples[(ymSurf.startIdx + Math.round(ymSurf.sampleCount * 0.9)) % ymSurf.sampleCount];
+    outCar.x = s90.x;
+    outCar.y = s90.y;
+    outCar.z = s90.z;
+    outCar._cachedTrackQuery = null;
+    updateCarTiming(outCar, sessTiming, ymSurf, 1.0, 'racing', 'qualifying');
+    assert.equal(outCar.timing.isOutLap, true);
+
+    const s04 = ymSurf.samples[(ymSurf.startIdx + Math.round(ymSurf.sampleCount * 0.04)) % ymSurf.sampleCount];
+    outCar.x = s04.x;
+    outCar.y = s04.y;
+    outCar.z = s04.z;
+    outCar._cachedTrackQuery = null;
+    updateCarTiming(outCar, sessTiming, ymSurf, 0.5, 'racing', 'qualifying');
+    assert.equal(outCar.timing.isOutLap, false, 'Crossing S/F on track ends out-lap');
+    assert.equal(outCar.timing.lapStarted, true);
+    assert.equal(outCar.timing.currentLapTime, 0, 'Flying lap clock starts cleanly at 0');
+  }
+
+  // 4) RaceManager: getEffectiveTotalProgress su Giro 2+ & classifica Prove Libere
+  {
+    const lap2Car = {
+      timing: {
+        completedLaps: 1,
+        highestSectorReached: 0,
+        rawLapProgress: 0.98,
+        lapProgress: 0,
+      },
+    };
+    const eff = getEffectiveTotalProgress(lap2Car);
+    assert.ok(Math.abs(eff - 0.98) < 1e-6, `Lap 2 behind S/F must be 0.98, got ${eff}`);
+
+    const ymData = getTrackById('yas_marina_2026');
+    const mockWs = new WorldState(ymData);
+    mockWs.startSession({ mode: 'practice', withBots: true, trackId: 'yas_marina_2026', playerDriverId: 'leclerc' }, 'player_1');
+    const c1 = mockWs.getCar('player_1');
+    const bots = Object.values(mockWs.cars).filter((c) => c.id !== c1.id);
+    Object.values(mockWs.cars).forEach((c) => { c.timing.bestLapTime = null; });
+    bots[0].timing.bestLapTime = 84.12;
+    c1.timing.bestLapTime = 83.45;
+    updateRaceState(mockWs, 0.016, 'player_1');
+    assert.equal(mockWs.raceState.standings[0].id, c1.id, 'Fastest lap car is P1 in practice');
+    assert.equal(mockWs.raceState.standings[1].id, bots[0].id, '2nd fastest lap car is P2');
+    assert.equal(mockWs.raceState.standings[1].gapToLeader, '+0.670s', 'Practice gap is time delta');
+    assert.equal(mockWs.raceState.standings[2].gapToLeader, '--', 'No-time cars show -- at bottom');
+  }
+
+  // 5) PitLaneManager & QualifyingManager
+  {
+    assert.equal(MIN_PIT_RELEASE_INTERVAL_S, 3.0);
+    assert.equal(PIT_EXIT_GATE_INTERVAL_S, 3.0);
+
+    const ymData = getTrackById('yas_marina_2026');
+    const mockWs = new WorldState(ymData);
+    const ymSurf = mockWs.trackSurface;
+    mockWs.startQualifying({ mode: 'qualifying', trackId: 'yas_marina_2026', playerDriverId: 'leclerc' }, 'player_1');
+    const p1 = mockWs.getCar('player_1');
+    const garage = getCarPitGarage(ymSurf.pitLane, p1) || ymSurf.pitLane.garages[0];
+    p1.pitState = 'PIT_EXIT_LANE';
+    p1.pitBoxLeaveCooldown = 0;
+    p1.x = garage.pitStopPos.x;
+    p1.z = garage.pitStopPos.z;
+    p1.y = garage.pitStopPos.y ?? 0;
+    const captured = handleAutoPitBoxControl(
+      mockWs,
+      p1,
+      { forward: true },
+      ymSurf.pitLane,
+      ymSurf,
+      { inPitLane: true, zone: 'speed_zone', sMeters: garage.sCenterM },
+      garage,
+      0.016
+    );
+    assert.equal(captured, false, 'PIT_EXIT_LANE car must never be re-captured into AUTO_BOX_STOP');
+
+    // A 0:00 in Qualifica, PIT_EXIT_LANE non deve diventare PIT_ENTRY_LANE; e failsafe 45s in_lap
+    mockWs.qualifyingState.timeRemaining = 0;
+    updateQualifyingState(mockWs, 0.016, 'player_1');
+    assert.equal(p1.pitState, 'PIT_EXIT_LANE', '0:00 must not overwrite PIT_EXIT_LANE');
+    assert.equal(mockWs.qualifyingState.status, 'in_lap');
+    updateQualifyingState(mockWs, 45.1, 'player_1');
+    assert.equal(mockWs.qualifyingState.status, 'stage_complete', 'in_lap 45s failsafe finalizes stage');
+
+    // Per-player elimination isolation in multiplayer Q1
+    const qMp = createInitialQualifyingState(
+      Object.values(mockWs.cars).map((c) => c.driverId),
+      'leclerc',
+      ['player_1', 'player_2'],
+      ['leclerc', 'verstappen']
+    );
+    const mpWs = new WorldState(ymData);
+    mpWs.startQualifying(
+      {
+        mode: 'qualifying',
+        trackId: 'yas_marina_2026',
+        humanPlayers: [
+          { carId: 'player_1', driverId: 'leclerc' },
+          { carId: 'player_2', driverId: 'verstappen' },
+        ],
+      },
+      'player_1'
+    );
+    mpWs.qualifyingState = qMp;
+    const allCarList = Object.values(mpWs.cars);
+    for (let i = 0; i < allCarList.length; i++) {
+      const d = allCarList[i];
+      if (d.driverId === 'leclerc') d.timing.bestLapTime = 82.5;
+      else if (d.driverId === 'verstappen') d.timing.bestLapTime = 95.0; // bottom P22
+      else d.timing.bestLapTime = 84.0 + i * 0.25;
+    }
+    finalizeQualifyingStage(mpWs, 'player_1', { simulatePlayerIfMissing: false });
+    assert.equal(mpWs.qualifyingState.playerEliminated, false, 'P1 Leclerc qualified so playerEliminated=false');
+    assert.equal(isDriverEliminatedInQualifying(mpWs.qualifyingState, 'leclerc'), false);
+    assert.equal(isDriverEliminatedInQualifying(mpWs.qualifyingState, 'verstappen'), true, 'P2 Verstappen eliminated independently');
+  }
+
+  console.log('  PASS Step 5 24-Track Integrity, TrackRecords, Timing, Practice, Pit & Qualifying Checks');
+
+  console.log('\n--- Test Step 6: 24-Track Terrain Clearance, Water Safety, Barrier Offsets & Garage No-Helmet ---');
+  {
+    const garageSrc = fs.readFileSync(path.join(ROOT, 'src/rendering/GarageScene3D.js'), 'utf8');
+    assert.equal(garageSrc.includes('createDriverHelmetAssembly'), false, 'GarageScene3D must not import driver helmet');
+    assert.equal(garageSrc.includes('GarageHelmetDisplayPedestal'), false, 'GarageScene3D must not build helmet pedestal');
+    assert.equal(garageSrc.includes('helmetPedestalAssembly'), false, 'GarageScene3D must not retain helmet pedestal reference');
+
+    for (const trackData of CALENDAR_2026_TRACKS) {
+      const envPath = path.join(ROOT, 'public/assets/environment', `${trackData.id}.json`);
+      const envData = fs.existsSync(envPath) ? JSON.parse(fs.readFileSync(envPath, 'utf8')) : null;
+      const built = buildTrackMeshGroup(trackData, { maxAnisotropy: 4 });
+      if (envData) {
+        built.applyDemHeightGrid?.(envData.heightGrid || null, envData.water || null);
+      }
+
+      const ts = built.trackSurface;
+      let minTrackY = Infinity;
+      for (const s of ts.samples) {
+        if ((s.y ?? 0) < minTrackY) minTrackY = s.y ?? 0;
+        assert.ok(
+          Number.isFinite(s.leftBarrierOffset) && s.leftBarrierOffset >= s.halfWidth + 0.12,
+          `${trackData.id} leftBarrierOffset valid (>= halfWidth + 0.12)`
+        );
+        assert.ok(
+          Number.isFinite(s.rightBarrierOffset) && s.rightBarrierOffset >= s.halfWidth + 0.12,
+          `${trackData.id} rightBarrierOffset valid (>= halfWidth + 0.12)`
+        );
+      }
+
+      if (Array.isArray(envData?.water?.polygons)) {
+        const validPolys = filterValidWaterPolygons(envData.water.polygons, ts);
+        if (trackData.id === 'montreal_2026') {
+          assert.ok(
+            validPolys.length < envData.water.polygons.length,
+            'Montreal giant track-covering polygon must be filtered out'
+          );
+        }
+        for (const wp of validPolys) {
+          const wy = resolveWaterPolygonY(wp, ts, minTrackY);
+          assert.ok(wy <= minTrackY - 0.5, `${trackData.id} water level ${wy.toFixed(2)} must stay <= minTrackY - 0.5`);
+          if (trackData.id === 'zandvoort_2026') {
+            assert.ok(wy <= -3.25, `Zandvoort North Sea level ${wy.toFixed(2)} must be <= -3.25`);
+          }
+        }
+      }
+
+      const grassMesh = built.group.children.find((c) => Number.isFinite(c?.userData?.terrainSegs));
+      assert.ok(grassMesh, `${trackData.id} must have terrain mesh`);
+
+      const step = Math.max(1, Math.floor(ts.sampleCount / 140));
+      for (let i = 0; i < ts.sampleCount; i += step) {
+        const s = ts.samples[i];
+        const gh = evaluateGrassMeshHeightAt(grassMesh, s.x, s.z);
+        assert.ok(
+          gh === null || gh <= (s.y ?? 0) - 0.10,
+          `${trackData.id} sample ${i} terrain height ${gh?.toFixed(3)} pokes asphalt (${(s.y ?? 0).toFixed(3)})`
+        );
+      }
+
+      const pitSamples = ts.pitLane?.samples || [];
+      const pitStep = Math.max(1, Math.floor(pitSamples.length / 40));
+      for (let i = 0; i < pitSamples.length; i += pitStep) {
+        const ps = pitSamples[i];
+        if (ps.isCoveredTunnel) continue;
+        const gh = evaluateGrassMeshHeightAt(grassMesh, ps.x, ps.z);
+        assert.ok(
+          gh === null || gh <= (ps.y ?? 0) - 0.10,
+          `${trackData.id} pit sample ${i} terrain height ${gh?.toFixed(3)} pokes pit lane (${(ps.y ?? 0).toFixed(3)})`
+        );
+      }
+
+      built.disposePbr();
+    }
+  }
+
+  console.log('  PASS Step 6 24-Track Terrain Clearance, Water Safety, Barrier Offsets & Garage No-Helmet');
   console.log('\nALL TESTS PASSED!');
 }
 

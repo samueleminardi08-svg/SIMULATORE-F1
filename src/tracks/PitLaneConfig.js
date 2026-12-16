@@ -140,8 +140,8 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
     lengthMeters: 365,
     side: 'left',
     lateralOffsetMeters: 16.0,
-    entryStartM: -190,
-    speedStartM: -140,
+    entryStartM: -220,
+    speedStartM: -165,
     speedEndM: 70,
     exitEndM: 125,
   },
@@ -152,8 +152,8 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
     lengthMeters: 380,
     side: 'right',
     lateralOffsetMeters: 17.0,
-    entryStartM: -175,
-    speedStartM: -125,
+    entryStartM: -220,
+    speedStartM: -165,
     speedEndM: 95,
     exitEndM: 155,
   },
@@ -170,9 +170,9 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
     lengthMeters: 305,
     side: 'right',
     lateralOffsetMeters: 13.5,
-    // Lungo Boulevard Albert 1er (-145..+95 m rispetto alla linea di partenza prima di Sainte Dévote)
-    entryStartM: -195,
-    speedStartM: -145,
+    // Lungo Boulevard Albert 1er (-165..+95 m rispetto alla linea di partenza prima di Sainte Dévote)
+    entryStartM: -220,
+    speedStartM: -165,
     speedEndM: 95,
     exitEndM: 145,
   },
@@ -330,8 +330,8 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
     lengthMeters: 370,
     side: 'right',
     lateralOffsetMeters: 18.0,
-    entryStartM: -155,
-    speedStartM: -105,
+    entryStartM: -220,
+    speedStartM: -165,
     speedEndM: 135,
     exitEndM: 195,
   },
@@ -384,15 +384,24 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
     lateralOffsetMeters: 18.0,
     entryStartM: -220,
     speedStartM: -165,
-    speedEndM: 65,
-    exitEndM: 220,
+    speedEndM: 80,
+    exitEndM: 435,
     exitTunnel: {
-      startS: 72,
-      endS: 192,
-      maxDepthM: 5.4,
-      widthM: 7.2,
-      ceilingHeightM: 4.2,
-      curveBias: 0.35,
+      mode: 'underpass_turn1',
+      startS: 94,
+      coveredStartS: 170,
+      coveredEndS: 322,
+      endS: 386,
+      maxDepthM: 5.6,
+      widthM: 7.4,
+      ceilingHeightM: 4.15,
+      curveBias: 0.0,
+      waypoints: [
+        [155, -36],
+        [206, -44],
+        [237, -70],
+        [243, -109],
+      ],
     },
   },
 };
@@ -408,6 +417,13 @@ export function getPitLaneConfig(trackId) {
       : DEFAULT_PIT_LANE_SPEC;
   return {
     ...src,
-    exitTunnel: src.exitTunnel ? { ...src.exitTunnel } : null,
+    exitTunnel: src.exitTunnel
+      ? {
+          ...src.exitTunnel,
+          waypoints: src.exitTunnel.waypoints
+            ? src.exitTunnel.waypoints.map((p) => [...p])
+            : undefined,
+        }
+      : null,
   };
 }

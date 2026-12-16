@@ -29,8 +29,8 @@ import {
   wrapAngleRad,
 } from '../utils/math.js';
 
-export const MIN_PIT_RELEASE_INTERVAL_S = 10.0;
-export const PIT_EXIT_GATE_INTERVAL_S = 10.0;
+export const MIN_PIT_RELEASE_INTERVAL_S = 3.0;
+export const PIT_EXIT_GATE_INTERVAL_S = 3.0;
 export const PIT_QUEUE_BUMPER_GAP_M = 2.0;
 export const PIT_QUEUE_CENTER_SPACING_M =
   (CAR_PHYSICS_CONFIG.carLength ?? 5.32) + PIT_QUEUE_BUMPER_GAP_M; // ~7.32 m centro-centro (~2.0 m muso-alettone)
@@ -205,7 +205,7 @@ export function evaluatePitReleaseSafety(worldState, car) {
   }
 
   const stall = getCarPitStall(pitLane, car);
-  const myS = stall ? stall.sMeters : queryPitLane(pitLane, car.x, car.z).sMeters;
+  const myS = stall ? stall.sMeters : queryPitLane(pitLane, car.x, car.z, null, car.y ?? null).sMeters;
 
   for (const other of Object.values(worldState.cars || {})) {
     if (!other || other.id === car.id) continue;
@@ -229,7 +229,7 @@ export function evaluatePitReleaseSafety(worldState, car) {
       continue;
     }
 
-    const opq = queryPitLane(pitLane, other.x, other.z);
+    const opq = queryPitLane(pitLane, other.x, other.z, null, other.y ?? null);
     if (!opq.inPitLane || opq.inGarage) continue;
 
     const signedAhead = opq.sMeters - myS;
@@ -432,7 +432,7 @@ export function quickReturnCarToPitEntry(worldState, carId) {
   }
   worldState.pitGuideActive = true;
 
-  const q = queryTrackSurface(worldState.trackSurface, car.x, car.z, entrySample.trackSampleIndex);
+  const q = queryTrackSurface(worldState.trackSurface, car.x, car.z, entrySample.trackSampleIndex, car.y ?? null);
   car.trackSampleIndex = q.sampleIndex;
   return true;
 }
@@ -505,7 +505,7 @@ function stepGarageBezierTrajectory(car, trackSurface, pitLane, dt) {
   car.wheelRotation += wheelDelta;
   car.frontWheelRotation += wheelDelta;
 
-  const postQ = queryTrackSurface(trackSurface, car.x, car.z, car.trackSampleIndex);
+  const postQ = queryTrackSurface(trackSurface, car.x, car.z, car.trackSampleIndex, car.y ?? null);
   car.trackSampleIndex = postQ.sampleIndex;
 
   return a.elapsed >= a.duration - 1e-5;
@@ -519,7 +519,7 @@ function stepGarageBezierTrajectory(car, trackSurface, pitLane, dt) {
  */
 function stepPitQueueAutoPilot(car, pitLane, trackSurface, stopS, targetMaxSpeedMs, dt, lockControls = true) {
   const cfg = CAR_PHYSICS_CONFIG;
-  const pq = queryPitLane(pitLane, car.x, car.z, car.teamId);
+  const pq = queryPitLane(pitLane, car.x, car.z, car.teamId, car.y ?? null);
   if (!pq.sample) return;
 
   const distToStop = stopS - pq.sMeters;
@@ -598,7 +598,7 @@ function stepPitQueueAutoPilot(car, pitLane, trackSurface, stopS, targetMaxSpeed
   car.wheelRotation += wheelDelta;
   car.frontWheelRotation += wheelDelta;
 
-  const postQ = queryTrackSurface(trackSurface, car.x, car.z, car.trackSampleIndex);
+  const postQ = queryTrackSurface(trackSurface, car.x, car.z, car.trackSampleIndex, car.y ?? null);
   car.trackSampleIndex = postQ.sampleIndex;
 }
 
@@ -703,6 +703,22 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
         car.pitExitCleared = !isQualiRunning;
         car.pitControlsLocked = false;
         car.pitBoxLeaveCooldown = 6.5; // Evita ri-cattura sul rettangolo del proprio box appena usciti
+        if (worldState.raceState?.mode === 'qualifying' && car.timing) {
+          car.timing.isOutLap = true;
+          car.timing.lapStarted = false;
+          car.timing.currentLapTime = 0;
+          car.timing.sectorStartTime = 0;
+          car.timing.currentSectorIndex = 0;
+          car.timing.highestSectorReached = 0;
+          car.timing.currentLapInvalidated = false;
+          car.timing.nextLapInvalidated = false;
+          car.timing.liveDelta = 0;
+          for (let s = 0; s < car.timing.currentSectorStatuses.length; s++) {
+            car.timing.currentSectorStatuses[s] = 'pending';
+            car.timing.currentSectorTimes[s] = null;
+            car.timing.currentLapSplits[s] = null;
+          }
+        }
       }
       handledCars.add(carId);
       continue;
@@ -855,7 +871,7 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
     }
 
     // 5. Transizione PIT_EXIT_LANE / PIT_ENTRY_LANE -> ON_TRACK una volta fuori dalla pit lane
-    const pq = queryPitLane(pitLane, car.x, car.z, car.teamId);
+    const pq = queryPitLane(pitLane, car.x, car.z, car.teamId, car.y ?? null);
     if (car.pitState === 'PIT_EXIT_LANE') {
       if (!pq.inPitLane) {
         car.pitState = 'ON_TRACK';
@@ -895,7 +911,10 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
       isQualiReturning &&
       !car.isBot &&
       garage &&
-      (car.pitState === 'IN_LAP' || car.pitState === 'PIT_ENTRY_LANE' || car.pitState === 'ON_TRACK')
+      (car.pitState === 'IN_LAP' ||
+        car.pitState === 'PIT_ENTRY_LANE' ||
+        car.pitState === 'ON_TRACK' ||
+        car.pitState === 'IN_PIT_BOX')
     ) {
       if (pq.inPitLane && pq.zone === 'speed_zone') {
         car.pitState = 'PIT_ENTRY_LANE';
@@ -924,17 +943,18 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
     const queue = [];
     for (const car of Object.values(worldState.cars)) {
       if (car.pitState !== 'PIT_EXIT_LANE' || car.pitExitCleared) continue;
-      const pq = queryPitLane(pitLane, car.x, car.z, car.teamId);
+      const pq = queryPitLane(pitLane, car.x, car.z, car.teamId, car.y ?? null);
       if (pq.inPitLane && pq.sMeters <= pitLane.speedEndM + 4.0) {
         queue.push({ car, sMeters: pq.sMeters });
       }
     }
     queue.sort((a, b) => b.sMeters - a.sMeters);
 
-    // Rilascia la vettura di testa al semaforo di uscita pit lane se sono passati >= 10.0s dall'ultima uscita
+    // Rilascia la vettura di testa al semaforo di uscita pit lane se sono passati >= 3.0s dall'ultima uscita
     if (queue.length > 0) {
       const lead = queue[0];
       if (lead.sMeters >= gateS - 9.5 && exitWaitS <= 1e-4) {
+        lead.car.pitExitQueueStallTimer = 0;
         const wasAutoQueued = Boolean(lead.car.pitQueueAutoActive);
         lead.car.pitExitCleared = true;
         lead.car.pitExitGateHold = false;
@@ -951,6 +971,41 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
           (worldState.pitLaneState.pitExitReleaseSeq ?? 0) + 1;
         queue.shift();
         exitWaitS = PIT_EXIT_GATE_INTERVAL_S;
+      } else if (
+        exitWaitS <= 1e-4 &&
+        lead.sMeters < gateS - 9.5 &&
+        Math.abs(lead.car.forwardSpeed ?? 0) < 0.8
+      ) {
+        lead.car.pitExitQueueStallTimer = (lead.car.pitExitQueueStallTimer ?? 0) + dt;
+        if (lead.car.pitExitQueueStallTimer >= 5.0) {
+          lead.car.pitExitQueueStallTimer = 0;
+          lead.car.pitExitCleared = true;
+          lead.car.pitExitGateHold = false;
+          lead.car.pitExitGateMaxSpeedMs = null;
+          lead.car.pitQueuePosition = 0;
+          lead.car.pitQueueAutoActive = false;
+          lead.car.pitControlsLocked = false;
+          if (lead.car.isBot) {
+            const nudgeSample = findPitSampleAtS(
+              pitLane,
+              Math.min(pitLane.exitEndM, lead.sMeters + 2.0)
+            );
+            if (nudgeSample) {
+              lead.car.x = nudgeSample.x;
+              lead.car.z = nudgeSample.z;
+              lead.car.y = nudgeSample.y ?? lead.car.y ?? 0;
+              lead.car.heading = Math.atan2(nudgeSample.tx, nudgeSample.tz);
+              lead.car.vx = nudgeSample.tx * 6.0;
+              lead.car.vz = nudgeSample.tz * 6.0;
+              lead.car.forwardSpeed = 6.0;
+              lead.car.lateralSpeed = 0;
+              lead.car.speed = 6.0;
+            }
+          }
+          queue.shift();
+        }
+      } else {
+        lead.car.pitExitQueueStallTimer = 0;
       }
     }
 
@@ -1022,7 +1077,7 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
           input?.right ||
           Math.abs(input?.analogSteer ?? 0) > 0.05
       );
-      const pq = queryPitLane(pitLane, car.x, car.z, car.teamId);
+      const pq = queryPitLane(pitLane, car.x, car.z, car.teamId, car.y ?? null);
       if (userTouchedControls || !pq.inPitLane || pq.sMeters >= pitLane.exitEndM - 4.0) {
         car.pitExitAutoLaunch = false;
         car.pitControlsLocked = false;
@@ -1090,23 +1145,25 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
         speedLimitKmh: pitLane.speedLimitKmh,
       };
     } else if ((localCar.pitQueuePosition ?? 0) > 1) {
+      const gateWaitLabel = Math.round(PIT_EXIT_GATE_INTERVAL_S);
       worldState.pitReleaseStatus = {
         visible: true,
         isGreen: false,
         reason: 'PIT_EXIT_QUEUE',
         waitSeconds: exitWaitS,
         label: localCar.pitQueueAutoActive
-          ? `CODA AUTO (${localCar.pitQueuePosition}° IN FILA • 2m) — RILASCIO 10s`
-          : `CODA PIT LANE (${localCar.pitQueuePosition}° IN FILA) — RILASCIO 10s`,
+          ? `CODA AUTO (${localCar.pitQueuePosition}° IN FILA • 2m) — RILASCIO ${gateWaitLabel}s`
+          : `CODA PIT LANE (${localCar.pitQueuePosition}° IN FILA) — RILASCIO ${gateWaitLabel}s`,
         speedLimitKmh: pitLane.speedLimitKmh,
       };
     } else if (exitWaitS > 0.05) {
+      const gateWaitLabel = Math.round(PIT_EXIT_GATE_INTERVAL_S);
       worldState.pitReleaseStatus = {
         visible: true,
         isGreen: false,
         reason: 'PIT_EXIT_LIGHT',
         waitSeconds: exitWaitS,
-        label: 'SEMAFORO USCITA PIT — ATTENDI 10s',
+        label: `SEMAFORO USCITA PIT — ATTENDI ${gateWaitLabel}s`,
         speedLimitKmh: pitLane.speedLimitKmh,
       };
     } else {
@@ -1274,7 +1331,9 @@ export function handleAutoPitBoxControl(car, input, dt, trackSurface, pitQuery, 
       car.x,
       car.z,
       car.trackSampleIndex,
-      car._cachedTrackQuery || (car._cachedTrackQuery = {})
+      car._cachedTrackQuery || (car._cachedTrackQuery = {}),
+      null,
+      car.y ?? null
     );
     car.trackSampleIndex = postQ.sampleIndex;
     return true;
@@ -1298,6 +1357,22 @@ export function handleAutoPitBoxControl(car, input, dt, trackSurface, pitQuery, 
       car.pitState = 'PIT_EXIT_LANE';
       car.pitControlsLocked = false;
       car.pitBoxLeaveCooldown = 5.5;
+      if (worldState.raceState?.mode === 'qualifying' && car.timing) {
+        car.timing.isOutLap = true;
+        car.timing.lapStarted = false;
+        car.timing.currentLapTime = 0;
+        car.timing.sectorStartTime = 0;
+        car.timing.currentSectorIndex = 0;
+        car.timing.highestSectorReached = 0;
+        car.timing.currentLapInvalidated = false;
+        car.timing.nextLapInvalidated = false;
+        car.timing.liveDelta = 0;
+        for (let s = 0; s < car.timing.currentSectorStatuses.length; s++) {
+          car.timing.currentSectorStatuses[s] = 'pending';
+          car.timing.currentSectorTimes[s] = null;
+          car.timing.currentLapSplits[s] = null;
+        }
+      }
       return false;
     }
 
@@ -1331,6 +1406,7 @@ export function handleAutoPitBoxControl(car, input, dt, trackSurface, pitQuery, 
     car.pitBoxLeaveCooldown <= 0 &&
     car.pitState !== 'IN_GARAGE' &&
     car.pitState !== 'EXITING_GARAGE' &&
+    car.pitState !== 'PIT_EXIT_LANE' &&
     car.pitState !== 'AUTO_PARKING' &&
     car.pitState !== 'PARKED_STAGE_END'
   ) {

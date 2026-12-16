@@ -21,13 +21,18 @@ import {
   refreshTrackAsphaltMask,
 } from '../rendering/AsphaltSheenAndWet.js';
 import { buildPitArchitecture3D } from './PitArchitecture3D.js';
-import { isInsidePitFootprint } from './PitLaneGeometry.js';
+import { getPitSampleWorldXZ, isInsidePitFootprint } from './PitLaneGeometry.js';
 import { getTrackBiomeConfig } from './TrackBiomes.js';
 import { getCachedRealEnvironmentData, loadRealEnvironmentData } from './RealEnvironmentLoader.js';
 import { buildTrackProps3D, upgradeStartGantryPBR } from './TrackProps3D.js';
 import { createTrackSurface, queryTrackSurface, sampleTerrainHeight } from './TrackSurface.js';
 import { getTrackVisualStyle } from './TrackVisualStyles.js';
-import { buildTrackWater3D } from './TrackWater3D.js';
+import {
+  buildTrackWater3D,
+  filterValidWaterPolygons,
+  pointInWaterPolygon,
+  resolveWaterPolygonY,
+} from './TrackWater3D.js';
 import { buildTrackLandmarks3D } from './TrackLandmarks3D.js';
 
 function configureTrackTexture(texture, maxAnisotropy = 16, { repeatX, repeatY, wrapS, wrapT } = {}) {
@@ -730,14 +735,18 @@ function buildRoadSubstructureGeometry(samples, trackSurface, defaultBarrierHalf
   if (pitLane?.samples?.length >= 4) {
     const pSamples = pitLane.samples;
     const pSide = pitLane.sideSign;
-    const baseVertOffset = positions.length / 3;
+    let baseVertOffset = positions.length / 3;
+    let inRun = false;
     for (let i = 0; i < pSamples.length; i++) {
       const ps = pSamples[i];
+      if (ps.inTunnel) {
+        inRun = false;
+        baseVertOffset = positions.length / 3;
+        continue;
+      }
       const outOff = (ps.outerBarrierOffset ?? ps.outerEdge ?? 20) + 0.42;
-      const wx = ps.trackX + ps.trackNx * pSide * outOff;
-      const wz = ps.trackZ + ps.trackNz * pSide * outOff;
-      const bx = ps.trackX + ps.trackNx * pSide * (outOff + 0.85);
-      const bz = ps.trackZ + ps.trackNz * pSide * (outOff + 0.85);
+      const [wx, wz] = getPitSampleWorldXZ(ps, pSide, outOff);
+      const [bx, bz] = getPitSampleWorldXZ(ps, pSide, outOff + 0.85);
       const roadY = ps.y ?? 0;
       const groundY = sampleTerrainHeight(trackSurface, wx, wz);
       const botY = Math.min(groundY - 4.0, roadY - 2.4);
@@ -747,17 +756,18 @@ function buildRoadSubstructureGeometry(samples, trackSurface, defaultBarrierHalf
       uvs.push(u, 0);
       uvs.push(u, Math.max(1.0, (roadY - botY) / 4.0));
 
-      if (i < pSamples.length - 1) {
-        const b = baseVertOffset + i * 2;
-        const n = b + 2;
+      if (inRun) {
+        const curV = positions.length / 3 - 2;
+        const prevV = curV - 2;
         if (pSide > 0) {
-          indices.push(b + 0, n + 0, b + 1);
-          indices.push(b + 1, n + 0, n + 1);
+          indices.push(prevV + 0, curV + 0, prevV + 1);
+          indices.push(prevV + 1, curV + 0, curV + 1);
         } else {
-          indices.push(b + 0, b + 1, n + 0);
-          indices.push(b + 1, n + 1, n + 0);
+          indices.push(prevV + 0, prevV + 1, curV + 0);
+          indices.push(prevV + 1, curV + 1, curV + 0);
         }
       }
+      inRun = true;
     }
   }
 
@@ -1114,10 +1124,8 @@ function buildOpenPitRibbon(pitSamples, sideSign, innerFn, outerFn, yOffset = 0.
     const outOff = outerFn(s, i);
     const y = (s.y ?? 0) + yOffset;
 
-    const ix = s.trackX + s.trackNx * sideSign * inOff;
-    const iz = s.trackZ + s.trackNz * sideSign * inOff;
-    const ox = s.trackX + s.trackNx * sideSign * outOff;
-    const oz = s.trackZ + s.trackNz * sideSign * outOff;
+    const [ix, iz] = getPitSampleWorldXZ(s, sideSign, inOff);
+    const [ox, oz] = getPitSampleWorldXZ(s, sideSign, outOff);
 
     // Orientamento triangoli coerente con normale +Y indipendentemente da sideSign (+1 o -1)
     if (sideSign > 0) {
@@ -1179,10 +1187,8 @@ function buildOpenPitWallGeometry(
     const baseY = s.y ?? 0;
     const u = (sideSign > 0 ? 1 : -1) * (s.pitArcDist / Math.max(1e-3, uDivisor));
 
-    const ix = s.trackX + s.trackNx * sideSign * inOff;
-    const iz = s.trackZ + s.trackNz * sideSign * inOff;
-    const ox = s.trackX + s.trackNx * sideSign * outOff;
-    const oz = s.trackZ + s.trackNz * sideSign * outOff;
+    const [ix, iz] = getPitSampleWorldXZ(s, sideSign, inOff);
+    const [ox, oz] = getPitSampleWorldXZ(s, sideSign, outOff);
 
     positions.push(ix, baseY, iz);          // 0: inner bottom
     positions.push(ix, baseY + height, iz); // 1: inner top
@@ -1250,7 +1256,12 @@ function buildPitLaneMeshGroup(trackSurface, biome, sharedBarrierMat, maxAnisotr
   const pitAsphaltGeo = buildOpenPitRibbon(
     samples,
     sideSign,
-    (s) => (s.zone === 'speed_zone' ? s.pitWallOuter - 0.1 : Math.max(s.trackHalfWidth - 0.25, s.innerEdge)),
+    (s) =>
+      s.zone === 'speed_zone'
+        ? s.pitWallOuter - 0.1
+        : s.isCustomExitSpline
+          ? s.innerEdge - (s.inTunnel ? 0.12 : 0.05)
+          : Math.max(s.trackHalfWidth - 0.25, s.innerEdge),
     (s) => (s.zone === 'speed_zone' ? s.garageFront + 0.35 : s.outerEdge + 0.2),
     0.022,
     { uTileMeters: 6.0, vTileMeters: 8.0 }
@@ -1825,15 +1836,48 @@ function sampleRawTerrainGrid(trackSurface, x, z) {
   return (h00 + (h10 - h00) * fx) * (1 - fz) + (h01 + (h11 - h01) * fx) * fz;
 }
 
-function sculptGrassGeometry(grassGeo, trackSurface, centerX, centerZ, planeWidth, planeHeight, segs = 240) {
+function sculptGrassGeometry(
+  grassGeo,
+  trackSurface,
+  centerX,
+  centerZ,
+  planeWidth,
+  planeHeight,
+  segs = 280,
+  waterEnv = null
+) {
   const posAttr = grassGeo.getAttribute('position');
   if (!posAttr) return;
   const samples = trackSurface.samples || [];
   const sampleCount = samples.length;
   const kerbW = trackSurface.kerbWidth ?? 1.4;
   const isOverpass = computeOverpassMask(samples);
-  const step = Math.max(1, Math.floor(sampleCount / 800));
+  const step = Math.max(1, Math.floor(sampleCount / 1200));
   const cols = segs + 1;
+
+  const validWaterPolys = filterValidWaterPolygons(waterEnv, trackSurface).map((poly) => {
+    const pts = poly.points;
+    let wMinX = Infinity;
+    let wMaxX = -Infinity;
+    let wMinZ = Infinity;
+    let wMaxZ = -Infinity;
+    for (let k = 0; k < pts.length; k++) {
+      const px = pts[k][0];
+      const pz = pts[k][1];
+      if (px < wMinX) wMinX = px;
+      if (px > wMaxX) wMaxX = px;
+      if (pz < wMinZ) wMinZ = pz;
+      if (pz > wMaxZ) wMaxZ = pz;
+    }
+    return {
+      points: pts,
+      minX: wMinX,
+      maxX: wMaxX,
+      minZ: wMinZ,
+      maxZ: wMaxZ,
+      y: resolveWaterPolygonY(poly, waterEnv, trackSurface),
+    };
+  });
 
   for (let i = 0; i < posAttr.count; i++) {
     const wx = centerX + posAttr.getX(i);
@@ -1864,25 +1908,42 @@ function sculptGrassGeometry(grassGeo, trackSurface, centerX, centerZ, planeWidt
     const dist = Math.sqrt(useLow ? bestLowDistSq : bestDistSq);
     const roadY = refS?.y ?? 0;
     const hw = refS?.halfWidth ?? trackSurface.halfTrackWidth ?? 7.0;
-    const roadCorridor = hw + kerbW + 3.2;
+    const maxBar = Math.max(
+      refS?.leftBarrierOffset ?? trackSurface.barrierHalfWidth ?? hw + kerbW + 3.0,
+      refS?.rightBarrierOffset ?? trackSurface.barrierHalfWidth ?? hw + kerbW + 3.0
+    );
+    const roadCorridor = Math.max(hw + kerbW + 3.5, maxBar + 0.8);
     const inPit = isInsidePitFootprint(trackSurface.pitLane, wx, wz, 6.0);
 
     let y;
     if (inPit || dist <= roadCorridor) {
-      y = roadY - 0.35;
-    } else if (dist <= 42) {
-      y = roadY - 0.06;
+      y = roadY - 0.72;
+    } else if (dist <= 56) {
+      y = roadY - 0.08;
     } else {
       const demY = sampleRawTerrainGrid(trackSurface, wx, wz);
-      const t = Math.min(1, (dist - 42) / 68);
+      const t = Math.min(1, (dist - 56) / 68);
       const w = t * t * (3 - 2 * t);
-      y = (roadY - 0.06) * (1 - w) + demY * w;
+      y = (roadY - 0.08) * (1 - w) + demY * w;
     }
+
+    // Scava i bacini d'acqua reali (laghi, porti, baie) solo fuori dal corridoio strada/pit
+    if (validWaterPolys.length > 0 && !inPit && dist > roadCorridor + 2.5) {
+      for (let wi = 0; wi < validWaterPolys.length; wi++) {
+        const wp = validWaterPolys[wi];
+        if (wx < wp.minX || wx > wp.maxX || wz < wp.minZ || wz > wp.maxZ) continue;
+        if (pointInWaterPolygon(wx, wz, wp.points)) {
+          y = Math.min(y, wp.y - 2.2);
+          break;
+        }
+      }
+    }
+
     posAttr.setY(i, y);
   }
 
   // Passaggio matematico anti-sovrapposizione: ogni cella della griglia attraversata da asfalto/cordoli/runoff/pit
-  // ha tutti e 4 i vertici <= quota pavimentazione - 0.14m (impossibile che un triangolo buchi la strada).
+  // ha i suoi vertici <= quota pavimentazione - 0.55m (impossibile che un triangolo buchi la strada o z-fighti da lontano).
   const minX = centerX - planeWidth * 0.5;
   const maxX = centerX + planeWidth * 0.5;
   const minZ = centerZ - planeHeight * 0.5;
@@ -1890,14 +1951,18 @@ function sculptGrassGeometry(grassGeo, trackSurface, centerX, centerZ, planeWidt
   const cellW = planeWidth / segs;
   const cellH = planeHeight / segs;
 
-  const clampCellAt = (px, pz, maxAllowedY) => {
+  const clampCellAt = (px, pz, maxAllowedY, radiusCells = 1) => {
     const fx = (px - minX) / cellW;
     const fz = (pz - minZ) / cellH;
     const c0 = Math.max(0, Math.min(segs - 1, Math.floor(fx)));
     const r0 = Math.max(0, Math.min(segs - 1, Math.floor(fz)));
-    for (let dr = 0; dr <= 1; dr++) {
-      for (let dc = 0; dc <= 1; dc++) {
-        const idx = (r0 + dr) * cols + (c0 + dc);
+    const rMin = Math.max(0, r0 - radiusCells);
+    const rMax = Math.min(segs, r0 + 1 + radiusCells);
+    const cMin = Math.max(0, c0 - radiusCells);
+    const cMax = Math.min(segs, c0 + 1 + radiusCells);
+    for (let r = rMin; r <= rMax; r++) {
+      for (let c = cMin; c <= cMax; c++) {
+        const idx = r * cols + c;
         if (idx >= 0 && idx < posAttr.count) {
           const curY = posAttr.getY(idx);
           if (curY > maxAllowedY) {
@@ -1911,25 +1976,58 @@ function sculptGrassGeometry(grassGeo, trackSurface, centerX, centerZ, planeWidt
   for (let i = 0; i < sampleCount; i++) {
     const s = samples[i];
     const hw = (s.halfWidth ?? trackSurface.halfTrackWidth ?? 7.0) + kerbW + 2.4;
-    const sy = (s.y ?? 0) - 0.14;
-    clampCellAt(s.x, s.z, sy);
-    clampCellAt(s.x + s.nx * hw, s.z + s.nz * hw, sy);
-    clampCellAt(s.x - s.nx * hw, s.z - s.nz * hw, sy);
+    const sy = (s.y ?? 0) - 0.55;
     const barL = s.leftBarrierOffset ?? trackSurface.barrierHalfWidth;
     const barR = s.rightBarrierOffset ?? trackSurface.barrierHalfWidth;
-    if (barL > hw) clampCellAt(s.x + s.nx * barL, s.z + s.nz * barL, sy);
-    if (barR > hw) clampCellAt(s.x - s.nx * barR, s.z - s.nz * barR, sy);
+    clampCellAt(s.x, s.z, sy, 1);
+    clampCellAt(s.x + s.nx * hw, s.z + s.nz * hw, sy, 1);
+    clampCellAt(s.x - s.nx * hw, s.z - s.nz * hw, sy, 1);
+    if (barL > hw) {
+      const midL = (hw + barL) * 0.5;
+      clampCellAt(s.x + s.nx * midL, s.z + s.nz * midL, sy, 1);
+      clampCellAt(s.x + s.nx * barL, s.z + s.nz * barL, sy, 1);
+    }
+    if (barR > hw) {
+      const midR = (hw + barR) * 0.5;
+      clampCellAt(s.x - s.nx * midR, s.z - s.nz * midR, sy, 1);
+      clampCellAt(s.x - s.nx * barR, s.z - s.nz * barR, sy, 1);
+    }
   }
 
   const pitSamples = trackSurface.pitLane?.samples || [];
-  const tunnelClampHalf = (trackSurface.pitLane?.exitTunnel?.widthM ?? 7.2) * 0.55 + 1.0;
+  const pSide = trackSurface.pitLane?.sideSign ?? 1;
   for (let i = 0; i < pitSamples.length; i++) {
     const ps = pitSamples[i];
-    const py = (ps.y ?? 0) - 0.14;
-    const clampSpan = ps.inTunnel ? tunnelClampHalf : 14;
-    clampCellAt(ps.x, ps.z, py);
-    clampCellAt(ps.x + (ps.nx ?? 0) * clampSpan, ps.z + (ps.nz ?? 0) * clampSpan, py);
-    clampCellAt(ps.x - (ps.nx ?? 0) * clampSpan, ps.z - (ps.nz ?? 0) * clampSpan, py);
+    // Sul tratto coperto sotto Curva 1, scava solo 2 campioni dentro le bocche dei portali
+    // (coperti dal TopDeck) così il terreno/asfalto sopra Curva 1 rimane 100% integro e i portali sono liberi.
+    const nearPortalMouth =
+      ps.isCoveredTunnel &&
+      ((i >= 2 && !pitSamples[i - 1]?.isCoveredTunnel) ||
+        (i >= 3 && !pitSamples[i - 2]?.isCoveredTunnel) ||
+        (i + 1 < pitSamples.length && !pitSamples[i + 1]?.isCoveredTunnel) ||
+        (i + 2 < pitSamples.length && !pitSamples[i + 2]?.isCoveredTunnel));
+    if (ps.isCoveredTunnel && !nearPortalMouth) continue;
+
+    const py = (ps.y ?? 0) - 0.55;
+    const rCells = nearPortalMouth ? 0 : 1;
+    if (ps.inTunnel) {
+      const midOff = (ps.innerEdge + ps.outerBarrierOffset) * 0.5;
+      const span = Math.max(2.6, (ps.outerBarrierOffset - ps.innerEdge) * 0.5 + 1.0);
+      const [cx, cz] = getPitSampleWorldXZ(ps, pSide, midOff);
+      const [lx, lz] = getPitSampleWorldXZ(ps, pSide, midOff + span);
+      const [rx, rz] = getPitSampleWorldXZ(ps, pSide, midOff - span);
+      clampCellAt(cx, cz, py, rCells);
+      clampCellAt(lx, lz, py, rCells);
+      clampCellAt(rx, rz, py, rCells);
+    } else {
+      const midOff = ps.fastLaneCenter ?? 14;
+      const [cx, cz] = getPitSampleWorldXZ(ps, pSide, midOff);
+      const nx = ps.isCustomExitSpline ? ps.nx : ps.trackNx;
+      const nz = ps.isCustomExitSpline ? ps.nz : ps.trackNz;
+      clampCellAt(cx, cz, py, 1);
+      clampCellAt(cx + (nx ?? 0) * 10, cz + (nz ?? 0) * 10, py, 1);
+      clampCellAt(cx - (nx ?? 0) * 10, cz - (nz ?? 0) * 10, py, 1);
+    }
   }
 
   // Salva la griglia esatta scolpita su trackSurface come Single Source of Truth per TrackProps3D & Landmarks
@@ -2060,7 +2158,7 @@ export function buildTrackMeshGroup(trackData, options = {}) {
   const groundRepeatX = Math.max(8, Math.round(planeWidth / biome.groundTileMeters));
   const groundRepeatY = Math.max(8, Math.round(planeHeight / biome.groundTileMeters));
 
-  const TERRAIN_SEGS = 240;
+  const TERRAIN_SEGS = 280;
   trackSurface.terrainHeightGrid = buildInitialTerrainGrid(
     trackSurface,
     centerX,
@@ -2076,7 +2174,16 @@ export function buildTrackMeshGroup(trackData, options = {}) {
 
   const grassGeo = new THREE.PlaneGeometry(planeWidth, planeHeight, TERRAIN_SEGS, TERRAIN_SEGS);
   grassGeo.rotateX(-Math.PI / 2);
-  sculptGrassGeometry(grassGeo, trackSurface, centerX, centerZ, planeWidth, planeHeight, TERRAIN_SEGS);
+  sculptGrassGeometry(
+    grassGeo,
+    trackSurface,
+    centerX,
+    centerZ,
+    planeWidth,
+    planeHeight,
+    TERRAIN_SEGS,
+    cachedEnv?.water || null
+  );
 
   const grassMat = new THREE.MeshStandardMaterial({
     map: createGrassTexture(
@@ -2494,10 +2601,21 @@ export function buildTrackMeshGroup(trackData, options = {}) {
   };
   rebuildHorizonHills();
 
-  const applyDemHeightGrid = (demHeightGrid) => {
-    if (!demHeightGrid) return;
-    blendDemGridIntoTerrainGrid(trackSurface, demHeightGrid);
-    sculptGrassGeometry(grassGeo, trackSurface, centerX, centerZ, planeWidth, planeHeight, TERRAIN_SEGS);
+  const applyDemHeightGrid = (demHeightGrid, waterEnv = null) => {
+    if (!demHeightGrid && !waterEnv) return;
+    if (demHeightGrid) {
+      blendDemGridIntoTerrainGrid(trackSurface, demHeightGrid);
+    }
+    sculptGrassGeometry(
+      grassGeo,
+      trackSurface,
+      centerX,
+      centerZ,
+      planeWidth,
+      planeHeight,
+      TERRAIN_SEGS,
+      waterEnv
+    );
     rebuildRoadSubstructure();
     rebuildHorizonHills();
     if (landmarksGroup) {
@@ -2516,11 +2634,11 @@ export function buildTrackMeshGroup(trackData, options = {}) {
   };
 
   let disposedTerrainSync = false;
-  if (typeof window !== 'undefined' && trackData?.id && !cachedEnv?.heightGrid) {
+  if (typeof window !== 'undefined' && trackData?.id && (!cachedEnv?.heightGrid || !cachedEnv?.water)) {
     loadRealEnvironmentData(trackData.id).then((envData) => {
       if (disposedTerrainSync || !envData) return;
-      if (envData.heightGrid) {
-        applyDemHeightGrid(envData.heightGrid);
+      if (envData.heightGrid || envData.water) {
+        applyDemHeightGrid(envData.heightGrid || null, envData.water || null);
       }
       if (envData.water) {
         waterCtrl.applyEnvData(envData);

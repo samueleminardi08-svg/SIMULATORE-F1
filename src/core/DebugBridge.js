@@ -3,6 +3,9 @@
  */
 import { F1_2026_DRIVERS, F1_2026_TEAMS } from '../config/f1_2026_data.js';
 import { preloadTeamCarModel } from '../cars/CarModel3D.js';
+import { isInsidePitFootprint } from '../tracks/PitLaneGeometry.js';
+import { loadRealEnvironmentData } from '../tracks/RealEnvironmentLoader.js';
+import { normalizeSectorSplits, queryTrackSurface } from '../tracks/TrackSurface.js';
 
 export function installDebugBridge({
   worldState,
@@ -34,6 +37,17 @@ export function installDebugBridge({
   const debugTelemetryEnabled = Boolean(import.meta.env?.DEV) && typeof window !== 'undefined';
   let debugFpsFrames = 0;
   let debugFpsWindowStart = 0;
+  let savedSatelliteState = null;
+  let savedHudStyles = null;
+
+  const countTrackTreeNodes = (group) => {
+    if (!group) return 0;
+    let count = 0;
+    group.traverse(() => {
+      count += 1;
+    });
+    return count;
+  };
 
   if (debugTelemetryEnabled) {
     window.__F1_DEBUG__ = {
@@ -458,8 +472,439 @@ export function installDebugBridge({
         };
       },
       openMenuTab: (tabId = 'home') => {
-        menuManager?.open?.(tabId);
+        if (!menuManager?.isOpen) menuManager?.open?.();
+        menuManager?.setActiveTab?.(tabId);
         return { isOpen: Boolean(menuManager?.isOpen), activeTab: menuManager?.activeTab || null };
+      },
+      setHudVisible: (visible = true) => {
+        if (typeof document === 'undefined') return { visible: Boolean(visible) };
+        const show = Boolean(visible);
+        if (!show) {
+          if (!savedHudStyles) {
+            savedHudStyles = [];
+            for (const el of Array.from(document.body.children)) {
+              const tag = el.tagName;
+              if (
+                el === sceneManager?.canvas ||
+                el.id === 'f1-perf-badge' ||
+                tag === 'SCRIPT' ||
+                tag === 'STYLE' ||
+                tag === 'LINK'
+              ) {
+                continue;
+              }
+              savedHudStyles.push([
+                el,
+                el.style.getPropertyValue('display'),
+                el.style.getPropertyPriority('display'),
+              ]);
+              el.style.setProperty('display', 'none', 'important');
+            }
+          } else {
+            for (const [el] of savedHudStyles) {
+              el.style.setProperty('display', 'none', 'important');
+            }
+          }
+        } else if (savedHudStyles) {
+          for (const [el, prevVal, prevPrio] of savedHudStyles) {
+            if (prevVal) {
+              el.style.setProperty('display', prevVal, prevPrio || '');
+            } else {
+              el.style.removeProperty('display');
+            }
+          }
+          savedHudStyles = null;
+        }
+        return { visible: show };
+      },
+      waitForTrackAssetsReady: async (timeoutMs = 7000) => {
+        const trackId = getActiveTrack?.()?.id || sceneManager.trackData?.id || null;
+        const startMs = performance.now();
+        if (trackId) {
+          await Promise.race([
+            loadRealEnvironmentData(trackId),
+            new Promise((r) => setTimeout(r, Math.min(3500, timeoutMs))),
+          ]);
+        }
+        let lastCount = -1;
+        let stableMs = 0;
+        let lastCheck = performance.now();
+        while (performance.now() - startMs < timeoutMs) {
+          await new Promise((r) => requestAnimationFrame(r));
+          const now = performance.now();
+          const curCount = countTrackTreeNodes(sceneManager.trackGroup);
+          if (curCount === lastCount) {
+            stableMs += now - lastCheck;
+          } else {
+            lastCount = curCount;
+            stableMs = 0;
+          }
+          lastCheck = now;
+          if (stableMs >= 420 && now - startMs >= 650) {
+            break;
+          }
+        }
+        let rodinGlbActiveCount = 0;
+        sceneManager.trackGroup?.traverse?.((obj) => {
+          if (obj.userData?.rodinGlbActive) rodinGlbActiveCount += 1;
+        });
+        const carId = roomManager.getLocalCarId();
+        sceneManager.render(worldState, carId);
+        return {
+          ready: true,
+          trackId,
+          elapsedMs: Math.round(performance.now() - startMs),
+          nodeCount: countTrackTreeNodes(sceneManager.trackGroup),
+          rodinGlbActiveCount,
+        };
+      },
+      getTrackMappingPlan: () => {
+        const ts = worldState.trackSurface;
+        const samples = ts?.samples || [];
+        if (samples.length === 0) return null;
+        const pitSamples = ts?.pitLane?.samples || [];
+        const allPts = pitSamples.length > 0 ? [...samples, ...pitSamples] : samples;
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minZ = Infinity;
+        let maxZ = -Infinity;
+        let minY = Infinity;
+        let maxY = -Infinity;
+        for (const p of allPts) {
+          if (p.x < minX) minX = p.x;
+          if (p.x > maxX) maxX = p.x;
+          if (p.z < minZ) minZ = p.z;
+          if (p.z > maxZ) maxZ = p.z;
+          const py = p.y ?? 0;
+          if (py < minY) minY = py;
+          if (py > maxY) maxY = py;
+        }
+        const width = Math.max(100, maxX - minX);
+        const depth = Math.max(100, maxZ - minZ);
+        const aspect = Math.max(0.5, sceneManager.camera?.aspect || 16 / 10);
+        const overviewSpan = Math.max(depth * 1.28, (width / aspect) * 1.28);
+        const bounds = {
+          minX: Number(minX.toFixed(1)),
+          maxX: Number(maxX.toFixed(1)),
+          minZ: Number(minZ.toFixed(1)),
+          maxZ: Number(maxZ.toFixed(1)),
+          minY: Number(minY.toFixed(1)),
+          maxY: Number(maxY.toFixed(1)),
+          width: Number(width.toFixed(1)),
+          depth: Number(depth.toFixed(1)),
+          centerX: Number(((minX + maxX) * 0.5).toFixed(1)),
+          centerZ: Number(((minZ + maxZ) * 0.5).toFixed(1)),
+          centerY: Number(((minY + maxY) * 0.5).toFixed(1)),
+        };
+
+        const computeWindowTile = (id, label, pts, minSpan = 260, maxSpan = 420) => {
+          if (!pts || pts.length === 0) return null;
+          let tMinX = Infinity;
+          let tMaxX = -Infinity;
+          let tMinZ = Infinity;
+          let tMaxZ = -Infinity;
+          let ySum = 0;
+          for (const p of pts) {
+            if (p.x < tMinX) tMinX = p.x;
+            if (p.x > tMaxX) tMaxX = p.x;
+            if (p.z < tMinZ) tMinZ = p.z;
+            if (p.z > tMaxZ) tMaxZ = p.z;
+            ySum += p.y ?? 0;
+          }
+          const span = Math.max(
+            minSpan,
+            Math.min(maxSpan, Math.max(tMaxZ - tMinZ, (tMaxX - tMinX) / aspect) * 1.32)
+          );
+          return {
+            id,
+            label,
+            centerX: Number(((tMinX + tMaxX) * 0.5).toFixed(1)),
+            centerZ: Number(((tMinZ + tMaxZ) * 0.5).toFixed(1)),
+            centerY: Number((ySum / pts.length).toFixed(1)),
+            spanMeters: Number(span.toFixed(1)),
+          };
+        };
+
+        const startIdx = ts.startIdx ?? 0;
+        const n = samples.length;
+        const sampleAtFrac = (frac) => {
+          const offset = Math.round(((frac % 1) + 1) % 1 * n);
+          return (startIdx + offset) % n;
+        };
+        const collectWindow = (centerIdx, radiusCount) => {
+          const out = [];
+          for (let k = -radiusCount; k <= radiusCount; k++) {
+            out.push(samples[(((centerIdx + k) % n) + n) % n]);
+          }
+          return out;
+        };
+
+        // Trova l'indice a massima curvatura all'interno di un intervallo di frazione giro [fStart, fEnd]
+        const findPeakCurvatureIdx = (fStart, fEnd) => {
+          const stepStart = Math.max(1, Math.round(fStart * n));
+          const stepEnd = Math.min(n - 2, Math.round(fEnd * n));
+          let bestIdx = sampleAtFrac((fStart + fEnd) * 0.5);
+          let bestScore = -1;
+          for (let offset = stepStart; offset <= stepEnd; offset++) {
+            const idx = (startIdx + offset) % n;
+            const prev = samples[(idx - 3 + n) % n];
+            const next = samples[(idx + 3) % n];
+            const dot = Math.max(-1, Math.min(1, prev.tx * next.tx + prev.tz * next.tz));
+            const turnAngle = Math.acos(dot);
+            if (turnAngle > bestScore) {
+              bestScore = turnAngle;
+              bestIdx = idx;
+            }
+          }
+          return bestIdx;
+        };
+
+        const splits = normalizeSectorSplits(ts.sectorSplits);
+        const s1End = splits[0];
+        const s2End = splits[1];
+
+        const sfPts = pitSamples.length > 0 ? [...pitSamples, ...collectWindow(startIdx, 18)] : collectWindow(startIdx, 30);
+        const s1CenterIdx = findPeakCurvatureIdx(0.04, Math.max(0.08, s1End - 0.03));
+        const s2CenterIdx = findPeakCurvatureIdx(s1End + 0.03, Math.max(s1End + 0.08, s2End - 0.03));
+        const s3CenterIdx = findPeakCurvatureIdx(s2End + 0.03, 0.96);
+
+        // Tile 05 speciale: sottopasso/tunnel/overpass, massimo dislivello o area opposta non ancora coperta
+        let specialPts = null;
+        let specialLabel = 'Area Speciale / Dettagli';
+        const tunnelPitPts = pitSamples.filter((p) => p.inTunnel || p.zone === 'exit');
+        if (ts.overpass && Array.isArray(ts.overpass.segments) && ts.overpass.segments.length > 0) {
+          const seg = ts.overpass.segments[0];
+          const midIdx = seg.midIndex ?? sampleAtFrac(0.5);
+          specialPts = collectWindow(midIdx, 22);
+          specialLabel = 'Overpass / Ponte';
+        } else if (tunnelPitPts.length > 0 && tunnelPitPts.some((p) => p.inTunnel)) {
+          specialPts = tunnelPitPts.filter((p) => p.inTunnel);
+          specialLabel = 'Pit Exit Tunnel / Underpass';
+        } else {
+          // Cerca il punto più distante dai centri già scelti per garantire massima copertura della mappa
+          const existingCenters = [
+            computeWindowTile('01', '', sfPts),
+            computeWindowTile('02', '', collectWindow(s1CenterIdx, 20)),
+            computeWindowTile('03', '', collectWindow(s2CenterIdx, 20)),
+            computeWindowTile('04', '', collectWindow(s3CenterIdx, 20)),
+          ].filter(Boolean);
+          let bestIdx = sampleAtFrac(0.5);
+          let bestMinDist = -1;
+          for (let i = 0; i < n; i++) {
+            const p = samples[i];
+            let minD = Infinity;
+            for (const c of existingCenters) {
+              const d = Math.hypot(p.x - c.centerX, p.z - c.centerZ);
+              if (d < minD) minD = d;
+            }
+            if (minD > bestMinDist) {
+              bestMinDist = minD;
+              bestIdx = i;
+            }
+          }
+          specialPts = collectWindow(bestIdx, 22);
+          specialLabel = 'Settore Remoto / Tornante';
+        }
+
+        const tiles = [
+          computeWindowTile('01_pit_sf', 'Start/Finish & Pit Lane', sfPts, 240, 440),
+          computeWindowTile('02_s1', 'Settore 1 (Curva chiave)', collectWindow(s1CenterIdx, 22), 260, 360),
+          computeWindowTile('03_s2', 'Settore 2 (Complesso centrale)', collectWindow(s2CenterIdx, 22), 260, 360),
+          computeWindowTile('04_s3', 'Settore 3 (Ultime curve)', collectWindow(s3CenterIdx, 22), 260, 360),
+          computeWindowTile('05_special', specialLabel, specialPts, 240, 380),
+        ].filter(Boolean);
+
+        return {
+          trackId: getActiveTrack?.()?.id || sceneManager.trackData?.id || null,
+          trackName: getActiveTrack?.()?.name || sceneManager.trackData?.name || null,
+          bounds,
+          overviewSpan: Number(overviewSpan.toFixed(1)),
+          sectorSplits: splits,
+          tiles,
+        };
+      },
+      setSatelliteView: ({
+        centerX = 0,
+        centerZ = 0,
+        spanMeters = 800,
+        centerY = 0,
+        fov = 32,
+        disableFog = true,
+        forceAllProps = true,
+        hideCars = false,
+      } = {}) => {
+        gameLoop.stop();
+        const cam = sceneManager.camera;
+        if (!cam) return null;
+        if (!savedSatelliteState) {
+          savedSatelliteState = {
+            near: cam.near,
+            far: cam.far,
+            fov: cam.fov,
+            up: cam.up.toArray(),
+            pos: cam.position.toArray(),
+            quat: cam.quaternion.toArray(),
+            fog: sceneManager.scene?.fog ?? null,
+            hiddenCars: [],
+          };
+        }
+        const halfVertRad = ((fov || 32) * Math.PI) / 360;
+        const height = Math.max(40, (Math.max(60, spanMeters) * 0.5) / Math.tan(halfVertRad));
+        cam.fov = fov;
+        cam.near = Math.max(1.5, height * 0.04);
+        cam.far = Math.max(18000, height * 3.5);
+        cam.updateProjectionMatrix();
+        cam.up.set(0, 0, -1);
+        cam.position.set(centerX, centerY + height, centerZ);
+        cam.lookAt(centerX, centerY, centerZ);
+        cam.updateMatrixWorld(true);
+
+        if (disableFog && sceneManager.scene) {
+          sceneManager.scene.fog = null;
+        } else if (!disableFog && sceneManager.scene && savedSatelliteState.fog) {
+          sceneManager.scene.fog = savedSatelliteState.fog;
+        }
+
+        if (hideCars && savedSatelliteState.hiddenCars.length === 0) {
+          for (const [, carMesh] of sceneManager.carMeshes) {
+            if (carMesh?.root && carMesh.root.visible) {
+              carMesh.root.visible = false;
+              savedSatelliteState.hiddenCars.push(carMesh.root);
+            }
+          }
+        }
+
+        sceneManager.trackGroup?.userData?.updatePropsVisibility?.(centerX, centerZ, Boolean(forceAllProps));
+        sceneManager.trackGroup?.userData?.updateWater?.(1 / 60);
+        const carId = roomManager.getLocalCarId();
+        const activeCar = worldState.getCar(carId);
+        sceneManager.trackGroup?.userData?.updatePitArchitecture?.(1 / 60, {
+          worldState,
+          activeCar,
+          camera: cam,
+          isNight: sceneManager._isNightActive,
+        });
+        sceneManager._resetTunnelExposure?.();
+        if (sceneManager._isNightActive) {
+          sceneManager.nightSky?.update(cam, sceneManager._nightElapsedSec);
+        } else {
+          sceneManager.daySkyDome?.update(cam);
+        }
+        sceneManager._syncSunShadowProfile?.({
+          isOverview: true,
+          isNight: sceneManager._isNightActive,
+          isRain: sceneManager._isRainActive,
+        });
+        sceneManager._renderFrame(cam, true, 'track', 1 / 60);
+        return {
+          centerX,
+          centerZ,
+          centerY,
+          height: Number(height.toFixed(1)),
+          spanMeters,
+          fov,
+          far: cam.far,
+          drawCalls: sceneManager.renderer?.info?.render?.calls ?? 0,
+          triangles: sceneManager.renderer?.info?.render?.triangles ?? 0,
+        };
+      },
+      exitSatelliteView: () => {
+        const cam = sceneManager.camera;
+        if (savedSatelliteState && cam) {
+          cam.near = savedSatelliteState.near ?? 0.035;
+          cam.far = savedSatelliteState.far;
+          cam.fov = savedSatelliteState.fov;
+          cam.up.fromArray(savedSatelliteState.up);
+          cam.position.fromArray(savedSatelliteState.pos);
+          cam.quaternion.fromArray(savedSatelliteState.quat);
+          cam.updateProjectionMatrix();
+          cam.updateMatrixWorld(true);
+          if (sceneManager.scene) {
+            sceneManager.scene.fog = savedSatelliteState.fog;
+          }
+          for (const root of savedSatelliteState.hiddenCars) {
+            root.visible = true;
+          }
+          savedSatelliteState = null;
+        }
+        const carId = roomManager.getLocalCarId();
+        const car = worldState.getCar(carId);
+        if (car) {
+          sceneManager.trackGroup?.userData?.updatePropsVisibility?.(car.x, car.z, false);
+        }
+        sceneManager.render(worldState, carId);
+        return { restored: true };
+      },
+      runTrackRuntimeProbe: () => {
+        const carId = roomManager.getLocalCarId();
+        const car = worldState.getCar(carId);
+        const ts = worldState.trackSurface;
+        if (!car || !ts) return { ok: false, reason: 'missing_car_or_track_surface' };
+        const q0 = queryTrackSurface(ts, car.x, car.z, car.trackSampleIndex, car.y);
+        const inPitAtSpawn = isInsidePitFootprint(ts, car.x, car.z, car.y);
+        const splits = normalizeSectorSplits(ts.sectorSplits);
+        const snapshot = {
+          x: car.x,
+          y: car.y,
+          z: car.z,
+          prevX: car.prevX,
+          prevY: car.prevY,
+          prevZ: car.prevZ,
+          heading: car.heading,
+          prevHeading: car.prevHeading,
+          vx: car.vx,
+          vz: car.vz,
+          speed: car.speed,
+          forwardSpeed: car.forwardSpeed,
+          lateralSpeed: car.lateralSpeed,
+          yawRate: car.yawRate,
+          steerAngle: car.steerAngle,
+          trackSampleIndex: car.trackSampleIndex,
+          pitState: car.pitState,
+          pitLimiterActive: car.pitLimiterActive,
+          pitControlsLocked: car.pitControlsLocked,
+        };
+        const savedTiming = car.timing ? JSON.parse(JSON.stringify(car.timing)) : null;
+        const input = { forward: true, backward: false, left: false, right: false };
+        let nanFound = false;
+        let maxHeightDiff = Math.abs((car.y ?? 0) - (q0?.elevation ?? 0));
+        for (let i = 0; i < 18; i++) {
+          worldState.step({ [carId]: input }, 1 / 60, carId);
+          if (!Number.isFinite(car.x) || !Number.isFinite(car.y) || !Number.isFinite(car.z)) {
+            nanFound = true;
+            break;
+          }
+          const qt = queryTrackSurface(ts, car.x, car.z, car.trackSampleIndex, car.y);
+          const diff = Math.abs((car.y ?? 0) - (qt?.elevation ?? 0));
+          if (diff > maxHeightDiff) maxHeightDiff = diff;
+        }
+        const postStepSpeedKmh = Number(((car.forwardSpeed || 0) * 3.6).toFixed(1));
+        const postStepPitState = car.pitState;
+        const postStepInPit = isInsidePitFootprint(ts, car.x, car.z, car.y);
+        Object.assign(car, snapshot);
+        if (savedTiming) {
+          car.timing = savedTiming;
+        }
+        sceneManager.render(worldState, carId);
+        const info = sceneManager.renderer?.info?.render;
+        return {
+          ok: !nanFound && q0 !== null && !inPitAtSpawn && postStepSpeedKmh > 3 && !postStepInPit,
+          trackId: getActiveTrack?.()?.id || sceneManager.trackData?.id || null,
+          spawnPos: [Number(snapshot.x.toFixed(2)), Number((snapshot.y || 0).toFixed(2)), Number(snapshot.z.toFixed(2))],
+          spawnPitState: snapshot.pitState,
+          inPitAtSpawn,
+          postStepInPit,
+          postStepPitState,
+          postStepSpeedKmh,
+          nanFound,
+          maxHeightDiff: Number(maxHeightDiff.toFixed(3)),
+          sectorSplits: splits,
+          sectorsValid: splits[0] > 0.05 && splits[1] > splits[0] + 0.05 && splits[1] < 0.95,
+          trackSampleCount: ts.sampleCount,
+          pitSampleCount: ts.pitLane?.samples?.length ?? 0,
+          drawCalls: info?.calls ?? 0,
+          triangles: info?.triangles ?? 0,
+        };
       },
     };
   }

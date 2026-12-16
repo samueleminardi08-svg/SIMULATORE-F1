@@ -94,6 +94,7 @@ export function createInitialQualifyingState(
     stageDuration: q1Duration,
     stageDurations: resolvedDurations,
     elapsedInStage: 0,
+    inLapElapsed: 0,
     autoAdvanceTimer: 0,
     activeDriverIds: [...allDriverIds],
     nextActiveDriverIds: [],
@@ -106,6 +107,7 @@ export function createInitialQualifyingState(
     humanDriverIds: Array.isArray(humanDriverIds) && humanDriverIds.length > 0
       ? [...humanDriverIds]
       : [playerDriverId],
+    eliminatedByDriverId: {},
     playerEliminated: false,
     allHumansEliminated: false,
     playerEliminatedInStage: null,
@@ -240,7 +242,7 @@ function buildQualifyingStandings(worldState, qualifyingState) {
           : `+${(entry.bestLapTime - leaderBest).toFixed(3)}s`;
     } else if (ps === 'IN_GARAGE' || ps === 'PARKED_STAGE_END') {
       gapToLeader = 'AI BOX';
-    } else if (ps === 'EXITING_GARAGE' || ps === 'PIT_EXIT_LANE') {
+    } else if (ps === 'EXITING_GARAGE' || ps === 'PIT_EXIT_LANE' || entry.car?.timing?.isOutLap) {
       gapToLeader = 'OUT LAP';
     } else if (ps === 'IN_LAP' || ps === 'PIT_ENTRY_LANE' || ps === 'AUTO_PARKING') {
       gapToLeader = 'IN LAP';
@@ -279,6 +281,21 @@ function buildQualifyingStandings(worldState, qualifyingState) {
   }
 
   return standings;
+}
+
+const NO_FORCE_PIT_ENTRY_STATES = new Set([
+  'IN_GARAGE',
+  'EXITING_GARAGE',
+  'PIT_EXIT_LANE',
+  'IN_PIT_BOX',
+  'AUTO_BOX_STOP',
+  'AUTO_PARKING',
+  'PARKED_STAGE_END',
+]);
+
+export function isDriverEliminatedInQualifying(qualifyingState, driverId) {
+  if (!qualifyingState || !driverId) return false;
+  return Boolean(qualifyingState.eliminatedByDriverId?.[driverId]);
 }
 
 function isCarParkedInBox(car) {
@@ -353,17 +370,22 @@ export function updateQualifyingState(worldState, dt, localPlayerId = 'player_1'
     for (const hCar of humanCars) {
       if (isCarParkedInBox(hCar) || hCar.pitState === 'AUTO_PARKING') {
         hCar.chequeredLapDone = true;
+      } else if (NO_FORCE_PIT_ENTRY_STATES.has(hCar.pitState)) {
+        // Non sovrascrivere PIT_EXIT_LANE / EXITING_GARAGE / IN_PIT_BOX / AUTO_BOX_STOP
+        hCar.chequeredLapDone = true;
       } else if (
         hCar.pitState === 'PIT_ENTRY_LANE' ||
         hCar.pitState === 'IN_LAP' ||
-        hCar.pitState === 'AUTO_BOX_STOP' ||
-        hCar.pitState === 'IN_PIT_BOX' ||
-        (hCar.surface === 'pitlane' && hCar.pitState !== 'ON_TRACK')
+        hCar.surface === 'pitlane'
       ) {
         hCar.chequeredLapDone = true;
-        if (hCar.pitState !== 'AUTO_PARKING') {
+        if (hCar.pitState !== 'AUTO_PARKING' && hCar.pitState !== 'PIT_ENTRY_LANE') {
           hCar.pitState = 'PIT_ENTRY_LANE';
         }
+      } else if (hCar.timing?.isOutLap) {
+        // Out-lap allo scadere del cronometro: rientro diretto ai box senza giro lanciato fantasma
+        hCar.chequeredLapDone = true;
+        hCar.pitState = 'IN_LAP';
       } else {
         // Vettura umana in pista: può completare il giro lanciato in corso
         anyOnFlyingLap = true;
@@ -377,6 +399,7 @@ export function updateQualifyingState(worldState, dt, localPlayerId = 'player_1'
       worldState.pitGuideActive = false;
     } else {
       q.status = 'in_lap';
+      q.inLapElapsed = 0;
       worldState.pitGuideActive = true;
     }
     return { autoAdvanceTriggered: false };
@@ -392,11 +415,15 @@ export function updateQualifyingState(worldState, dt, localPlayerId = 'player_1'
         hCar.pitState = 'IN_LAP';
       } else if (
         isCarParkedInBox(hCar) ||
-        hCar.pitState === 'AUTO_PARKING' ||
+        NO_FORCE_PIT_ENTRY_STATES.has(hCar.pitState) ||
         hCar.surface === 'pitlane'
       ) {
         hCar.chequeredLapDone = true;
-        if (!isCarParkedInBox(hCar) && hCar.pitState !== 'AUTO_PARKING') {
+        if (
+          !isCarParkedInBox(hCar) &&
+          !NO_FORCE_PIT_ENTRY_STATES.has(hCar.pitState) &&
+          hCar.pitState !== 'PIT_ENTRY_LANE'
+        ) {
           hCar.pitState = 'PIT_ENTRY_LANE';
         }
       }
@@ -408,16 +435,22 @@ export function updateQualifyingState(worldState, dt, localPlayerId = 'player_1'
         finalizeQualifyingStage(worldState, localPlayerId, { simulatePlayerIfMissing: false });
       } else {
         q.status = 'in_lap';
+        q.inLapElapsed = 0;
         worldState.pitGuideActive = true;
       }
     }
     return { autoAdvanceTriggered: false };
   }
 
-  // 4. Giro di rientro guidato fino al parcheggio automatico nel box (PARKED_STAGE_END)
+  // 4. Giro di rientro guidato fino al parcheggio automatico nel box (PARKED_STAGE_END, con failsafe 45s)
   if (q.status === 'in_lap') {
     worldState.pitGuideActive = true;
-    if (humanCars.length === 0 || humanCars.every((c) => isCarParkedInBox(c))) {
+    q.inLapElapsed = (q.inLapElapsed ?? 0) + dt;
+    if (
+      humanCars.length === 0 ||
+      humanCars.every((c) => isCarParkedInBox(c)) ||
+      q.inLapElapsed >= 45.0
+    ) {
       worldState.pitGuideActive = false;
       finalizeQualifyingStage(worldState, localPlayerId, { simulatePlayerIfMissing: false });
     }
@@ -477,7 +510,13 @@ export function finalizeQualifyingStage(
     }));
     q.nextActiveDriverIds = q.standings.slice(0, 16).map((row) => row.driverId);
     const humanIds = q.humanDriverIds || [q.playerDriverId];
-    if (q.eliminatedAfterQ1.some((row) => humanIds.includes(row.driverId))) {
+    if (!q.eliminatedByDriverId) q.eliminatedByDriverId = {};
+    for (const row of q.eliminatedAfterQ1) {
+      if (humanIds.includes(row.driverId)) {
+        q.eliminatedByDriverId[row.driverId] = 'Q1';
+      }
+    }
+    if (q.eliminatedAfterQ1.some((row) => row.driverId === q.playerDriverId)) {
       q.playerEliminated = true;
       q.playerEliminatedInStage = 'Q1';
     }
@@ -491,7 +530,13 @@ export function finalizeQualifyingStage(
     }));
     q.nextActiveDriverIds = q.standings.slice(0, 10).map((row) => row.driverId);
     const humanIds = q.humanDriverIds || [q.playerDriverId];
-    if (q.eliminatedAfterQ2.some((row) => humanIds.includes(row.driverId))) {
+    if (!q.eliminatedByDriverId) q.eliminatedByDriverId = {};
+    for (const row of q.eliminatedAfterQ2) {
+      if (humanIds.includes(row.driverId)) {
+        q.eliminatedByDriverId[row.driverId] = 'Q2';
+      }
+    }
+    if (q.eliminatedAfterQ2.some((row) => row.driverId === q.playerDriverId)) {
       q.playerEliminated = true;
       q.playerEliminatedInStage = 'Q2';
     }

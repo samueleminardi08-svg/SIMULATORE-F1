@@ -78,6 +78,9 @@ function cloneCarTiming(timing) {
     personalBestSectors: [...timing.personalBestSectors],
     bestLapSplitTimes: [...timing.bestLapSplitTimes],
     lastCompletedSector: timing.lastCompletedSector ? { ...timing.lastCompletedSector } : null,
+    pendingCompletedSectors: Array.isArray(timing.pendingCompletedSectors)
+      ? timing.pendingCompletedSectors.map((ev) => ({ ...ev }))
+      : [],
     lastCompletedLap: timing.lastCompletedLap ? { ...timing.lastCompletedLap } : null,
   };
 }
@@ -129,7 +132,7 @@ export function getCarTrackRecoveryState(worldState, car) {
   }
 
   const speed = Math.hypot(car.vx || 0, car.vz || 0);
-  const query = queryTrackSurface(worldState.trackSurface, car.x, car.z, car.trackSampleIndex);
+  const query = queryTrackSurface(worldState.trackSurface, car.x, car.z, car.trackSampleIndex, car.y ?? null);
   const headingDot = Math.sin(car.heading || 0) * query.tx + Math.cos(car.heading || 0) * query.tz;
 
   const offTrack = car.surface === 'grass' && speed < 30;
@@ -893,12 +896,12 @@ export class WorldState {
         });
 
       // I bot iniziano a uscire dai box a ondate naturali (rispettando FIA unsafe release)
-      // e si accodano in fast lane fino al semaforo di uscita pit (1 ogni 10.0s)
+      // e si accodano in fast lane fino al semaforo di uscita pit (1 ogni 3.0s)
       botCars.forEach((bot, idx) => {
         if (idx < 4) {
           bot.plannedReleaseTime = 0.6 + idx * 0.95;
         } else {
-          bot.plannedReleaseTime = 4.6 + (idx - 4) * 8.8;
+          bot.plannedReleaseTime = 4.6 + (idx - 4) * 3.4;
         }
       });
 
@@ -928,6 +931,11 @@ export class WorldState {
         car.pitExitCleared = false;
         car.pitExitGateHold = false;
         car.pitExitGateMaxSpeedMs = null;
+        if (car.timing) {
+          car.timing.isOutLap = true;
+          car.timing.lapStarted = false;
+          car.timing.currentLapTime = 0;
+        }
         car.pitQueuePosition = 0;
         car.pitQueueAutoActive = false;
         car.pitExitAutoLaunch = false;
@@ -1032,6 +1040,7 @@ export class WorldState {
       q.timeRemaining = nextDuration;
       q.stageDuration = nextDuration;
       q.elapsedInStage = 0;
+      q.inLapElapsed = 0;
       q.autoAdvanceTimer = 0;
       q.activeDriverIds = [...q.nextActiveDriverIds];
       q.nextActiveDriverIds = [];
@@ -1153,7 +1162,7 @@ export class WorldState {
       return { ok: false, reason: null };
     }
 
-    const query = queryTrackSurface(this.trackSurface, car.x, car.z, car.trackSampleIndex);
+    const query = queryTrackSurface(this.trackSurface, car.x, car.z, car.trackSampleIndex, car.y ?? null);
     const maxSafeLat = Math.max(0, Math.min(2.6, (query.halfTrackWidth ?? 6) - 1.8));
     const candidateOffsets = [0, maxSafeLat * 0.55, -maxSafeLat * 0.55, maxSafeLat, -maxSafeLat];
 
@@ -1285,7 +1294,8 @@ export class WorldState {
         this.trackSurface,
         carState.x,
         carState.z,
-        anim.targetSampleIndex
+        anim.targetSampleIndex,
+        carState.y ?? null
       );
       carState.trackSampleIndex = qCur.sampleIndex;
       carState.timing.lastArcDistance = qCur.arcDistance;
@@ -1376,7 +1386,7 @@ export class WorldState {
       carState.prevHeading = carState.heading;
       if (this.trackSurface) {
         const qBuf = carState._cachedTrackQuery || (carState._cachedTrackQuery = {});
-        queryTrackSurfaceInto(this.trackSurface, carState.x, carState.z, carState.trackSampleIndex, qBuf);
+        queryTrackSurfaceInto(this.trackSurface, carState.x, carState.z, carState.trackSampleIndex, qBuf, null, carState.y ?? null);
         carState.trackSampleIndex = qBuf.sampleIndex;
       }
     }

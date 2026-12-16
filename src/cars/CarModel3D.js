@@ -3956,7 +3956,7 @@ export function createF1CarMesh(options = {}) {
         if (shouldQueryWheels) {
           const wx = carState.x + leftX * wheel.baseX + sinH * wheel.baseZ;
           const wz = carState.z + leftZ * wheel.baseX + cosH * wheel.baseZ;
-          const q = queryTrackSurfaceInto(trackSurface, wx, wz, hintIdx, _wheelQueryScratch);
+          const q = queryTrackSurfaceInto(trackSurface, wx, wz, hintIdx, _wheelQueryScratch, null, carState.y ?? null);
           if (hintIdx === null && q && typeof q.sampleIndex === 'number') {
             hintIdx = q.sampleIndex;
           }

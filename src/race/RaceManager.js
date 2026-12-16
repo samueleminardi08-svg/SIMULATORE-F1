@@ -5,6 +5,7 @@
 
 import { RACE_TOTAL_LAPS } from '../config/f1_2026_data.js';
 import { queryTrackSurface } from '../tracks/TrackSurface.js';
+import { formatLapTime } from './TimingSystem.js';
 
 const _raceCarsScratch = [];
 const _raceSortScratch = [];
@@ -95,12 +96,12 @@ export function createInitialRaceState(totalLaps = RACE_TOTAL_LAPS, options = {}
   };
 }
 
-function getEffectiveTotalProgress(car) {
+export function getEffectiveTotalProgress(car) {
   const t = car.timing;
   if (!t) return 0;
-  // Gestisce le vetture schierate dietro la linea del traguardo prima dell'inizio del Giro 1
+  // Gestisce le vetture leggermente dietro la linea del traguardo a inizio di qualsiasi giro
   let prog = t.rawLapProgress ?? t.lapProgress ?? 0;
-  if (t.completedLaps === 0 && t.highestSectorReached === 0 && prog > 0.85) {
+  if (t.highestSectorReached === 0 && prog > 0.85) {
     prog -= 1.0;
   }
   return t.completedLaps + prog;
@@ -178,12 +179,16 @@ export function updateRaceState(worldState, dt, localPlayerId = 'player_1') {
     }
     if (allHumansFinished && race.status === 'racing') {
       race.status = 'finished';
+      const circuitBaseSpeed = trackSurface.isStreet ? 52.0 : 62.0;
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i];
         if (!car.raceFinished) {
           const remProg = Math.max(0, race.totalLaps - getEffectiveTotalProgress(car));
           const remDist = remProg * totalLen;
-          const estSpeed = Math.max(42.0, Math.abs(car.forwardSpeed) || 60.0);
+          const skill = Number.isFinite(car.skillFactor)
+            ? Math.max(0.88, Math.min(1.04, car.skillFactor))
+            : 0.96;
+          const estSpeed = circuitBaseSpeed * skill;
           car.rawFinishTime =
             worldState.elapsedTime - race.raceStartElapsed + remDist / estSpeed;
           car.penaltySeconds = car.timing?.penaltySeconds ?? 0;
@@ -194,6 +199,8 @@ export function updateRaceState(worldState, dt, localPlayerId = 'player_1') {
     }
   }
 
+  const isPractice = race.mode === 'practice';
+
   // 4. Calcolo classifica ordinata in-place (zero riallocazioni 60 Hz)
   const sorted = _raceSortScratch;
   sorted.length = cars.length;
@@ -201,6 +208,15 @@ export function updateRaceState(worldState, dt, localPlayerId = 'player_1') {
     sorted[i] = cars[i];
   }
   sorted.sort((a, b) => {
+    if (isPractice) {
+      const aBest = a.timing?.bestLapTime ?? null;
+      const bBest = b.timing?.bestLapTime ?? null;
+      const hasA = aBest !== null && Number.isFinite(aBest);
+      const hasB = bBest !== null && Number.isFinite(bBest);
+      if (hasA && hasB) return aBest - bBest;
+      if (hasA !== hasB) return hasA ? -1 : 1;
+      return getEffectiveTotalProgress(b) - getEffectiveTotalProgress(a);
+    }
     if (a.raceFinished && b.raceFinished) {
       return (a.finishTime ?? Infinity) - (b.finishTime ?? Infinity);
     }
@@ -218,6 +234,7 @@ export function updateRaceState(worldState, dt, localPlayerId = 'player_1') {
 
   const leader = sorted[0];
   const leaderProgress = leader ? getEffectiveTotalProgress(leader) : 0;
+  const leaderBest = leader?.timing?.bestLapTime ?? null;
 
   if (!Array.isArray(race.standings)) {
     race.standings = [];
@@ -231,25 +248,42 @@ export function updateRaceState(worldState, dt, localPlayerId = 'player_1') {
     const penaltySec = car.timing?.penaltySeconds ?? car.penaltySeconds ?? 0;
     const tlCount = car.timing?.trackLimitsCount ?? 0;
 
-    let gap = penaltySec > 0 ? `LEADER (+${penaltySec}s)` : 'LEADER';
-    if (idx > 0 && leader) {
-      if (car.raceFinished && leader.raceFinished) {
-        gap = `+${Math.max(0, car.finishTime - leader.finishTime).toFixed(3)}s`;
-        if (penaltySec > 0) gap += ` (+${penaltySec}s)`;
+    let gap;
+    if (isPractice) {
+      const carBest = car.timing?.bestLapTime ?? null;
+      if (idx === 0) {
+        gap = leaderBest !== null && Number.isFinite(leaderBest) ? formatLapTime(leaderBest) : 'LEADER';
+      } else if (
+        carBest !== null &&
+        Number.isFinite(carBest) &&
+        leaderBest !== null &&
+        Number.isFinite(leaderBest)
+      ) {
+        gap = `+${Math.max(0, carBest - leaderBest).toFixed(3)}s`;
       } else {
-        const progDiff = Math.max(0, leaderProgress - getEffectiveTotalProgress(car));
-        if (progDiff >= 1.0) {
-          const lapsBehind = Math.floor(progDiff);
-          gap = `+${lapsBehind} ${lapsBehind === 1 ? 'GIRO' : 'GIRI'}`;
+        gap = '--';
+      }
+    } else {
+      gap = penaltySec > 0 ? `LEADER (+${penaltySec}s)` : 'LEADER';
+      if (idx > 0 && leader) {
+        if (car.raceFinished && leader.raceFinished) {
+          gap = `+${Math.max(0, car.finishTime - leader.finishTime).toFixed(3)}s`;
+          if (penaltySec > 0) gap += ` (+${penaltySec}s)`;
         } else {
-          const distGap = progDiff * totalLen;
-          const refSpeed = Math.max(
-            42.0,
-            Math.abs(leader.forwardSpeed) * 0.6 + Math.abs(car.forwardSpeed) * 0.4
-          );
-          gap = `+${(distGap / refSpeed).toFixed(1)}s`;
+          const progDiff = Math.max(0, leaderProgress - getEffectiveTotalProgress(car));
+          if (progDiff >= 1.0) {
+            const lapsBehind = Math.floor(progDiff);
+            gap = `+${lapsBehind} ${lapsBehind === 1 ? 'GIRO' : 'GIRI'}`;
+          } else {
+            const distGap = progDiff * totalLen;
+            const refSpeed = Math.max(
+              42.0,
+              Math.abs(leader.forwardSpeed) * 0.6 + Math.abs(car.forwardSpeed) * 0.4
+            );
+            gap = `+${(distGap / refSpeed).toFixed(1)}s`;
+          }
+          if (penaltySec > 0) gap += ` +${penaltySec}s`;
         }
-        if (penaltySec > 0) gap += ` +${penaltySec}s`;
       }
     }
     car.gapToLeader = gap;

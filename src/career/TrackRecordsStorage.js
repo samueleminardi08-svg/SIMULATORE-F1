@@ -9,9 +9,36 @@
  */
 
 export const TRACK_RECORDS_STORAGE_KEY = 'f1_game_track_records_v1';
+export const TRACK_RECORDS_S2_FIX_KEY = 'f1_game_track_records_s2_fix_v1';
 export const MIN_VALID_SECTOR_SEC = 2.0;
 export const MIN_VALID_LAP_SEC = 15.0;
 export const RECORD_EPSILON_SEC = 0.0005;
+
+const S2_FIX_AFFECTED_TRACK_IDS = new Set([
+  'yas_marina_2026',
+  'austin_2026',
+  'red_bull_ring_2026',
+  'bahrain_2026',
+  'baku_2026',
+  'barcelona_2026',
+  'hungaroring_2026',
+  'interlagos_2026',
+  'jeddah_2026',
+  'las_vegas_2026',
+  'albert_park_2026',
+  'mexico_2026',
+  'miami_2026',
+  'monaco_2026',
+  'montreal_2026',
+  'monza_2026',
+  'qatar_2026',
+  'shanghai_2026',
+  'silverstone_2026',
+  'singapore_2026',
+  'spa_2026',
+  'suzuka_2026',
+  'zandvoort_2026',
+]);
 
 let memoryFallbackJson = null;
 
@@ -103,7 +130,50 @@ export function createEmptyTrackRecord(raw = null) {
   };
 }
 
+/**
+ * Pulizia one-shot sicura: rimuove eventuali record bestSectors[1] corrotti
+ * sui 23 circuiti precedentemente affetti dal bug sectorSplits[1] === 0
+ * (lascia intatti giri record, S1, S3 e madrid_2026).
+ */
+export function runS2RecordMigrationIfNeeded(explicitStorage = null) {
+  const storage = resolveStorage(explicitStorage);
+  if (!storage || typeof storage.getItem !== 'function' || typeof storage.setItem !== 'function') {
+    return false;
+  }
+  try {
+    if (storage.getItem(TRACK_RECORDS_S2_FIX_KEY) === '1') {
+      return false;
+    }
+    const rawJson = storage.getItem(TRACK_RECORDS_STORAGE_KEY);
+    if (rawJson) {
+      try {
+        const parsed = JSON.parse(rawJson);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          let dirty = false;
+          for (const [trackId, rec] of Object.entries(parsed)) {
+            if (!S2_FIX_AFFECTED_TRACK_IDS.has(trackId)) continue;
+            if (Array.isArray(rec?.bestSectors) && rec.bestSectors[1] != null) {
+              rec.bestSectors[1] = null;
+              dirty = true;
+            }
+          }
+          if (dirty) {
+            storage.setItem(TRACK_RECORDS_STORAGE_KEY, JSON.stringify(parsed));
+          }
+        }
+      } catch {
+        // Ignora JSON corrotto, marca comunque migrazione eseguita
+      }
+    }
+    storage.setItem(TRACK_RECORDS_S2_FIX_KEY, '1');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function loadAllTrackRecords(explicitStorage = null) {
+  runS2RecordMigrationIfNeeded(explicitStorage);
   const storage = resolveStorage(explicitStorage);
   let rawJson = null;
   if (storage && typeof storage.getItem === 'function') {

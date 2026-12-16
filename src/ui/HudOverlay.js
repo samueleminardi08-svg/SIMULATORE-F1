@@ -43,6 +43,15 @@ import { getSkyPresetById } from '../rendering/SkyPresets.js';
 const COMPOUND_POOL = ['S', 'S', 'M', 'M', 'H'];
 export const MAX_MULTIPLAYER_TIMING_CARDS = 3;
 
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function resolveDriverCompound(rowData, sessionMode, weather, carRef = null) {
   const realComp = carRef?.aeroTire?.compound;
   if (realComp && TIRE_COMPOUNDS[realComp]) return realComp;
@@ -818,9 +827,7 @@ export class HudOverlay {
     const playerCar = worldState.getCar(localPlayerId);
     const sessionTiming = worldState.sessionTiming;
     const race = worldState.raceState;
-    if (!playerCar || !playerCar.timing) return;
-
-    const t = playerCar.timing;
+    const t = playerCar?.timing || null;
 
     const q = worldState.qualifyingState;
     const isQuali = Boolean(q && race?.mode === 'qualifying');
@@ -839,14 +846,18 @@ export class HudOverlay {
         heroCls = `hud-hero-session is-quali${
           isFlagged ? ' is-flag' : rem <= 15 ? ' is-urgent' : rem <= 45 ? ' is-warn' : ''
         }`;
-      } else if (race && race.totalLaps !== null) {
-        stageTag = playerCar.raceFinished ? 'FINE' : 'GIRO';
+      } else if (race && race.totalLaps !== null && t) {
+        stageTag = playerCar?.raceFinished ? 'FINE' : 'GIRO';
         const displayLap = Math.min(t.currentLap, race.totalLaps);
         heroVal = `${displayLap} / ${race.totalLaps}`;
         heroCls = 'hud-hero-session is-race';
-      } else {
+      } else if (t) {
         stageTag = 'GIRO';
         heroVal = `${t.currentLap} / ∞`;
+        heroCls = 'hud-hero-session is-practice';
+      } else {
+        stageTag = 'LIVE';
+        heroVal = '--';
         heroCls = 'hud-hero-session is-practice';
       }
 
@@ -856,52 +867,69 @@ export class HudOverlay {
     }
 
     if (this.posBadgeEl) {
-      if (isQuali) {
+      if (isQuali && playerCar) {
         this._setDisplay(this.posBadgeEl, 'inline-block');
         this._setText(this.posBadgeEl, `P${playerCar.racePosition} / ${q.activeDriverIds.length}`);
-      } else if (race && race.standings.length > 1) {
+      } else if (race && race.standings.length > 1 && playerCar) {
         this._setDisplay(this.posBadgeEl, 'inline-block');
         this._setText(this.posBadgeEl, `P${playerCar.racePosition} / ${race.standings.length}`);
+      } else if (isQuali && !playerCar) {
+        this._setDisplay(this.posBadgeEl, 'inline-block');
+        this._setText(this.posBadgeEl, 'ELIM');
       } else {
         this._setDisplay(this.posBadgeEl, 'none');
       }
     }
 
+    const isOutLap = Boolean(t && sessionMode === 'qualifying' && t.isOutLap);
     const lapInvalid =
-      Boolean(t.currentLapInvalidated) &&
+      Boolean(t?.currentLapInvalidated) &&
       (sessionMode === 'qualifying' || sessionMode === 'practice');
 
-    const deltaFormatted = lapInvalid ? 'ANNULLATO' : formatDeltaTime(t.liveDelta);
-    const deltaClass = lapInvalid ? 'delta-invalid' : getDeltaColorClass(t.liveDelta, false);
+    const deltaFormatted = !t
+      ? 'ELIM'
+      : isOutLap
+        ? 'OUT LAP'
+        : lapInvalid
+          ? 'ANNULLATO'
+          : formatDeltaTime(t.liveDelta);
+    const deltaClass = !t || isOutLap
+      ? 'delta-neutral'
+      : lapInvalid
+        ? 'delta-invalid'
+        : getDeltaColorClass(t.liveDelta, false);
 
     if (this.leftDeltaBadgeEl) {
       this._setText(this.leftDeltaBadgeEl, deltaFormatted);
       this._setClass(this.leftDeltaBadgeEl, `delta-pill ${deltaClass}`);
     }
     if (this.leftCurrentLapEl) {
-      this._setText(this.leftCurrentLapEl, formatLapTime(t.currentLapTime));
+      this._setText(this.leftCurrentLapEl, formatLapTime(t?.currentLapTime));
       this._setClass(this.leftCurrentLapEl, `lap-time-val${lapInvalid ? ' is-invalidated' : ''}`);
     }
     if (this.minimalPillEl) {
       const minLapStr = isQuali
         ? `${q.stageId || 'Q1'} ${formatTimerMMSS(Math.max(0, q.timeRemaining ?? 0))}`
-        : race && race.totalLaps !== null
+        : race && race.totalLaps !== null && t
           ? `G${Math.min(t.currentLap, race.totalLaps)}/${race.totalLaps}`
-          : `G${t.currentLap}`;
+          : t
+            ? `G${t.currentLap}`
+            : '--';
       this._setText(this.minLapEl, minLapStr);
-      this._setText(this.minPosEl, `P${playerCar.racePosition}`);
-      this._setText(this.minTimeEl, formatLapTime(t.currentLapTime));
+      this._setText(this.minPosEl, playerCar ? `P${playerCar.racePosition}` : 'ELIM');
+      this._setText(this.minTimeEl, formatLapTime(t?.currentLapTime));
       this._setText(this.minDeltaEl, deltaFormatted);
       this._setClass(this.minDeltaEl, `delta-pill ${deltaClass}`);
     }
     if (this.leftLastLapEl) {
-      this._setText(this.leftLastLapEl, formatLapTime(t.lastLapTime));
+      this._setText(this.leftLastLapEl, formatLapTime(t?.lastLapTime));
     }
     if (this.leftBestLapEl) {
-      this._setText(this.leftBestLapEl, formatLapTime(t.bestLapTime));
+      this._setText(this.leftBestLapEl, formatLapTime(t?.bestLapTime));
     }
     if (this.bestLapCardEl) {
       const holdsOverallBest =
+        Boolean(t) &&
         t.bestLapTime !== null &&
         sessionTiming?.overallBestLapTime !== null &&
         Math.abs(t.bestLapTime - sessionTiming.overallBestLapTime) < 0.0005;
@@ -1115,6 +1143,24 @@ export class HudOverlay {
       }
     }
 
+    // Salva il risultato Carriera indipendentemente dalla visibilità/chiusura della modale
+    if (
+      race.status === 'finished' &&
+      Boolean(worldState.sessionConfig?.isCareer && race.mode === 'race') &&
+      !worldState.careerRewardGranted &&
+      this.onCareerRaceFinished
+    ) {
+      const finishPlayerCar = worldState.getCar(localPlayerId);
+      if (finishPlayerCar) {
+        const res = this.onCareerRaceFinished(worldState, finishPlayerCar);
+        if (res?.reward) {
+          worldState.careerRewardGranted = true;
+          worldState.lastCareerReward = res.reward;
+        }
+        worldState._lastCareerFinishMeta = res || null;
+      }
+    }
+
     if (
       race.status === 'finished' &&
       !this._finishShown &&
@@ -1142,18 +1188,8 @@ export class HudOverlay {
       if (this.careerRewardBoxEl) {
         const isCareer = Boolean(worldState.sessionConfig?.isCareer && race.mode === 'race');
         if (isCareer && playerCar) {
-          let reward = worldState.lastCareerReward;
-          let careerMetaRes = worldState._lastCareerFinishMeta || null;
-          if (!worldState.careerRewardGranted && this.onCareerRaceFinished) {
-            const res = this.onCareerRaceFinished(worldState, playerCar);
-            if (res?.reward) {
-              reward = res.reward;
-              worldState.careerRewardGranted = true;
-              worldState.lastCareerReward = reward;
-            }
-            careerMetaRes = res || null;
-            worldState._lastCareerFinishMeta = careerMetaRes;
-          }
+          const reward = worldState.lastCareerReward;
+          const careerMetaRes = worldState._lastCareerFinishMeta || null;
           if (reward) {
             const gridPos = reward.gridPosition ?? playerCar.gridPosition ?? reward.position;
             const finishPos = reward.finishPosition ?? reward.position;
@@ -1190,16 +1226,18 @@ export class HudOverlay {
             const isLocal = row.id === localPlayerId;
             const penTag =
               row.penaltySeconds > 0
-                ? ` <span class="pen-inline-badge">+${row.penaltySeconds}s TL (${row.trackLimitsCount})</span>`
+                ? ` <span class="pen-inline-badge">+${escapeHtml(row.penaltySeconds)}s TL (${escapeHtml(row.trackLimitsCount)})</span>`
                 : '';
             const timeOrGap =
-              row.position === 1 ? `${formatLapTime(row.finishTime)}${penTag}` : row.gapToLeader;
+              row.position === 1
+                ? `${escapeHtml(formatLapTime(row.finishTime))}${penTag}`
+                : escapeHtml(row.gapToLeader);
             return `
               <tr class="${isLocal ? 'finish-row-local' : ''}">
-                <td>${row.position}°</td>
-                <td><span class="finish-team-dot" style="background:${row.color}"></span>#${row.driverNumber} ${row.driverName}</td>
-                <td>${row.teamName}</td>
-                <td>${formatLapTime(row.bestLapTime)}</td>
+                <td>${escapeHtml(row.position)}°</td>
+                <td><span class="finish-team-dot" style="background:${escapeHtml(row.color)}"></span>#${escapeHtml(row.driverNumber)} ${escapeHtml(row.driverName)}</td>
+                <td>${escapeHtml(row.teamName)}</td>
+                <td>${escapeHtml(formatLapTime(row.bestLapTime))}</td>
                 <td>${timeOrGap}</td>
               </tr>
             `;
@@ -1220,6 +1258,7 @@ export class HudOverlay {
 
     this._updateSessionBadges(worldState, playerCar);
     this._updateQualifyingOverlays(worldState, localPlayerId);
+    this._updateLeftDeltaPanel(worldState, localPlayerId);
 
     if (!playerCar) {
       this._setDisplay(this.trackLimitsBannerEl, 'none');
@@ -1239,10 +1278,10 @@ export class HudOverlay {
       return;
     }
 
-    this._updateLeftDeltaPanel(worldState, localPlayerId);
     this._checkAndUpdateTrackRecordBanner(worldState, playerCar, sessionMode);
 
     if (playerCar.timing) {
+      const isOutLap = Boolean(sessionMode === 'qualifying' && playerCar.timing.isOutLap);
       const lapInvalid =
         Boolean(playerCar.timing.currentLapInvalidated) &&
         (sessionMode === 'qualifying' || sessionMode === 'practice');
@@ -1255,11 +1294,21 @@ export class HudOverlay {
       if (this.centerDeltaEl) {
         this._setText(
           this.centerDeltaEl,
-          lapInvalid ? 'GIRO ANNULLATO' : formatDeltaTime(playerCar.timing.liveDelta)
+          isOutLap
+            ? 'OUT LAP'
+            : lapInvalid
+              ? 'GIRO ANNULLATO'
+              : formatDeltaTime(playerCar.timing.liveDelta)
         );
         this._setClass(
           this.centerDeltaEl,
-          `center-delta ${lapInvalid ? 'delta-invalid' : getDeltaColorClass(playerCar.timing.liveDelta)}`
+          `center-delta ${
+            isOutLap
+              ? 'delta-neutral'
+              : lapInvalid
+                ? 'delta-invalid'
+                : getDeltaColorClass(playerCar.timing.liveDelta)
+          }`
         );
       }
     }
@@ -1345,7 +1394,22 @@ export class HudOverlay {
       };
 
       let sectorRes = null;
-      if (
+      const pendingSectors = Array.isArray(t.pendingCompletedSectors)
+        ? t.pendingCompletedSectors
+        : null;
+      if (pendingSectors && pendingSectors.length > 0) {
+        for (let i = 0; i < pendingSectors.length; i++) {
+          const ev = pendingSectors[i];
+          if (!ev || ev.seq <= this._seenSectorSeq) continue;
+          this._seenSectorSeq = ev.seq;
+          if (ev.valid) {
+            const evalRes = evaluateSectorRecord(trackId, ev.sectorIndex, ev.duration, meta);
+            if (evalRes?.isNewRecord) {
+              sectorRes = evalRes;
+            }
+          }
+        }
+      } else if (
         t.lastCompletedSector &&
         t.lastCompletedSector.seq > 0 &&
         t.lastCompletedSector.seq !== this._seenSectorSeq
@@ -2100,9 +2164,19 @@ export class HudOverlay {
       return;
     }
 
+    const localCar = worldState.getCar(localPlayerId);
+    const humanSlot = worldState.sessionConfig?.humanPlayers?.find((p) => p.carId === localPlayerId);
+    const localDriverId = localCar?.driverId || humanSlot?.driverId || q.playerDriverId;
+    const playerRow = q.standings.find(
+      (r) => r.id === localPlayerId || r.driverId === localDriverId
+    );
+    const localEliminated = playerRow
+      ? Boolean(playerRow.inEliminationZone)
+      : Boolean(q.eliminatedByDriverId?.[localDriverId] || (localDriverId === q.playerDriverId && q.playerEliminated));
+
     const reqCount = q.skipVotes?.requiredPlayers?.length || 1;
     const appCount = q.skipVotes?.approvedBy?.length || 0;
-    const modalKey = `${q.stageId}:${q.status}:${q.playerEliminated}:${q.standings.length}:${q.finalGrid.length}:${appCount}/${reqCount}:${this._roomRole}`;
+    const modalKey = `${q.stageId}:${q.status}:${localEliminated}:${q.standings.length}:${q.finalGrid.length}:${appCount}/${reqCount}:${this._roomRole}`;
     this._activeQualiModalKey = modalKey;
 
     if (this._dismissedQualiModalKey && modalKey === this._dismissedQualiModalKey) {
@@ -2148,11 +2222,6 @@ export class HudOverlay {
     this._lastQualiModalKey = modalKey;
 
     if (q.status === 'stage_complete') {
-      const playerRow = q.standings.find(
-        (r) => r.id === localPlayerId || r.driverId === q.playerDriverId
-      );
-      const localEliminated = playerRow ? Boolean(playerRow.inEliminationZone) : q.playerEliminated;
-
       if (this.qualiModalTitleEl) {
         this.qualiModalTitleEl.textContent = `Bandiera a Scacchi — Fine ${q.stageLabel}`;
       }
@@ -2173,15 +2242,15 @@ export class HudOverlay {
       if (this.qualiModalTableBodyEl) {
         this.qualiModalTableBodyEl.innerHTML = q.standings
           .map((row) => {
-            const isLocal = row.id === localPlayerId || row.driverId === q.playerDriverId;
+            const isLocal = row.id === localPlayerId || row.driverId === localDriverId;
             const statusText = row.inEliminationZone ? 'ELIMINATO' : 'AVANZA';
             return `
               <tr class="${isLocal ? 'finish-row-local' : ''}${row.inEliminationZone ? ' quali-row-elim' : ''}">
-                <td>${row.position}°</td>
-                <td><span class="finish-team-dot" style="background:${row.color}"></span>#${row.driverNumber} ${row.driverName}</td>
-                <td>${row.teamName}</td>
-                <td>${formatLapTime(row.bestLapTime)}</td>
-                <td>${row.position === 1 ? 'LEADER' : row.gapToLeader} · ${statusText}</td>
+                <td>${escapeHtml(row.position)}°</td>
+                <td><span class="finish-team-dot" style="background:${escapeHtml(row.color)}"></span>#${escapeHtml(row.driverNumber)} ${escapeHtml(row.driverName)}</td>
+                <td>${escapeHtml(row.teamName)}</td>
+                <td>${escapeHtml(formatLapTime(row.bestLapTime))}</td>
+                <td>${escapeHtml(row.position === 1 ? 'LEADER' : row.gapToLeader)} · ${escapeHtml(statusText)}</td>
               </tr>
             `;
           })
@@ -2195,7 +2264,7 @@ export class HudOverlay {
       const pole = grid[0];
       const playerGridRow =
         grid.find((r) => r.id === localPlayerId) ||
-        grid.find((r) => r.driverId === q.playerDriverId);
+        grid.find((r) => r.driverId === localDriverId);
       if (this.qualiModalTitleEl) {
         this.qualiModalTitleEl.textContent = `Griglia di Partenza Ufficiale — Gara (${raceLaps} Giri)`;
       }
@@ -2208,14 +2277,14 @@ export class HudOverlay {
       if (this.qualiModalTableBodyEl) {
         this.qualiModalTableBodyEl.innerHTML = grid
           .map((row) => {
-            const isLocal = row.id === localPlayerId || row.driverId === q.playerDriverId;
+            const isLocal = row.id === localPlayerId || row.driverId === localDriverId;
             return `
               <tr class="${isLocal ? 'finish-row-local' : ''}">
-                <td>${row.position}°</td>
-                <td><span class="finish-team-dot" style="background:${row.color}"></span>#${row.driverNumber} ${row.driverName}</td>
-                <td>${row.teamName}</td>
-                <td>${formatLapTime(row.bestLapTime)}</td>
-                <td>${row.stageEliminated}</td>
+                <td>${escapeHtml(row.position)}°</td>
+                <td><span class="finish-team-dot" style="background:${escapeHtml(row.color)}"></span>#${escapeHtml(row.driverNumber)} ${escapeHtml(row.driverName)}</td>
+                <td>${escapeHtml(row.teamName)}</td>
+                <td>${escapeHtml(formatLapTime(row.bestLapTime))}</td>
+                <td>${escapeHtml(row.stageEliminated)}</td>
               </tr>
             `;
           })
@@ -2383,7 +2452,7 @@ export class HudOverlay {
             this.pitActionTextEl,
             pos > 1
               ? `BLOCCO AUTOMATICO A ~2m (${pos}° IN CODA) — AVANZA CON L'AUTO DAVANTI`
-              : 'AL SEMAFORO DI USCITA — ATTESA 10s POI USCITA AUTOMATICA'
+              : 'AL SEMAFORO DI USCITA — ATTESA 3s POI USCITA AUTOMATICA'
           );
           this._setDisplay(this.exitPitBtnEl, 'none');
           this._setDisplay(this.quickPitReturnBtnEl, 'none');

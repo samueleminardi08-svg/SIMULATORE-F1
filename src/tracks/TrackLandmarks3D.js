@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { assetManager3D } from '../rendering/AssetManager3D.js';
 import { applyStructureDetail, upgradeToPhysicalMaterial } from '../rendering/StructureDetailShader.js';
-import { isInsidePitFootprint } from './PitLaneGeometry.js';
+import { getPitSampleWorldXZ, isInsidePitFootprint } from './PitLaneGeometry.js';
 import { queryTrackSurface, sampleTerrainHeight } from './TrackSurface.js';
 
 export const RODIN_LANDMARK_SLOTS = Object.freeze([
@@ -1318,4 +1318,48 @@ export function buildTrackLandmarks3D(trackSurface, biome, trackData) {
     }
   });
   return group;
+}
+
+/**
+ * Restituisce le zone circolari di esclusione attorno ai landmark monumentali o tunnel
+ * affinché edifici/tribune OSM o procedurali non si compenetrino con essi.
+ */
+export function computeTrackLandmarkExclusionZones(trackSurface) {
+  const zones = [];
+  if (!trackSurface?.samples?.length) return zones;
+  const id = String(trackSurface.id || '');
+  if (id === 'miami_2026') {
+    const spot = findSafeSpotNearFrac(trackSurface, 0.35, -1, 76.0, 26.0);
+    if (spot) zones.push({ x: spot.x, z: spot.z, radius: 66.0 });
+  } else if (id === 'las_vegas_2026') {
+    const spot = findSafeSpotNearFrac(trackSurface, 0.22, -1, 52.0, 24.0);
+    if (spot) zones.push({ x: spot.x, z: spot.z, radius: 54.0 });
+  } else if (id === 'mexico_2026') {
+    const spot = findSafeSpotNearFrac(trackSurface, 0.84, 1, 34.0, 22.0);
+    if (spot) zones.push({ x: spot.x, z: spot.z, radius: 48.0 });
+  } else if (id === 'baku_2026') {
+    const castleIdx = Math.floor(0.41 * trackSurface.sampleCount) % trackSurface.sampleCount;
+    const s = trackSurface.samples[castleIdx];
+    if (s) {
+      for (const side of [1, -1]) {
+        const bar = side > 0 ? (s.leftBarrierOffset ?? 10) : (s.rightBarrierOffset ?? 10);
+        zones.push({
+          x: s.x + s.nx * side * (bar + 9.5),
+          z: s.z + s.nz * side * (bar + 9.5),
+          radius: 30.0,
+        });
+      }
+    }
+  } else if (id === 'yas_marina_2026' && trackSurface.pitLane?.samples?.length) {
+    const pSide = trackSurface.pitLane.sideSign ?? 1;
+    const pitSamples = trackSurface.pitLane.samples;
+    for (let i = 0; i < pitSamples.length; i += 4) {
+      const ps = pitSamples[i];
+      if (!ps.inTunnel) continue;
+      const midOff = (ps.innerEdge + ps.outerBarrierOffset) * 0.5;
+      const [px, pz] = getPitSampleWorldXZ(ps, pSide, midOff);
+      zones.push({ x: px, z: pz, radius: 26.0 });
+    }
+  }
+  return zones;
 }

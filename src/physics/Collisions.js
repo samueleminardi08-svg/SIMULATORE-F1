@@ -75,25 +75,81 @@ export function resolveTrackBarrierCollision(car, trackSurface) {
     return;
   }
 
+  const carY = car.y ?? null;
   const qBuf = car._cachedTrackQuery || (car._cachedTrackQuery = {});
-  const query = queryTrackSurfaceInto(trackSurface, car.x, car.z, car.trackSampleIndex, qBuf);
+  const query = queryTrackSurfaceInto(trackSurface, car.x, car.z, car.trackSampleIndex, qBuf, null, carY);
   car.surface = query.surface;
   car.trackSampleIndex = query.sampleIndex;
 
   const carRadius = COLLISION_CONFIG.carRadius;
   const pitLane = trackSurface.pitLane;
-  const pitQuery = query.pitQuery || (pitLane ? queryPitLaneInto(pitLane, car.x, car.z, null, qBuf._pitScratch || (qBuf._pitScratch = {})) : null);
+  const pitQuery =
+    query.pitQuery ||
+    (pitLane
+      ? queryPitLaneInto(pitLane, car.x, car.z, null, qBuf._pitScratch || (qBuf._pitScratch = {}), carY)
+      : null);
+
+  // 0. Tunnel sotterraneo uscita pit lane (es. Yas Marina sotto Curva 1):
+  //    eseguito SOLO se la vettura è fisicamente nello stesso layer verticale del tunnel (`|Δy| < 2.4 m`).
+  if (
+    pitLane &&
+    pitQuery &&
+    pitQuery.inPitLane &&
+    pitQuery.inTunnel &&
+    Math.abs((car.y ?? 0) - (pitQuery.elevation ?? 0)) < 2.4
+  ) {
+    const sSign = pitQuery.sideSign;
+    const halfW = pitQuery.tunnelHalfWidth || (pitQuery.outerBarrierOffset - pitQuery.innerEdge) * 0.5;
+    const maxLat = Math.max(0.5, halfW - carRadius);
+    const lat = pitQuery.lateralFromFastLane;
+    const tNx = pitQuery.isCustomExitSpline ? pitQuery.nx : pitQuery.trackNx;
+    const tNz = pitQuery.isCustomExitSpline ? pitQuery.nz : pitQuery.trackNz;
+    const cx = pitQuery.sampleX;
+    const cz = pitQuery.sampleZ;
+    if (lat < -maxLat) {
+      applyWallBounce(
+        car,
+        cx - tNx * sSign * maxLat,
+        cz - tNz * sSign * maxLat,
+        -tNx * sSign,
+        -tNz * sSign,
+        pitQuery.tx,
+        pitQuery.tz
+      );
+      return;
+    }
+    if (lat > maxLat) {
+      applyWallBounce(
+        car,
+        cx + tNx * sSign * maxLat,
+        cz + tNz * sSign * maxLat,
+        tNx * sSign,
+        tNz * sSign,
+        pitQuery.tx,
+        pitQuery.tz
+      );
+      return;
+    }
+    car.collidingWithBarrier = false;
+    car.collisionImpact = 0;
+    return;
+  }
 
   // Gestione corridoio Pit Lane (solo se la vettura è davvero sul rettilineo/corridoio pit,
-  // mai su altri rami del circuito che attraversano la AABB diagonale es. Eau Rouge a Spa!)
+  // mai su altri rami del circuito o sopra/accanto al tunnel sotterraneo di Curva 1)
   const maxPitCaptureOffset =
     pitQuery?.sample
       ? Math.max(pitQuery.garageBack ?? 0, pitQuery.outerBarrierOffset ?? 0) + 4.5
       : 0;
+  const isOverOrBesideTunnelOnly = Boolean(
+    pitQuery?.sample?.isCoveredTunnel ||
+      (pitQuery?.sample?.inTunnel && !pitQuery.inPitLane)
+  );
   const inPitReach = Boolean(
     pitLane &&
       pitQuery &&
       pitQuery.sample &&
+      !isOverOrBesideTunnelOnly &&
       pitQuery.lateralFromTrackCenter > 0 &&
       pitQuery.lateralFromTrackCenter <= maxPitCaptureOffset &&
       Math.abs((car.y ?? 0) - (pitQuery.elevation ?? 0)) < 3.5 &&
@@ -164,40 +220,31 @@ export function resolveTrackBarrierCollision(car, trackSurface) {
       return;
     }
 
-    // Tunnel sotterraneo uscita pit lane (es. Yas Marina): contenimento tra le due pareti del tunnel
-    if (pitQuery.inTunnel && Math.abs((car.y ?? 0) - (pitQuery.elevation ?? 0)) < 2.2) {
-      const minTunnelOffset = pitQuery.innerEdge + carRadius;
-      const maxTunnelOffset = pitQuery.outerBarrierOffset - carRadius;
-      if (d < minTunnelOffset) {
-        applyWallBounce(
-          car,
-          pitQuery.trackX + nx * sSign * minTunnelOffset,
-          pitQuery.trackZ + nz * sSign * minTunnelOffset,
-          -nx * sSign,
-          -nz * sSign,
-          pitQuery.tx,
-          pitQuery.tz
-        );
+    // Finestra di apertura ingresso o uscita pit lane: barriera principale aperta, solo barriera esterna rampa
+    const rampCenterX = pitQuery.isCustomExitSpline ? pitQuery.sampleX : pitQuery.trackX + nx * sSign * pitQuery.fastLaneCenter;
+    const rampCenterZ = pitQuery.isCustomExitSpline ? pitQuery.sampleZ : pitQuery.trackZ + nz * sSign * pitQuery.fastLaneCenter;
+    const rampNx = pitQuery.isCustomExitSpline ? pitQuery.nx : nx;
+    const rampNz = pitQuery.isCustomExitSpline ? pitQuery.nz : nz;
+    if (pitQuery.isCustomExitSpline) {
+      const outerHalf = pitQuery.outerBarrierOffset - pitQuery.fastLaneCenter - carRadius;
+      const latFromLane = pitQuery.lateralFromFastLane;
+      if (latFromLane <= outerHalf) {
+        car.collidingWithBarrier = false;
+        car.collisionImpact = 0;
         return;
       }
-      if (d > maxTunnelOffset) {
-        applyWallBounce(
-          car,
-          pitQuery.trackX + nx * sSign * maxTunnelOffset,
-          pitQuery.trackZ + nz * sSign * maxTunnelOffset,
-          nx * sSign,
-          nz * sSign,
-          pitQuery.tx,
-          pitQuery.tz
-        );
-        return;
-      }
-      car.collidingWithBarrier = false;
-      car.collisionImpact = 0;
+      applyWallBounce(
+        car,
+        rampCenterX + rampNx * sSign * outerHalf,
+        rampCenterZ + rampNz * sSign * outerHalf,
+        rampNx * sSign,
+        rampNz * sSign,
+        pitQuery.tx,
+        pitQuery.tz
+      );
       return;
     }
 
-    // Finestra di apertura ingresso o uscita pit lane: barriera principale aperta, solo barriera esterna rampa
     const maxRampOffset = pitQuery.outerBarrierOffset - carRadius;
     if (d <= maxRampOffset) {
       car.collidingWithBarrier = false;
@@ -216,7 +263,19 @@ export function resolveTrackBarrierCollision(car, trackSurface) {
     return;
   }
 
-  const maxAllowedOffset = query.barrierHalfWidth - carRadius;
+  let effectiveBarrierHalf = query.barrierHalfWidth;
+  if (
+    pitLane &&
+    pitQuery?.sample?.isTunnelRamp &&
+    !pitQuery.inPitLane &&
+    query.lateralOffset * pitLane.sideSign > 0
+  ) {
+    effectiveBarrierHalf = Math.min(
+      effectiveBarrierHalf,
+      Math.max(query.halfTrackWidth + 1.0, pitQuery.innerEdge)
+    );
+  }
+  const maxAllowedOffset = effectiveBarrierHalf - carRadius;
 
   if (query.absOffset <= maxAllowedOffset) {
     car.collidingWithBarrier = false;
@@ -277,7 +336,7 @@ export function resolveCarToCarCollisions(carsMap, onCollision = null) {
       const dx = carB.x - carA.x;
       const dz = carB.z - carA.z;
 
-      if (Math.abs(dx) > 5.0 || Math.abs(dz) > 5.0) continue;
+      if (Math.abs(dx) > 5.4 || Math.abs(dz) > 5.4) continue;
 
       const sumSin = Math.sin(carA.heading) + Math.sin(carB.heading);
       const sumCos = Math.cos(carA.heading) + Math.cos(carB.heading);
