@@ -216,6 +216,7 @@ export class GarageScene3D {
     const floorTex = createDarkStudioFloorTexture();
 
     // 1. Riflesso speculare reale sul pavimento scuro sotto la vettura
+    this._mirror = null;
     if (typeof window !== 'undefined') {
       const mirrorGeo = new THREE.PlaneGeometry(36, 32);
       const mirror = new Reflector(mirrorGeo, {
@@ -226,6 +227,7 @@ export class GarageScene3D {
       });
       mirror.rotation.x = -Math.PI / 2;
       mirror.position.y = 0.001;
+      this._mirror = mirror;
       this._studioBaseGroup.add(mirror);
     }
 
@@ -238,6 +240,7 @@ export class GarageScene3D {
       transparent: true,
       opacity: 0.82,
     });
+    this._floorMat = floorMat;
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 36), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = 0.004;
@@ -282,6 +285,7 @@ export class GarageScene3D {
     keySpot.position.set(4.5, 7.8, 5.2);
     keySpot.castShadow = true;
     keySpot.shadow.mapSize.set(1024, 1024);
+    this._keySpot = keySpot;
     this._studioBaseGroup.add(keySpot, keySpot.target);
 
     this.teamAccentSpot = new THREE.SpotLight(0xdc0000, 12, 26, Math.PI / 3.0, 0.95, 1.2);
@@ -808,6 +812,26 @@ export class GarageScene3D {
 
     camera.position.copy(this._camPos);
     camera.lookAt(this._camLook);
+  }
+
+  setQuality(qualityCfg) {
+    const wantReflector = Boolean(qualityCfg?.garageReflector ?? true);
+    if (this._mirror) {
+      this._mirror.visible = wantReflector;
+    }
+    if (this._floorMat) {
+      this._floorMat.opacity = wantReflector ? 0.82 : 0.96;
+    }
+    if (this._keySpot?.shadow) {
+      const shadowSize = Math.max(512, Math.min(2048, qualityCfg?.garageShadowMapSize || 1024));
+      if (this._keySpot.shadow.mapSize.x !== shadowSize || this._keySpot.shadow.mapSize.y !== shadowSize) {
+        this._keySpot.shadow.mapSize.set(shadowSize, shadowSize);
+        if (this._keySpot.shadow.map) {
+          this._keySpot.shadow.map.dispose();
+          this._keySpot.shadow.map = null;
+        }
+      }
+    }
   }
 
   dispose() {

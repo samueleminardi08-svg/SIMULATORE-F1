@@ -3,5 +3,9 @@ dist/
 .DS_Store
 assets_import/sketchfab/*.glb
 assets_import/sketchfab/*.gltf
+assets_import/rodin/*.glb
+assets_import/rodin/*.gltf
+**/__pycache__/
+*.pyc
 
 TEST FOTO E VIDEO/

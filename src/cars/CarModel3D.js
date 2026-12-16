@@ -2147,6 +2147,42 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
       }
     }
     template.bodyParts = mergedParts;
+
+    for (const qKey of WHEEL_KEYS) {
+      const spinList = template.wheelParts[qKey]?.spin;
+      if (!spinList || spinList.length <= 1) continue;
+      const wGroups = new Map();
+      for (const part of spinList) {
+        if (!part?.geometry || !part.material) continue;
+        const attrSig = Object.keys(part.geometry.attributes).sort().join(',');
+        const key = `${part.material.uuid}|${part.matName}|${part.castShadow ? 1 : 0}|${Boolean(part.geometry.index)}|${attrSig}`;
+        if (!wGroups.has(key)) wGroups.set(key, []);
+        wGroups.get(key).push(part);
+      }
+      const mergedSpin = [];
+      for (const list of wGroups.values()) {
+        if (list.length === 1) {
+          mergedSpin.push(list[0]);
+          continue;
+        }
+        const geos = list.map((p) => p.geometry);
+        const mergedGeo = mergeGeometries(geos, false);
+        if (mergedGeo) {
+          mergedGeo.computeBoundingBox();
+          mergedGeo.computeBoundingSphere();
+          for (const g of geos) g.dispose();
+          mergedSpin.push({
+            geometry: mergedGeo,
+            material: list[0].material,
+            matName: list[0].matName,
+            castShadow: list[0].castShadow,
+          });
+        } else {
+          for (const p of list) mergedSpin.push(p);
+        }
+      }
+      template.wheelParts[qKey].spin = mergedSpin;
+    }
   }
 
   return template;
@@ -2440,6 +2476,7 @@ export function createF1CarMesh(options = {}) {
   const distantDetailMeshes = [];
   const lod0Meshes = [];
   const lod1Meshes = [];
+  const lod1ShadowMeshes = [];
   let lod1BuiltForTeamId = null;
   let lod1BodyGroup = null;
   let lodIsClose = true;
@@ -3138,8 +3175,14 @@ export function createF1CarMesh(options = {}) {
         m.visible = false;
       }
     }
+    for (let i = 0; i < shadowCastingMeshes.length; i++) {
+      shadowCastingMeshes[i].castShadow = lodAllowShadows && !useLod1;
+    }
     for (let i = 0; i < lod1Meshes.length; i++) {
       lod1Meshes[i].visible = useLod1;
+    }
+    for (let i = 0; i < lod1ShadowMeshes.length; i++) {
+      lod1ShadowMeshes[i].castShadow = lodAllowShadows && useLod1;
     }
     if (lod1BodyGroup) {
       lod1BodyGroup.visible = useLod1;
@@ -3156,6 +3199,7 @@ export function createF1CarMesh(options = {}) {
       m.parent?.remove(m);
     }
     lod1Meshes.length = 0;
+    lod1ShadowMeshes.length = 0;
     lod1BuiltForTeamId = teamKey;
 
     lod1BodyGroup = new THREE.Group();
@@ -3173,8 +3217,11 @@ export function createF1CarMesh(options = {}) {
         mat = glbMaterials.driverColorMat;
       }
       const mesh = new THREE.Mesh(part.geometry, mat);
-      mesh.castShadow = false;
+      mesh.castShadow = Boolean(part.castShadow && lodAllowShadows && !lodIsClose);
       mesh.receiveShadow = false;
+      if (part.castShadow) {
+        lod1ShadowMeshes.push(mesh);
+      }
       lod1BodyGroup.add(mesh);
       lod1Meshes.push(mesh);
     }
@@ -3217,6 +3264,7 @@ export function createF1CarMesh(options = {}) {
     distantDetailMeshes.length = 0;
     lod0Meshes.length = 0;
     lod1Meshes.length = 0;
+    lod1ShadowMeshes.length = 0;
     lod1BuiltForTeamId = null;
     lod1BodyGroup = null;
     glbTireTreadMeshes.length = 0;
@@ -3745,8 +3793,12 @@ export function createF1CarMesh(options = {}) {
       }
       if (nextShadows !== lodAllowShadows) {
         lodAllowShadows = nextShadows;
+        const useLod1 = !detailedCar && !lodIsClose && lod1Meshes.length > 0;
         for (let i = 0; i < shadowCastingMeshes.length; i++) {
-          shadowCastingMeshes[i].castShadow = lodAllowShadows;
+          shadowCastingMeshes[i].castShadow = lodAllowShadows && !useLod1;
+        }
+        for (let i = 0; i < lod1ShadowMeshes.length; i++) {
+          lod1ShadowMeshes[i].castShadow = lodAllowShadows && useLod1;
         }
       }
     },

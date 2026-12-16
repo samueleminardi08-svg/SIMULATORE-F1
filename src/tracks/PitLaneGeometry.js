@@ -18,6 +18,40 @@ function smoothstep01(t) {
   return 0.5 * (1 - Math.cos(Math.PI * u));
 }
 
+/**
+ * Valuta il profilo altimetrico e laterale smooth C1 di un tunnel d'uscita box
+ * (es. Yas Marina sotto la via di fuga di Curva 1).
+ * @param {number} sMeters
+ * @param {object | null} exitTunnel
+ */
+export function evaluateExitTunnelProfile(sMeters, exitTunnel) {
+  if (!exitTunnel || sMeters < exitTunnel.startS || sMeters > exitTunnel.endS) {
+    return {
+      inTunnel: false,
+      depthM: 0,
+      lateralShiftM: 0,
+      slopeY: 0,
+      portalFactor: 0,
+      u: 0,
+    };
+  }
+  const span = Math.max(1e-3, exitTunnel.endS - exitTunnel.startS);
+  const u = clamp((sMeters - exitTunnel.startS) / span, 0, 1);
+  const profile = 0.5 * (1 - Math.cos(2 * Math.PI * u));
+  const depthM = (exitTunnel.maxDepthM ?? 5.4) * profile;
+  const slopeY = -(exitTunnel.maxDepthM ?? 5.4) * (Math.PI / span) * Math.sin(2 * Math.PI * u);
+  const lateralShiftM = (exitTunnel.curveBias ?? 0.35) * 5.2 * profile;
+  const portalFactor = smoothstep01(Math.min(u, 1 - u) / 0.14);
+  return {
+    inTunnel: true,
+    depthM,
+    lateralShiftM,
+    slopeY,
+    portalFactor,
+    u,
+  };
+}
+
 function wrapArcDistance(dist, totalLength) {
   return ((dist % totalLength) + totalLength) % totalLength;
 }
@@ -108,6 +142,7 @@ export function buildPitLaneData(trackSurface, trackData = null) {
   let speedStartM = config.speedStartM;
   let speedEndM = config.speedEndM;
   let exitEndM = config.exitEndM;
+  let exitTunnel = config.exitTunnel ? { ...config.exitTunnel } : null;
   const maxSpan = totalLength * 0.42;
   const rawSpan = exitEndM - entryStartM;
   if (rawSpan > maxSpan && rawSpan > 1) {
@@ -117,6 +152,10 @@ export function buildPitLaneData(trackSurface, trackData = null) {
     speedStartM = mid + (speedStartM - mid) * scale;
     speedEndM = mid + (speedEndM - mid) * scale;
     exitEndM = mid + (exitEndM - mid) * scale;
+    if (exitTunnel) {
+      exitTunnel.startS = mid + (exitTunnel.startS - mid) * scale;
+      exitTunnel.endS = mid + (exitTunnel.endS - mid) * scale;
+    }
   }
 
   const entrySpan = Math.max(18, speedStartM - entryStartM);
@@ -148,11 +187,37 @@ export function buildPitLaneData(trackSurface, trackData = null) {
       workingBlend = smoothstep01((u - 0.58) / 0.42);
       zone = 'entry';
     } else if (sMeters > speedEndM) {
-      const u = clamp((exitEndM - sMeters) / exitSpan, 0, 1);
-      blend = smoothstep01(u);
-      workingBlend = smoothstep01((u - 0.58) / 0.42);
+      if (exitTunnel) {
+        blend =
+          sMeters <= exitTunnel.endS
+            ? 1
+            : smoothstep01(
+                clamp((exitEndM - sMeters) / Math.max(12, exitEndM - exitTunnel.endS), 0, 1)
+              );
+        const preTunnelSpan = Math.max(3.5, exitTunnel.startS - speedEndM);
+        workingBlend =
+          sMeters < exitTunnel.startS
+            ? smoothstep01(clamp((exitTunnel.startS - sMeters) / preTunnelSpan, 0, 1))
+            : 0;
+      } else {
+        const u = clamp((exitEndM - sMeters) / exitSpan, 0, 1);
+        blend = smoothstep01(u);
+        workingBlend = smoothstep01((u - 0.58) / 0.42);
+      }
       zone = 'exit';
     }
+
+    const tProf =
+      zone === 'exit' && exitTunnel
+        ? evaluateExitTunnelProfile(sMeters, exitTunnel)
+        : {
+            inTunnel: false,
+            depthM: 0,
+            lateralShiftM: 0,
+            slopeY: 0,
+            portalFactor: 0,
+            u: 0,
+          };
 
     const pitWallInner = hw + config.pitWallGap;
     const pitWallOuter = pitWallInner + config.pitWallThickness;
@@ -165,16 +230,20 @@ export function buildPitLaneData(trackSurface, trackData = null) {
 
     // La centerline della fast lane si raccorda dolcemente dal margine pista verso fastLaneCenterFull
     const rampStartCenter = hw + 0.65;
-    const fastLaneCenter = rampStartCenter + (fastLaneCenterFull - rampStartCenter) * blend;
+    const fastLaneCenter =
+      rampStartCenter + (fastLaneCenterFull - rampStartCenter) * blend + tProf.lateralShiftM;
 
-    const innerEdge =
-      zone === 'speed_zone'
+    const tunnelHalfW = (exitTunnel?.widthM ?? 7.2) * 0.5;
+    const innerEdge = tProf.inTunnel
+      ? Math.max(hw + 1.8, fastLaneCenter - tunnelHalfW)
+      : zone === 'speed_zone'
         ? pitWallOuter
         : Math.max(hw - 0.45, fastLaneCenter - fastLaneHalf);
 
     const fastOuterLocal = fastLaneCenter + fastLaneHalf;
-    const workingOuterLocal =
-      fastOuterLocal + (workingLaneOuterFull - fastOuterLocal) * workingBlend;
+    const workingOuterLocal = tProf.inTunnel
+      ? fastLaneCenter + tunnelHalfW
+      : fastOuterLocal + (workingLaneOuterFull - fastOuterLocal) * workingBlend;
 
     // Barriera esterna dell'ingresso/uscita che si raccorda senza buchi alla barriera principale
     const endCapBlend =
@@ -183,12 +252,14 @@ export function buildPitLaneData(trackSurface, trackData = null) {
         : sMeters > speedEndM
           ? smoothstep01(clamp((exitEndM - sMeters) / Math.min(22, exitSpan * 0.55), 0, 1))
           : 1;
-    const outerBarrierOffset =
-      zone === 'speed_zone'
+    const outerBarrierOffset = tProf.inTunnel
+      ? workingOuterLocal
+      : zone === 'speed_zone'
         ? workingLaneOuterFull
         : Math.max(workingOuterLocal + 0.25, mainBar + (workingOuterLocal - mainBar) * endCapBlend);
 
     const hasPitWall = sMeters >= pitWallStartM && sMeters <= pitWallEndM;
+    const sampleY = tr.y - tProf.depthM;
 
     const fx = tr.x + tr.nx * sideSign * fastLaneCenter;
     const fz = tr.z + tr.nz * sideSign * fastLaneCenter;
@@ -203,8 +274,12 @@ export function buildPitLaneData(trackSurface, trackData = null) {
       blend,
       workingBlend,
       hasPitWall,
+      inTunnel: tProf.inTunnel,
+      tunnelDepth: tProf.depthM,
+      tunnelPortalFactor: tProf.portalFactor,
       x: fx,
-      y: tr.y,
+      y: sampleY,
+      trackY: tr.y,
       z: fz,
       tx: tr.tx,
       tz: tr.tz,
@@ -242,7 +317,7 @@ export function buildPitLaneData(trackSurface, trackData = null) {
     const cur = pitSamples[i];
     if (i > 0) {
       const prev = pitSamples[i - 1];
-      pitArc += Math.hypot(cur.x - prev.x, cur.z - prev.z);
+      pitArc += Math.hypot(cur.x - prev.x, (cur.y ?? 0) - (prev.y ?? 0), cur.z - prev.z);
     }
     cur.pitArcDist = pitArc;
 
@@ -299,6 +374,8 @@ export function buildPitLaneData(trackSurface, trackData = null) {
       sMeters: clampedS,
       pitArcDist: lerp(a.pitArcDist, b.pitArcDist),
       y: lerp(a.y, b.y),
+      trackY: lerp(a.trackY ?? a.y, b.trackY ?? b.y),
+      tunnelDepth: lerp(a.tunnelDepth ?? 0, b.tunnelDepth ?? 0),
       x: lerp(a.x, b.x),
       z: lerp(a.z, b.z),
       tx: rawFTx / fLen,
@@ -451,17 +528,40 @@ export function buildPitLaneData(trackSurface, trackData = null) {
   // (sostituita dall'apertura ingresso/uscita + muretto pit wall dedicato)
   // e maschera varchi ingresso/uscita dove aprire anche cordolo e linea bianca sul bordo pista.
   const mainBarrierSkipMask = new Array(sampleCount).fill(false);
+  const tunnelRampSkipMask = new Array(sampleCount).fill(false);
   const pitOpeningSkipMask = new Array(sampleCount).fill(false);
+  const tunnelCoverDepth = (exitTunnel?.ceilingHeightM ?? 4.2) + 0.55;
   for (let i = 0; i < sampleCount; i++) {
     const sDelta = signedArcDelta(samples[i].distance, startDist, totalLength);
-    if (sDelta >= entryStartM - 1.5 && sDelta <= exitEndM + 1.5) {
-      mainBarrierSkipMask[i] = true;
-    }
-    if (
-      (sDelta >= entryStartM && sDelta <= pitWallStartM) ||
-      (sDelta >= pitWallEndM && sDelta <= exitEndM)
-    ) {
-      pitOpeningSkipMask[i] = true;
+    if (exitTunnel) {
+      // Con tunnel sotterraneo (Yas Marina), il tracciato principale sopra la volta profonda mantiene la propria barriera,
+      // mentre sulle rampe scoperte di discesa/risalita (`depthM < ceilingHeight + 0.55`) il nastro/barriera non taglia il tunnel.
+      const tProf = evaluateExitTunnelProfile(sDelta, exitTunnel);
+      const inUncoveredTunnelRamp = tProf.inTunnel && tProf.depthM < tunnelCoverDepth;
+      const inEntryOrGarage = sDelta >= entryStartM - 1.5 && sDelta <= pitWallEndM + 1.5;
+      const inSurfaceRejoin = sDelta >= exitTunnel.endS - 1.5 && sDelta <= exitEndM + 1.5;
+      if (inUncoveredTunnelRamp) {
+        tunnelRampSkipMask[i] = true;
+      }
+      if (inEntryOrGarage || inSurfaceRejoin || inUncoveredTunnelRamp) {
+        mainBarrierSkipMask[i] = true;
+      }
+      if (
+        (sDelta >= entryStartM && sDelta <= pitWallStartM) ||
+        (sDelta >= exitTunnel.endS && sDelta <= exitEndM)
+      ) {
+        pitOpeningSkipMask[i] = true;
+      }
+    } else {
+      if (sDelta >= entryStartM - 1.5 && sDelta <= exitEndM + 1.5) {
+        mainBarrierSkipMask[i] = true;
+      }
+      if (
+        (sDelta >= entryStartM && sDelta <= pitWallStartM) ||
+        (sDelta >= pitWallEndM && sDelta <= exitEndM)
+      ) {
+        pitOpeningSkipMask[i] = true;
+      }
     }
   }
 
@@ -472,10 +572,14 @@ export function buildPitLaneData(trackSurface, trackData = null) {
   const exitFrame = samplePitAtSMeters(exitEndM);
 
   const midFrame = samplePitAtSMeters((speedStartM + speedEndM) * 0.5);
+  const tunnelSamples = exitTunnel ? pitSamples.filter((s) => s.inTunnel) : [];
 
   return {
     trackId,
     config,
+    pitStyle: config.pitStyle || 'permanent_modern',
+    exitTunnel,
+    tunnelSamples,
     side: config.side,
     sideSign,
     speedLimitKmh: config.speedLimitKmh,
@@ -520,6 +624,11 @@ function resetPitQueryOut(out) {
   out.inGarage = false;
   out.zone = null;
   out.hasPitWall = false;
+  out.inTunnel = false;
+  out.tunnelDepth = 0;
+  out.tunnelPortalFactor = 0;
+  out.tunnelCeilingHeight = 0;
+  out.trackY = 0;
   out.pitArcDist = 0;
   out.sMeters = 0;
   out.lateralFromTrackCenter = 0;
@@ -597,6 +706,13 @@ export function queryPitLaneInto(pitLane, x, z, teamId = null, out = {}) {
   const sMeters = a.sMeters + (c.sMeters - a.sMeters) * t;
   const pitArcDist = a.pitArcDist + (c.pitArcDist - a.pitArcDist) * t;
   const elevation = a.y + (c.y - a.y) * t;
+  const trackY = (a.trackY ?? a.y) + ((c.trackY ?? c.y) - (a.trackY ?? a.y)) * t;
+  const tunnelDepth = (a.tunnelDepth ?? 0) + ((c.tunnelDepth ?? 0) - (a.tunnelDepth ?? 0)) * t;
+  const tunnelPortalFactor =
+    (a.tunnelPortalFactor ?? 0) + ((c.tunnelPortalFactor ?? 0) - (a.tunnelPortalFactor ?? 0)) * t;
+  const inTunnel = Boolean(
+    pitLane.exitTunnel && sMeters >= pitLane.exitTunnel.startS && sMeters <= pitLane.exitTunnel.endS
+  );
   const trackHalfWidth = a.trackHalfWidth + (c.trackHalfWidth - a.trackHalfWidth) * t;
   const pitWallInner = a.pitWallInner + (c.pitWallInner - a.pitWallInner) * t;
   const pitWallOuter = a.pitWallOuter + (c.pitWallOuter - a.pitWallOuter) * t;
@@ -628,6 +744,11 @@ export function queryPitLaneInto(pitLane, x, z, teamId = null, out = {}) {
       inGarage = true;
       zone = 'garage';
     }
+  } else if (inTunnel) {
+    if (d >= innerEdge - 0.35 && d <= outerBarrierOffset + 0.35) {
+      inPitLane = true;
+      zone = 'exit';
+    }
   } else {
     const rampInnerThreshold = Math.max(trackHalfWidth - 0.15, innerEdge - 0.3);
     if (d >= rampInnerThreshold && d <= Math.max(outerEdge, outerBarrierOffset) + 0.35) {
@@ -653,6 +774,11 @@ export function queryPitLaneInto(pitLane, x, z, teamId = null, out = {}) {
   out.inGarage = inGarage;
   out.zone = zone;
   out.hasPitWall = hasPitWall;
+  out.inTunnel = inTunnel;
+  out.tunnelDepth = tunnelDepth;
+  out.tunnelPortalFactor = tunnelPortalFactor;
+  out.tunnelCeilingHeight = inTunnel ? pitLane.exitTunnel?.ceilingHeightM ?? 4.2 : 0;
+  out.trackY = trackY;
   out.pitArcDist = pitArcDist;
   out.sMeters = sMeters;
   out.elevation = elevation;

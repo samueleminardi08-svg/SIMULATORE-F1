@@ -44,9 +44,20 @@ const DAY_SKY_FRAG = /* glsl */ `
 
   void main() {
     vec3 dir = normalize(vWorldDir);
+    float elev = clamp(dir.y, 0.0, 1.0);
+    float horizonBand = exp(-elev * 4.2);
+    vec3 sunN = normalize(uSunDir);
+    float cosSun = max(dot(dir, sunN), 0.0);
 
     if (uHasTex < 0.5) {
-      gl_FragColor = vec4(uFallbackColor, 1.0);
+      // Gradiente atmosferico Rayleigh/Mie nitido mentre l'HDRI 2K completa il caricamento
+      vec3 zenithCol = uFallbackColor * mix(vec3(0.72, 0.86, 1.12), uZenithTint, 0.5 + 0.5 * uZenithStrength);
+      vec3 horizonCol = mix(uFallbackColor * 1.18, uWarmTint, clamp(uWarmStrength * 0.85 + 0.12, 0.0, 1.0));
+      vec3 skyCol = mix(zenithCol, horizonCol, pow(1.0 - elev, 2.2));
+      float mieGlow = pow(cosSun, 8.0) * 0.20 + pow(cosSun, 72.0) * 0.35 + pow(cosSun, 420.0) * 0.55;
+      skyCol += mix(vec3(1.0, 0.95, 0.86), uSunGlowColor, clamp(uSunGlowStrength, 0.0, 1.0)) * mieGlow;
+      skyCol = min((skyCol / (1.0 + skyCol * 0.12)) * 1.08, vec3(1.08));
+      gl_FragColor = vec4(skyCol, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       return;
@@ -67,38 +78,38 @@ const DAY_SKY_FRAG = /* glsl */ `
     vec3 raw = texture2D(uSkyTex, vec2(u, v)).rgb;
 
     // 1. Esposizione controllata + compressione morbida delle alte luci prima del tone mapping
-    //    (evita che il sole e le nuvole luminose diventino bianco latte piatto)
     vec3 col = raw * uExposure;
-    col = col / (1.0 + col * 0.28);
+    col = col / (1.0 + col * 0.22);
 
     // 2. Contrasto & saturazione sulle nuvole fotografiche
     col = pow(max(col, vec3(0.0)), vec3(uContrast));
     col = adjustSaturation(col, uSaturation);
 
     // 3. Calore dorato/arancione concentrato nella fascia bassa/media (orizzonte e bordi nuvole)
-    float elev = clamp(dir.y, 0.0, 1.0);
-    float horizonBand = exp(-elev * 4.2);
     float cloudWarmMask = smoothstep(0.08, 0.75, dot(col, vec3(0.3, 0.5, 0.2)));
     vec3 warmGraded = col * mix(vec3(1.0), uWarmTint, uWarmStrength * (0.45 + 0.55 * horizonBand));
     col = mix(col, warmGraded, clamp(0.35 + 0.65 * cloudWarmMask, 0.0, 1.0));
 
-    // Leggero rinforzo blu profondo verso lo zenit (contrasto caldo/freddo stile tramonto reale)
+    // Leggero rinforzo blu profondo verso lo zenit
     float zenBand = smoothstep(0.18, 0.75, elev);
     col = mix(col, col * uZenithTint, uZenithStrength * zenBand);
 
-    // 4. Bagliore solare dorato morbido allineato al sole (contenuto sotto soglia Bloom selettivo)
+    // Foschia atmosferica Rayleigh/Mie all'orizzonte (fusione naturale con fog/terreno lontano)
+    float horizonScatter = exp(-elev * 14.0) * 0.16;
+    vec3 hazeCol = mix(uFallbackColor * 1.12, uSunGlowColor, 0.22 * pow(cosSun, 3.0));
+    col = mix(col, hazeCol, horizonScatter);
+
+    // 4. Corona e bagliore solare allineati al sole (sotto soglia Bloom selettivo 1.18)
     if (uSunGlowStrength > 0.001) {
-      float cosSun = max(dot(dir, normalize(uSunDir)), 0.0);
-      float wideGlow = pow(cosSun, 6.0) * 0.22 * (0.4 + 0.6 * horizonBand);
-      float midGlow = pow(cosSun, 36.0) * 0.36;
-      float coreGlow = pow(cosSun, 320.0) * 0.58;
+      float wideGlow = pow(cosSun, 6.0) * 0.20 * (0.4 + 0.6 * horizonBand);
+      float midGlow = pow(cosSun, 42.0) * 0.34;
+      float coreGlow = pow(cosSun, 380.0) * 0.62;
       col += uSunGlowColor * (wideGlow + midGlow + coreGlow) * uSunGlowStrength;
     }
 
-    // Soft shoulder finale < 0.96 affinché cielo, sole e nuvole non inneschino mai il Bloom HDR (> 1.12)
+    // Soft shoulder finale < 1.08 affinché cielo e nuvole siano nitidi/luminosi senza attivare il Bloom
     col = max(col, vec3(0.0));
-    col = (col / (1.0 + col * 0.14)) * 0.96;
-    col = min(col, vec3(0.96));
+    col = min((col / (1.0 + col * 0.12)) * 1.08, vec3(1.08));
 
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
@@ -149,6 +160,14 @@ export class DaySkyDome {
   setTexture(equirectTexture) {
     this._uniforms.uSkyTex.value = equirectTexture || null;
     this._uniforms.uHasTex.value = equirectTexture ? 1.0 : 0.0;
+  }
+
+  setVisible(visible) {
+    this.group.visible = Boolean(visible);
+  }
+
+  isTextureReady() {
+    return this._uniforms.uHasTex.value > 0.5;
   }
 
   configure({

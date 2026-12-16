@@ -19,6 +19,17 @@ export class GameLoop {
     this._rafId = null;
     this._lastTimeSeconds = 0;
     this._accumulator = 0;
+    this._lastErrorLogMs = 0;
+  }
+
+  _logFrameError(phase, err) {
+    const now = typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? performance.now()
+      : Date.now();
+    if (now - this._lastErrorLogMs >= 2000) {
+      this._lastErrorLogMs = now;
+      console.error(`[GameLoop] Errore non fatale in fase ${phase}:`, err);
+    }
   }
 
   start() {
@@ -29,26 +40,35 @@ export class GameLoop {
 
     const frame = (nowMs) => {
       if (!this._running) return;
+      this._rafId = requestAnimationFrame(frame);
 
       const nowSeconds = nowMs / 1000;
       let frameTime = nowSeconds - this._lastTimeSeconds;
       this._lastTimeSeconds = nowSeconds;
 
-      if (frameTime > MAX_ACCUMULATED_TIME) {
+      if (frameTime < 0) {
+        frameTime = 0;
+      } else if (frameTime > MAX_ACCUMULATED_TIME) {
         frameTime = MAX_ACCUMULATED_TIME;
       }
 
       this._accumulator += frameTime;
 
       while (this._accumulator >= FIXED_DT) {
-        this.onSimulationStep(FIXED_DT);
         this._accumulator -= FIXED_DT;
+        try {
+          this.onSimulationStep(FIXED_DT);
+        } catch (err) {
+          this._logFrameError('simulation', err);
+        }
       }
 
       const alpha = this._accumulator / FIXED_DT;
-      this.onRender(alpha);
-
-      this._rafId = requestAnimationFrame(frame);
+      try {
+        this.onRender(alpha);
+      } catch (err) {
+        this._logFrameError('render', err);
+      }
     };
 
     this._rafId = requestAnimationFrame(frame);

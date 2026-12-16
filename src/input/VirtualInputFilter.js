@@ -42,7 +42,7 @@ export function stepVirtualInput(car, input, dt, difficultyProps = null) {
     car.brakeInput =
       typeof input?.analogBrake === 'number'
         ? clamp(input.analogBrake, 0, 1)
-        : backward && !forward
+        : backward
           ? 1
           : 0;
     car.steerInput =
@@ -69,13 +69,13 @@ export function stepVirtualInput(car, input, dt, difficultyProps = null) {
     car.throttleInput = Math.max(0, prevThrottle - step);
   }
 
-  // 2. Freno (S): taglio immediato se si passa al gas, altrimenti rampa modulabile a tocchi
-  if (forward) {
-    car.brakeInput = 0;
-  } else if (backward) {
+  // 2. Freno (S): in caso di W+S simultanei prevale il freno, altrimenti rampa modulabile
+  if (backward) {
     const base = prevBrake < vcfg.brakeInitialStep ? vcfg.brakeInitialStep : prevBrake;
     const step = dt / Math.max(0.02, vcfg.brakeAttackTime);
     car.brakeInput = clamp(base + step, 0, 1);
+  } else if (forward) {
+    car.brakeInput = 0;
   } else {
     const step = dt / Math.max(0.02, vcfg.brakeReleaseTime);
     car.brakeInput = Math.max(0, prevBrake - step);

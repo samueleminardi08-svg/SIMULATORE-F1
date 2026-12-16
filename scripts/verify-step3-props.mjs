@@ -17,7 +17,7 @@ import { CALENDAR_2026_TRACKS } from '../src/tracks/calendar2026/index.js';
 import { getTrackBiomeConfig } from '../src/tracks/TrackBiomes.js';
 import { buildTrackMeshGroup, computeOverpassMask, evaluateGrassMeshHeightAt } from '../src/tracks/TrackBuilder.js';
 import { computeTrackPropsLayout } from '../src/tracks/TrackProps3D.js';
-import { isInsidePitFootprint } from '../src/tracks/PitLaneGeometry.js';
+import { evaluateExitTunnelProfile, isInsidePitFootprint } from '../src/tracks/PitLaneGeometry.js';
 import { queryTrackSurface } from '../src/tracks/TrackSurface.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -195,6 +195,44 @@ for (const track of CALENDAR_2026_TRACKS) {
       console.error(
         `[COLLISIONE] ${track.id} (brakingBoards ${board.distanceMeters}m ${board.mountMode}): surface=${check.surface}, inPit=${check.inPitLane || inPit}, absOffset=${check.absOffset.toFixed(2)}, safeBar=${safeBar.toFixed(2)}`
       );
+    }
+  }
+
+  if (track.id === 'yas_marina_2026') {
+    const pitLane = trackSurface.pitLane;
+    if (!pitLane?.exitTunnel || !pitLane.tunnelSamples?.length) {
+      throw new Error('yas_marina_2026: exitTunnel e tunnelSamples mancanti!');
+    }
+    const ceilingH = pitLane.exitTunnel.ceilingHeightM ?? 4.2;
+    if (ceilingH < 3.8) {
+      throw new Error(`yas_marina_2026: tunnel ceilingHeightM=${ceilingH}m < 3.8m!`);
+    }
+    if ((pitLane.exitTunnel.maxDepthM ?? 0) < ceilingH + 0.8) {
+      throw new Error(`yas_marina_2026: maxDepthM=${pitLane.exitTunnel.maxDepthM}m insufficiente rispetto a ceilingH=${ceilingH}m!`);
+    }
+    let maxAbsSlope = 0;
+    const tSamples = pitLane.tunnelSamples;
+    for (let ti = 0; ti < tSamples.length; ti++) {
+      const ts = tSamples[ti];
+      const prof = evaluateExitTunnelProfile(ts.sMeters, pitLane.exitTunnel);
+      maxAbsSlope = Math.max(maxAbsSlope, Math.abs(prof.slopeY || 0));
+      if (ti > 0) {
+        const prev = tSamples[ti - 1];
+        const ds = Math.max(0.1, Math.abs((ts.sMeters ?? 0) - (prev.sMeters ?? 0)));
+        const dy = Math.abs((ts.y ?? 0) - (prev.y ?? 0));
+        if ((dy / ds) > 0.17 || (dy > 0.6 && ds < 3.0)) {
+          throw new Error(`yas_marina_2026: gradino altimetrico nel tunnel (dy=${dy.toFixed(2)}m su ds=${ds.toFixed(2)}m)!`);
+        }
+      }
+      if (!Number.isFinite(ts.y) || !Number.isFinite(ts.x) || !Number.isFinite(ts.z)) {
+        throw new Error('yas_marina_2026: tunnelSample con coordinate non finite!');
+      }
+    }
+    if (maxAbsSlope > 0.16) {
+      throw new Error(`yas_marina_2026: pendenza rampa tunnel eccessiva (${(maxAbsSlope * 100).toFixed(1)}%)!`);
+    }
+    if (!group.getObjectByName('YasMarinaExitTunnel')) {
+      throw new Error('yas_marina_2026: YasMarinaExitTunnel mesh group mancante!');
     }
   }
 

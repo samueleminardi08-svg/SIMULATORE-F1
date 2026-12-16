@@ -726,7 +726,8 @@ function buildProceduralStandardHelmet(castShadow = true) {
  */
 export function createDriverHelmetAssembly(initialOptions = {}) {
   const forPedestal = Boolean(initialOptions.forPedestal);
-  const castShadow = initialOptions.detailed !== false;
+  const detailedHelmet = initialOptions.detailed !== false;
+  const castShadow = detailedHelmet;
 
   const root = new THREE.Group();
   root.name = 'F1StandardHelmetAssembly';
@@ -793,13 +794,16 @@ export function createDriverHelmetAssembly(initialOptions = {}) {
       mountStandardBellHelmet(bundle);
     }
   };
-  DRIVER_BUNDLE_LISTENERS.add(onBundleReady);
-
-  if (cachedDriverBundle) {
-    mountStandardBellHelmet(cachedDriverBundle);
+  if (detailedHelmet || forPedestal) {
+    DRIVER_BUNDLE_LISTENERS.add(onBundleReady);
+    if (cachedDriverBundle) {
+      mountStandardBellHelmet(cachedDriverBundle);
+    } else {
+      mountFallbackHelmet();
+      loadSharedDriverBundle();
+    }
   } else {
     mountFallbackHelmet();
-    loadSharedDriverBundle();
   }
 
   return {

@@ -164,6 +164,39 @@ export function resolveTrackBarrierCollision(car, trackSurface) {
       return;
     }
 
+    // Tunnel sotterraneo uscita pit lane (es. Yas Marina): contenimento tra le due pareti del tunnel
+    if (pitQuery.inTunnel && Math.abs((car.y ?? 0) - (pitQuery.elevation ?? 0)) < 2.2) {
+      const minTunnelOffset = pitQuery.innerEdge + carRadius;
+      const maxTunnelOffset = pitQuery.outerBarrierOffset - carRadius;
+      if (d < minTunnelOffset) {
+        applyWallBounce(
+          car,
+          pitQuery.trackX + nx * sSign * minTunnelOffset,
+          pitQuery.trackZ + nz * sSign * minTunnelOffset,
+          -nx * sSign,
+          -nz * sSign,
+          pitQuery.tx,
+          pitQuery.tz
+        );
+        return;
+      }
+      if (d > maxTunnelOffset) {
+        applyWallBounce(
+          car,
+          pitQuery.trackX + nx * sSign * maxTunnelOffset,
+          pitQuery.trackZ + nz * sSign * maxTunnelOffset,
+          nx * sSign,
+          nz * sSign,
+          pitQuery.tx,
+          pitQuery.tz
+        );
+        return;
+      }
+      car.collidingWithBarrier = false;
+      car.collisionImpact = 0;
+      return;
+    }
+
     // Finestra di apertura ingresso o uscita pit lane: barriera principale aperta, solo barriera esterna rampa
     const maxRampOffset = pitQuery.outerBarrierOffset - carRadius;
     if (d <= maxRampOffset) {

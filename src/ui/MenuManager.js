@@ -56,11 +56,11 @@ import { F1_AWARDS, countCareerAwards } from '../career/F1Awards.js';
 import { getTheoreticalBestLap, getTrackRecord } from '../career/TrackRecordsStorage.js';
 import { formatLapTime, formatSectorTime } from '../race/TimingSystem.js';
 import {
-  DEFAULT_NIGHT_QUALITY,
-  getNightQualityConfig,
-  loadSavedNightQuality,
-  saveNightQuality,
-} from '../rendering/NightLightingConfig.js';
+  DEFAULT_GRAPHICS_QUALITY,
+  getGraphicsQualityConfig,
+  loadSavedGraphicsQuality,
+  saveGraphicsQuality,
+} from '../rendering/GraphicsQualityConfig.js';
 import {
   DEFAULT_SKY_PRESET_OPTION,
   SKY_PRESETS,
@@ -216,6 +216,8 @@ export class MenuManager {
     onSettingsClose = null,
     nightQuality = null,
     onNightQualityChange = null,
+    graphicsQuality = null,
+    onGraphicsQualityChange = null,
     skyPreset = null,
     onSkyPresetChange = null,
     physicsSettings = null,
@@ -248,6 +250,7 @@ export class MenuManager {
     this.onOpenHudMenu = onOpenHudMenu;
     this.onSettingsClose = onSettingsClose;
     this.onNightQualityChange = onNightQualityChange;
+    this.onGraphicsQualityChange = onGraphicsQualityChange;
     this.onSkyPresetChange = onSkyPresetChange;
     this.onPhysicsSettingsChange = onPhysicsSettingsChange;
     this.onDefaultCameraChange = onDefaultCameraChange;
@@ -265,6 +268,7 @@ export class MenuManager {
     this._nightQualityAutoNote = '';
     this._menuCloseTimer = null;
     this._menuOpenRaf = null;
+    this._trackChangeTimer = null;
 
     this.careerState = careerState || loadCareerState();
     this.isOpen = true;
@@ -500,8 +504,12 @@ export class MenuManager {
       document.getElementById('track-sky-select'),
       document.getElementById('mp-sky-select'),
     ].filter(Boolean);
-    this.nightQualityButtons = [...document.querySelectorAll('[data-menu-night-quality]')];
-    this.nightQualityDescEl = document.getElementById('menu-night-quality-desc');
+    this.nightQualityButtons = [
+      ...document.querySelectorAll('[data-menu-graphics-quality], [data-menu-night-quality]'),
+    ];
+    this.nightQualityDescEl =
+      document.getElementById('menu-graphics-quality-desc') ||
+      document.getElementById('menu-night-quality-desc');
     this.racingLineButtons = [...document.querySelectorAll('[data-menu-racing-line]')];
     this.racingLineDescEl = document.getElementById('menu-racing-line-desc');
     this.driverSelectEl = document.getElementById('menu-driver-select');
@@ -542,7 +550,18 @@ export class MenuManager {
       raceLaps: RACE_TOTAL_LAPS,
       weather: resolvedInitialWeather,
       skyPreset: resolvedInitialSkyPreset,
-      nightQuality: nightQuality || loadSavedNightQuality() || DEFAULT_NIGHT_QUALITY,
+      graphicsQuality:
+        graphicsQuality ||
+        nightQuality ||
+        loadSavedGraphicsQuality() ||
+        DEFAULT_GRAPHICS_QUALITY,
+      nightQuality:
+        getGraphicsQualityConfig(
+          graphicsQuality ||
+            nightQuality ||
+            loadSavedGraphicsQuality() ||
+            DEFAULT_GRAPHICS_QUALITY
+        ).nightQuality,
       playerDriverId: 'leclerc',
       quickTeamId: this.careerState.teamId || 'ferrari',
       trackId: getCareerCurrentTrack(this.careerState).id,
@@ -617,8 +636,15 @@ export class MenuManager {
   _handleTrackSelection(rawTrackId) {
     const resolved = getTrackById(rawTrackId);
     this.state.trackId = resolved.id;
+    if (this._trackChangeTimer) {
+      clearTimeout(this._trackChangeTimer);
+      this._trackChangeTimer = null;
+    }
     if (this.onTrackChange) {
-      this.onTrackChange(resolved.id);
+      this._trackChangeTimer = setTimeout(() => {
+        this._trackChangeTimer = null;
+        this.onTrackChange?.(resolved.id);
+      }, 180);
     }
     this._syncUI();
   }
@@ -718,6 +744,7 @@ export class MenuManager {
   }
 
   setActiveTab(tab = 'home') {
+    this._cancelKeybindCapture();
     const allowed = new Set(['home', 'team', 'track', 'trophies', 'multiplayer', 'settings']);
     const nextTab = allowed.has(tab) ? tab : 'home';
     if (this.activeTab !== nextTab) {
@@ -908,6 +935,10 @@ export class MenuManager {
   }
 
   _launchSession(forcedMode = null) {
+    if (this._trackChangeTimer) {
+      clearTimeout(this._trackChangeTimer);
+      this._trackChangeTimer = null;
+    }
     if (forcedMode) {
       this.state.mode = forcedMode;
     }
@@ -951,6 +982,7 @@ export class MenuManager {
 
     // Profile Modal Triggers (chiusura delegata al ModalManager unificato)
     const openProfileModal = () => {
+      this._cancelKeybindCapture();
       this.profileModalOpen = !this.profileModalOpen;
       this._syncUI();
     };
@@ -1690,12 +1722,17 @@ export class MenuManager {
 
     this.nightQualityButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
-        const nextQuality = getNightQualityConfig(btn.dataset.menuNightQuality).id;
-        this.state.nightQuality = nextQuality;
+        const rawLevel =
+          btn.dataset.menuGraphicsQuality || btn.dataset.menuNightQuality;
+        const cfg = getGraphicsQualityConfig(rawLevel);
+        this.state.graphicsQuality = cfg.id;
+        this.state.nightQuality = cfg.nightQuality;
         this._nightQualityAutoNote = '';
-        saveNightQuality(nextQuality);
-        if (this.onNightQualityChange) {
-          this.onNightQualityChange(nextQuality);
+        saveGraphicsQuality(cfg.id);
+        if (this.onGraphicsQualityChange) {
+          this.onGraphicsQualityChange(cfg.id);
+        } else if (this.onNightQualityChange) {
+          this.onNightQualityChange(cfg.id);
         }
         this._syncUI();
       });
@@ -1764,6 +1801,7 @@ export class MenuManager {
 
     if (this.openMenuHudBtn) {
       this.openMenuHudBtn.addEventListener('click', () => {
+        this.openMenuHudBtn.blur?.();
         if (this.onOpenHudMenu && !this.isOpen && this.hasActiveSession) {
           this.onOpenHudMenu();
           return;
@@ -2748,17 +2786,16 @@ export class MenuManager {
     this.skySelectEls.forEach((selectEl) => {
       selectEl.value = this.state.skyPreset;
     });
+    const activeGfxId = this.state.graphicsQuality || this.state.nightQuality || DEFAULT_GRAPHICS_QUALITY;
     this.nightQualityButtons.forEach((btn) => {
-      btn.classList.toggle(
-        'is-selected',
-        btn.dataset.menuNightQuality === this.state.nightQuality
-      );
+      const btnId = btn.dataset.menuGraphicsQuality || btn.dataset.menuNightQuality;
+      btn.classList.toggle('is-selected', btnId === activeGfxId);
     });
-    const nightQCfg = getNightQualityConfig(this.state.nightQuality);
-    if (this.nightQualityDescEl && nightQCfg) {
+    const gfxCfg = getGraphicsQualityConfig(activeGfxId);
+    if (this.nightQualityDescEl && gfxCfg) {
       this.nightQualityDescEl.textContent = this._nightQualityAutoNote
-        ? `${nightQCfg.description} (${this._nightQualityAutoNote})`
-        : nightQCfg.description;
+        ? `${gfxCfg.description} (${this._nightQualityAutoNote})`
+        : gfxCfg.description;
     }
     this.racingLineButtons.forEach((btn) => {
       btn.classList.toggle(
@@ -2797,7 +2834,9 @@ export class MenuManager {
     }
 
     this.updateMultiplayerUI();
-    this._notifyShowroom();
+    if (this.isOpen) {
+      this._notifyShowroom();
+    }
   }
 
   _populateSkyOptions() {
@@ -2935,11 +2974,16 @@ export class MenuManager {
     }
   }
 
-  setNightQuality(level, note = '') {
-    const resolved = getNightQualityConfig(level).id;
-    this.state.nightQuality = resolved;
+  setGraphicsQuality(level, note = '') {
+    const cfg = getGraphicsQualityConfig(level);
+    this.state.graphicsQuality = cfg.id;
+    this.state.nightQuality = cfg.nightQuality;
     this._nightQualityAutoNote = note || '';
     this._syncUI();
+  }
+
+  setNightQuality(level, note = '') {
+    this.setGraphicsQuality(level, note);
   }
 
   buildSessionConfig() {
@@ -3038,6 +3082,11 @@ export class MenuManager {
 
   close(options = {}) {
     const instant = Boolean(options?.instant);
+    if (this._trackChangeTimer) {
+      clearTimeout(this._trackChangeTimer);
+      this._trackChangeTimer = null;
+    }
+    this._cancelKeybindCapture();
     if (this._menuCloseTimer) {
       clearTimeout(this._menuCloseTimer);
       this._menuCloseTimer = null;
@@ -3058,6 +3107,9 @@ export class MenuManager {
     this.modalManager.syncVisibility('career-reset-confirm-modal', false);
     if (typeof document !== 'undefined') {
       document.body.classList.remove('is-garage-open');
+      if (typeof document.activeElement?.blur === 'function') {
+        document.activeElement.blur();
+      }
     }
     if (this.modalEl) {
       this.modalEl.classList.remove('is-menu-entering');

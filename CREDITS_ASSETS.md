@@ -92,3 +92,8 @@ Questo file viene generato automaticamente dagli script di acquisizione asset (`
 | `garage_f1.glb` | F1 Garage | `Sketchfab Creator` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/3d-models/none-6b2a72503e4249d3a4cc25f86d206dac |
 | `palm_tree.glb` | Realistic Palm Tree 4 Free | `Sketchfab Creator` | CC-BY | Attivo (0.39 MB, Draco) | https://sketchfab.com/3d-models/none-917c18d6b2d04d33950dea6e20bc074f |
 | `starting_line.glb` | Starting Line | `Sketchfab Creator` | CC-BY | Drop-in pronto (`assets_import/sketchfab/`) | https://sketchfab.com/3d-models/none-ecb35b3e5b424f9dbf54174e6c5907de |
+
+## 5. Landmark Iconici Hyper3D Rodin
+| Slot | File GLB | Draco | Dimensione |
+|---|---|---|---|
+| `w_abudhabi_hotel` | `assets/3d/models/landmarks/w_abudhabi_hotel.glb` | Sì | 1746 KB |

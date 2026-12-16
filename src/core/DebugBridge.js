@@ -306,6 +306,161 @@ export function installDebugBridge({
           weatherFx: sceneManager.weatherFx?.getDebugStats?.() || null,
         };
       },
+      setGraphicsQuality: (qualityId) => {
+        const applied = sceneManager.setGraphicsQuality(qualityId);
+        const carId = roomManager.getLocalCarId();
+        sceneManager.render(worldState, carId);
+        return {
+          requested: qualityId,
+          applied,
+          rendererBackend: 'webgl2',
+          pixelRatio: Number((sceneManager.renderer?.getPixelRatio?.() || 1).toFixed(3)),
+          drawingBuffer: [sceneManager.canvas?.width ?? 0, sceneManager.canvas?.height ?? 0],
+          postProcessing: Boolean(sceneManager._lastUsedPostProcessing),
+          aoEnabled: Boolean(sceneManager._screenAoPass?.enabled),
+          smaaActive: Boolean(sceneManager._smaaEffect),
+          shadowMapSize: sceneManager.sunLight?.shadow?.mapSize?.x ?? 0,
+          shadowFar: sceneManager.sunLight?.shadow?.camera?.far ?? 0,
+        };
+      },
+      setWeather: (weatherId = 'dry') => {
+        worldState.weather = weatherId;
+        if (worldState.sessionConfig) {
+          worldState.sessionConfig.weather = weatherId;
+        }
+        sceneManager._currentWeather = null;
+        const carId = roomManager.getLocalCarId();
+        sceneManager.render(worldState, carId);
+        return { weather: worldState.weather, isRain: Boolean(sceneManager._isRainActive) };
+      },
+      setSkyPreset: (skyPresetId = 'auto') => {
+        worldState.skyPresetId = skyPresetId === 'auto' ? null : skyPresetId;
+        if (worldState.sessionConfig) {
+          worldState.sessionConfig.skyPresetId = skyPresetId;
+        }
+        const preset = sceneManager.setSkyPreset(skyPresetId);
+        const carId = roomManager.getLocalCarId();
+        sceneManager.render(worldState, carId);
+        return { requested: skyPresetId, presetId: preset?.id || null };
+      },
+      teleportToPit: (frac = 0.5, cameraMode = 'chase') => {
+        const carId = roomManager.getLocalCarId();
+        const car = worldState.getCar(carId);
+        const pitSamples = worldState.trackSurface?.pitLane?.samples || [];
+        if (!car || pitSamples.length === 0) return null;
+        gameLoop.stop();
+        const clamped = Math.max(0, Math.min(1, Number(frac) || 0));
+        const idx = Math.min(pitSamples.length - 1, Math.round(clamped * (pitSamples.length - 1)));
+        const ps = pitSamples[idx];
+        car.x = ps.x;
+        car.y = ps.y ?? 0;
+        car.z = ps.z;
+        car.prevX = car.x;
+        car.prevY = car.y;
+        car.prevZ = car.z;
+        car.heading = Math.atan2(ps.tx, ps.tz);
+        car.prevHeading = car.heading;
+        car.trackSampleIndex = ps.trackSampleIndex ?? 0;
+        car.forwardSpeed = 0;
+        car.speed = 0;
+        car.vx = 0;
+        car.vz = 0;
+        car.pitState = 'IN_PIT';
+        car.pitControlsLocked = false;
+        if (cameraMode) {
+          const mode = sceneManager.setCameraMode(cameraMode);
+          hudOverlay.setCameraMode(mode);
+        }
+        sceneManager.render(worldState, carId);
+        hudOverlay.render(worldState, carId);
+        return {
+          idx,
+          totalPitSamples: pitSamples.length,
+          zone: ps.zone,
+          inTunnel: Boolean(ps.inTunnel),
+          tunnelDepth: ps.tunnelDepth || 0,
+          x: car.x,
+          y: car.y,
+          z: car.z,
+        };
+      },
+      lookAtPoint: (camPos, targetPos, fov = 58) => {
+        gameLoop.stop();
+        const cam = sceneManager.camera;
+        if (!cam || !Array.isArray(camPos) || !Array.isArray(targetPos)) return null;
+        cam.position.set(camPos[0], camPos[1], camPos[2]);
+        cam.lookAt(targetPos[0], targetPos[1], targetPos[2]);
+        if (fov && cam.fov !== fov) {
+          cam.fov = fov;
+          cam.updateProjectionMatrix();
+        }
+        cam.updateMatrixWorld(true);
+        sceneManager.trackGroup?.userData?.updatePropsVisibility?.(targetPos[0], targetPos[2]);
+        const carId = roomManager.getLocalCarId();
+        const activeCar = worldState.getCar(carId);
+        const pitArchState = sceneManager.trackGroup?.userData?.updatePitArchitecture?.(1 / 60, {
+          worldState,
+          activeCar,
+          camera: cam,
+          isNight: sceneManager._isNightActive,
+        });
+        sceneManager._updateTunnelExposure?.(pitArchState?.tunnelFactor ?? 0, 1 / 60);
+        sceneManager._renderFrame(cam, true, 'track', 1 / 60);
+        return {
+          camPos: cam.position.toArray(),
+          targetPos,
+          tunnelFactor: pitArchState?.tunnelFactor ?? 0,
+        };
+      },
+      getSceneAudit: () => {
+        const carId = roomManager.getLocalCarId();
+        const car = worldState.getCar(carId);
+        const rodinLandmarks = [];
+        let pitTunnelGroupCount = 0;
+        sceneManager.trackGroup?.traverse?.((obj) => {
+          if (obj.userData?.rodinLandmarkId) {
+            rodinLandmarks.push({
+              id: obj.userData.rodinLandmarkId,
+              name: obj.name,
+              glbActive: Boolean(obj.userData.rodinGlbActive),
+              pos: obj.position.toArray().map((v) => Number(v.toFixed(2))),
+              rotY: Number(obj.rotation.y.toFixed(3)),
+            });
+          }
+          if (obj.name && obj.name.toLowerCase().includes('tunnel')) {
+            pitTunnelGroupCount++;
+          }
+        });
+        const info = sceneManager.renderer?.info?.render;
+        return {
+          trackId: getActiveTrack?.()?.id || sceneManager.trackData?.id || null,
+          isGarageMode: Boolean(sceneManager.isGarageMode),
+          graphicsQuality: sceneManager.getGraphicsQuality?.() || null,
+          rendererBackend: 'webgl2',
+          pixelRatio: Number((sceneManager.renderer?.getPixelRatio?.() || 1).toFixed(3)),
+          drawingBuffer: [sceneManager.canvas?.width ?? 0, sceneManager.canvas?.height ?? 0],
+          postProcessing: Boolean(sceneManager._lastUsedPostProcessing),
+          aoEnabled: Boolean(sceneManager._screenAoPass?.enabled),
+          smaaActive: Boolean(sceneManager._smaaEffect),
+          shadowMapSize: sceneManager.sunLight?.shadow?.mapSize?.x ?? 0,
+          shadowFar: sceneManager.sunLight?.shadow?.camera?.far ?? 0,
+          isNight: Boolean(sceneManager._isNightActive),
+          isRain: Boolean(sceneManager._isRainActive),
+          skyPresetId: sceneManager._activeSkyPreset?.id || null,
+          drawCalls: info?.calls ?? 0,
+          triangles: info?.triangles ?? 0,
+          rodinLandmarks,
+          pitTunnelGroupCount,
+          pitArchitectureMeta: sceneManager.trackGroup?.userData?.pitArchitectureMeta || null,
+          pitSampleCount: worldState.trackSurface?.pitLane?.samples?.length ?? 0,
+          trackSampleCount: worldState.trackSurface?.sampleCount ?? 0,
+          carPos: car ? [Number(car.x.toFixed(2)), Number((car.y || 0).toFixed(2)), Number(car.z.toFixed(2))] : null,
+        };
+      },
+      openMenuTab: (tabId = 'home') => {
+        menuManager?.open?.(tabId);
+        return { isOpen: Boolean(menuManager?.isOpen), activeTab: menuManager?.activeTab || null };
+      },
     };
   }
 
@@ -358,7 +513,7 @@ export function installDebugBridge({
           perfBadgeEl.textContent = `${fps.toFixed(0)} FPS | avg ${avgMs.toFixed(1)}ms | p95 ${p95Ms.toFixed(1)}ms`;
         }
         console.info(
-          `[F1-PERF] mode=${modeTag} track=${getActiveTrack?.()?.id || 'unknown'} nightQ=${sceneManager.getNightQuality()} fps=${fps.toFixed(1)} calls=${calls} tris=${tris} frames=${sorted.length} avg=${avgMs.toFixed(2)}ms p95=${p95Ms.toFixed(2)}ms max=${maxMs.toFixed(2)}ms`
+          `[F1-PERF] mode=${modeTag} track=${getActiveTrack?.()?.id || 'unknown'} gfxQ=${sceneManager.getGraphicsQuality?.() || sceneManager.getNightQuality()} fps=${fps.toFixed(1)} calls=${calls} tris=${tris} frames=${sorted.length} avg=${avgMs.toFixed(2)}ms p95=${p95Ms.toFixed(2)}ms max=${maxMs.toFixed(2)}ms`
         );
         perfWindowStart = now;
         perfSamples = [];

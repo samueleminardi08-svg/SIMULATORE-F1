@@ -5,10 +5,22 @@
  */
 
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { F1_2026_DRIVERS } from '../config/f1_2026_data.js';
 import { computeStartingGridTransforms } from '../race/RaceManager.js';
 import { assetManager3D } from '../rendering/AssetManager3D.js';
+import {
+  applyStructureDetail,
+  applyTracksideWetness,
+} from '../rendering/StructureDetailShader.js';
+import {
+  applySurfaceDetail,
+  chainMaterialOnBeforeCompile,
+} from '../rendering/SurfaceDetailShader.js';
+import {
+  applyAsphaltSheenAndWet,
+  createTrackAsphaltMask,
+  refreshTrackAsphaltMask,
+} from '../rendering/AsphaltSheenAndWet.js';
+import { buildPitArchitecture3D } from './PitArchitecture3D.js';
 import { isInsidePitFootprint } from './PitLaneGeometry.js';
 import { getTrackBiomeConfig } from './TrackBiomes.js';
 import { getCachedRealEnvironmentData, loadRealEnvironmentData } from './RealEnvironmentLoader.js';
@@ -352,22 +364,73 @@ export function computeOverpassMask(samples) {
 }
 
 /**
- * Costruisce il nastro asfalto suddiviso lateralmente in 8 fasce con gommatura dinamica
- * lungo la traiettoria ideale (`trackSurface.racingLine`) e segni di staccata agli ingressi curva.
+ * Popola per-vertice `aTrackMeta` (x = rubberGroove, y = brakingZone, z = edgeDust) e vertex colors
+ * lungo la traiettoria ideale (`trackSurface.racingLine`). Chiamato sia in build che su refresh asincrono.
+ */
+function populateRubberedAsphaltMeta(samples, defaultHalfWidth, trackSurface, latSegs, colors, trackMeta) {
+  const count = samples.length;
+  const cols = latSegs + 1;
+  const rl = trackSurface?.racingLine;
+  const rlLat = rl?.lateralOffset;
+  const rlSpeed = rl?.baseSpeed;
+
+  for (let i = 0; i <= count; i++) {
+    const sIdx = i % count;
+    const s = samples[sIdx];
+    const hw = s.halfWidth ?? defaultHalfWidth;
+    const idealLat = rlLat ? (rlLat[sIdx] ?? 0) : 0;
+    const vCur = rlSpeed ? (rlSpeed[sIdx] ?? 75) : 75;
+    const vNear = rlSpeed ? (rlSpeed[(sIdx + 8) % count] ?? vCur) : vCur;
+    const vFar = rlSpeed ? (rlSpeed[(sIdx + 14) % count] ?? vNear) : vNear;
+    const drop = Math.max(vCur - vNear, (vCur - vFar) * 0.85);
+    const brakingRaw = Math.max(0, Math.min(1, (drop - 3.5) / 16.0));
+
+    for (let c = 0; c < cols; c++) {
+      const f = c / latSegs; // 0 (left +hw) .. 1 (right -hw)
+      const lat = hw * (1 - 2 * f);
+      const distToLine = Math.abs(lat - idealLat);
+
+      const grooveWide = Math.exp(-(distToLine * distToLine) / (2.25 * 2.25));
+      const grooveCore = Math.exp(-(distToLine * distToLine) / (1.15 * 1.15));
+      const rubberGroove = Math.max(0, Math.min(1, grooveWide * 0.55 + grooveCore * 0.50));
+      const brakingLateral = Math.exp(-(distToLine * distToLine) / (2.5 * 2.5));
+      const brakingZone = Math.max(0, Math.min(1, brakingRaw * brakingLateral));
+      const edgeNorm = Math.max(0, Math.abs(lat) / Math.max(1, hw) - 0.68) / 0.32;
+      const edgeDust = Math.max(0, Math.min(1, Math.pow(edgeNorm, 1.45)));
+
+      const vIdx = i * cols + c;
+      if (trackMeta) {
+        trackMeta[vIdx * 3 + 0] = rubberGroove;
+        trackMeta[vIdx * 3 + 1] = brakingZone;
+        trackMeta[vIdx * 3 + 2] = edgeDust;
+      }
+      if (colors) {
+        const shade = Math.max(
+          0.94,
+          Math.min(1.02, 0.985 - rubberGroove * 0.025 + edgeDust * 0.025)
+        );
+        colors[vIdx * 3 + 0] = shade;
+        colors[vIdx * 3 + 1] = shade;
+        colors[vIdx * 3 + 2] = Math.min(1.03, shade * 1.01);
+      }
+    }
+  }
+}
+
+/**
+ * Costruisce il nastro asfalto suddiviso lateralmente in 12 fasce (~1.1m) con attributo per-vertice
+ * `aTrackMeta` (rubberGroove, brakingZone, edgeDust) per resa millimetrica lungo `trackSurface.racingLine`.
  */
 function buildRubberedAsphaltGeometry(samples, defaultHalfWidth, trackSurface, uvOptions) {
   const count = samples.length;
-  const latSegs = 8;
+  const latSegs = 12;
   const cols = latSegs + 1;
   const positions = new Float32Array((count + 1) * cols * 3);
   const normals = new Float32Array((count + 1) * cols * 3);
   const uvs = new Float32Array((count + 1) * cols * 2);
   const colors = new Float32Array((count + 1) * cols * 3);
+  const trackMeta = new Float32Array((count + 1) * cols * 3);
   const indices = [];
-
-  const rl = trackSurface?.racingLine;
-  const rlLat = rl?.lateralOffset;
-  const rlSpeed = rl?.baseSpeed;
 
   for (let i = 0; i <= count; i++) {
     const sIdx = i % count;
@@ -376,11 +439,6 @@ function buildRubberedAsphaltGeometry(samples, defaultHalfWidth, trackSurface, u
     const hw = s.halfWidth ?? defaultHalfWidth;
     const vCoord = (i === count ? uvOptions.totalLength : (s.distance ?? 0)) / uvOptions.vTileMeters;
     const uHalf = hw / uvOptions.uTileMeters;
-
-    const idealLat = rlLat ? (rlLat[sIdx] ?? 0) : 0;
-    const vCur = rlSpeed ? (rlSpeed[sIdx] ?? 75) : 75;
-    const vAhead = rlSpeed ? (rlSpeed[(sIdx + 12) % count] ?? vCur) : vCur;
-    const brakingBoost = Math.max(0, Math.min(1, (vCur - vAhead - 4.0) / 18.0));
 
     for (let c = 0; c < cols; c++) {
       const f = c / latSegs; // 0 (left +hw) .. 1 (right -hw)
@@ -399,15 +457,6 @@ function buildRubberedAsphaltGeometry(samples, defaultHalfWidth, trackSurface, u
 
       uvs[vIdx * 2 + 0] = -uHalf + f * (2 * uHalf);
       uvs[vIdx * 2 + 1] = vCoord;
-
-      // Gommatura lungo traiettoria ideale + scuro leggero sulle staccate + bordi leggermente più chiari/polverosi
-      const distToLine = Math.abs(lat - idealLat);
-      const groove = Math.exp(-(distToLine * distToLine) / (2.4 * 2.4));
-      const edgeDust = Math.pow(Math.max(0, (Math.abs(lat) / Math.max(1, hw)) - 0.72) / 0.28, 1.5) * 0.08;
-      const shade = Math.max(0.60, Math.min(1.06, 0.98 - groove * (0.20 + brakingBoost * 0.14) + edgeDust));
-      colors[vIdx * 3 + 0] = shade;
-      colors[vIdx * 3 + 1] = shade;
-      colors[vIdx * 3 + 2] = Math.min(1.06, shade * 1.015);
     }
 
     if (i < count) {
@@ -420,11 +469,14 @@ function buildRubberedAsphaltGeometry(samples, defaultHalfWidth, trackSurface, u
     }
   }
 
+  populateRubberedAsphaltMeta(samples, defaultHalfWidth, trackSurface, latSegs, colors, trackMeta);
+
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.setAttribute('aTrackMeta', new THREE.BufferAttribute(trackMeta, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
@@ -604,8 +656,17 @@ function buildRoadSubstructureGeometry(samples, trackSurface, defaultBarrierHalf
           }
         }
       }
-      // Evita anche di chiudere la corsia box con muri laterali
-      if (needMask[i] && pitLane && sideSign === pitSide && pitLane.mainBarrierSkipMask?.[i]) {
+      // Evita anche di chiudere la corsia box o il tunnel sotterraneo uscita pit con muri laterali
+      if (
+        needMask[i] &&
+        pitLane &&
+        sideSign === pitSide &&
+        (pitLane.mainBarrierSkipMask?.[i] ||
+          (pitLane.exitTunnel &&
+            pitLane.tunnelSamples?.some(
+              (ts) => Math.hypot(wx - ts.x, wz - ts.z) < (pitLane.exitTunnel.widthM ?? 7.2) * 0.65
+            )))
+      ) {
         underpassVoidMask[i] = 1;
       }
     }
@@ -1037,50 +1098,6 @@ function addDistantHorizonHills(group, biome, centerX, centerZ, bounds, groundMa
   group.add(hillsMesh);
 }
 
-function createTeamSignboardTexture(garage, driverNumbers = [], maxAnisotropy = 16) {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-
-  // Sfondo carbon scuro ad alto contrasto
-  ctx.fillStyle = '#0b1018';
-  ctx.fillRect(0, 0, 512, 128);
-
-  // Banda colore scuderia a sinistra e bordo inferiore luminoso
-  ctx.fillStyle = garage.primaryColor || '#e10600';
-  ctx.fillRect(0, 0, 24, 128);
-  ctx.fillRect(0, 114, 512, 14);
-
-  // Badge numero box (01..11)
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-  ctx.fillRect(36, 18, 76, 82);
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = '900 40px Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(garage.teamIndex + 1).padStart(2, '0'), 74, 59);
-
-  // Nome scuderia maiuscolo nitido
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = '900 34px Arial, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  const label = (garage.teamName || garage.teamId).toUpperCase();
-  ctx.fillText(label, 128, 48, 366);
-
-  // Numeri pilota del team
-  const numsText = driverNumbers.length > 0 ? driverNumbers.map((n) => `#${n}`).join('   •   ') : 'F1 2026';
-  ctx.fillStyle = '#cbd5e1';
-  ctx.font = '700 22px Arial, sans-serif';
-  ctx.fillText(numsText, 128, 88, 366);
-
-  const texture = new THREE.CanvasTexture(canvas);
-  return configureTrackTexture(texture, maxAnisotropy);
-}
-
 /**
  * Costruisce una geometria a nastro orizzontale sui campioni aperti della pit lane.
  */
@@ -1221,6 +1238,7 @@ function buildPitLaneMeshGroup(trackSurface, biome, sharedBarrierMat, maxAnisotr
     roughness: 0.94,
     metalness: 0.0,
     specularIntensity: 0.18,
+    diffuseRoughness: 0.5,
     envMapIntensity: 0.14,
     polygonOffset: true,
     polygonOffsetFactor: -1,
@@ -1242,36 +1260,12 @@ function buildPitLaneMeshGroup(trackSurface, biome, sharedBarrierMat, maxAnisotr
   pitAsphaltMesh.receiveShadow = true;
   pitGroup.add(pitAsphaltMesh);
 
-  // 2. Pavimento cemento interno dei 11 Box Scuderie
-  const garageFloorSamples = samples.filter(
-    (s) => s.sMeters >= pitLane.garageRowStartM - 3.0 && s.sMeters <= pitLane.garageRowEndM + 3.0
-  );
-  const garageFloorMat = new THREE.MeshStandardMaterial({
-    color: 0x4b5563,
-    roughness: 0.82,
-    metalness: 0.04,
-    envMapIntensity: 0.24,
-  });
-  if (garageFloorSamples.length >= 2) {
-    const garageFloorGeo = buildOpenPitRibbon(
-      garageFloorSamples,
-      sideSign,
-      (s) => s.garageFront - 0.1,
-      (s) => s.garageBack + 0.3,
-      0.026,
-      { uTileMeters: 4.0, vTileMeters: 4.0 }
-    );
-    const garageFloorMesh = new THREE.Mesh(garageFloorGeo, garageFloorMat);
-    garageFloorMesh.name = 'PitGarageFloor';
-    garageFloorMesh.receiveShadow = true;
-    pitGroup.add(garageFloorMesh);
-  }
-
-  // 3. Muretto separatore Pit Wall + fascia superiore + attenuatore d'urto all'ingresso
-  const pitWallMat = new THREE.MeshStandardMaterial({
+  // 2. Muretto separatore Pit Wall + fascia superiore + attenuatore d'urto all'ingresso
+  const pitWallMat = new THREE.MeshPhysicalMaterial({
     color: 0xa6aeb8,
     roughness: 0.84,
     metalness: 0.04,
+    diffuseRoughness: 0.5,
     envMapIntensity: 0.24,
     side: THREE.DoubleSide,
   });
@@ -1370,7 +1364,10 @@ function buildPitLaneMeshGroup(trackSurface, biome, sharedBarrierMat, maxAnisotr
     (s) => s.outerBarrierOffset,
     (s) => s.outerBarrierOffset + 0.45,
     1.15,
-    (a, b) => a.sMeters >= pitLane.garageRowEndM - 3.0 && b.sMeters > pitLane.garageRowEndM,
+    (a, b) =>
+      a.sMeters >= pitLane.garageRowEndM - 3.0 &&
+      b.sMeters > pitLane.garageRowEndM &&
+      !(a.inTunnel && b.inTunnel),
     trackSurface.totalLength
   );
   if (outerExitBarrierGeo) {
@@ -1445,295 +1442,29 @@ function buildPitLaneMeshGroup(trackSurface, biome, sharedBarrierMat, maxAnisotr
   addSpeedLimitGate(pitLane.speedLimitStartFrame, false);
   addSpeedLimitGate(pitLane.speedLimitEndFrame, true);
 
-  // 6. Edificio Paddock + 11 Box Scuderie (colori F1 2026, insegne, interni aperti, piazzole pit-stop)
-  const garageWallMat = new THREE.MeshStandardMaterial({
-    color: 0x222834,
-    roughness: 0.84,
-    metalness: 0.08,
-    envMapIntensity: 0.24,
+  // 6. Architettura Completa Pit Lane (Box F1 arredati, Gantry Aerei, Muretto Ingegneri,
+  //    Portali FIA 60/80 + Semaforo Uscita Live e Tunnel d'Uscita Yas Marina)
+  const arch = buildPitArchitecture3D({
+    trackSurface,
+    pitLane,
+    biome,
+    maxAnisotropy,
+    whiteLineMat,
+    redStripeMat,
+    pitRailMat,
   });
-  const garageInteriorMat = new THREE.MeshStandardMaterial({
-    color: 0x11151d,
-    roughness: 0.90,
-    metalness: 0.05,
-    envMapIntensity: 0.16,
-  });
-  const roofMat = new THREE.MeshStandardMaterial({
-    color: 0x2b3240,
-    roughness: 0.78,
-    metalness: 0.16,
-    envMapIntensity: 0.26,
-  });
-  const upperGlassMat = new THREE.MeshStandardMaterial({
-    color: 0x0f1a2b,
-    roughness: 0.24,
-    metalness: 0.55,
-    envMapIntensity: 0.65,
-  });
-  const ledStripMat = new THREE.MeshBasicMaterial({
-    color: biome?.isNight ? 0xe0f2fe : 0xf8fafc,
-  });
-  const yellowBoxMat = new THREE.MeshStandardMaterial({
-    color: 0xfacc15,
-    roughness: 0.76,
-    metalness: 0.0,
-    envMapIntensity: 0.35,
-  });
-
-  // Mappa rapida numeri piloti per scuderia
-  const driversByTeam = {};
-  for (const drv of F1_2026_DRIVERS) {
-    if (!driversByTeam[drv.teamId]) driversByTeam[drv.teamId] = [];
-    driversByTeam[drv.teamId].push(drv.number);
-  }
-
-  // Buffer per fusione geometrie ripetitive dei 11 box scuderia (da ~176 draw call a ~29)
-  const mergedBuckets = {
-    wallShadow: [],
-    interior: [],
-    roofShadow: [],
-    upperGlassShadow: [],
-    ledStrip: [],
-    yellowBox: [],
-    whiteLine: [],
-  };
-  const bayTransform = new THREE.Matrix4();
-  const bayPos = new THREE.Vector3();
-  const bayQuat = new THREE.Quaternion();
-  const bayScale = new THREE.Vector3(1, 1, 1);
-  const bayEuler = new THREE.Euler();
-  const localMat = new THREE.Matrix4();
-  const localPos = new THREE.Vector3();
-  const localQuat = new THREE.Quaternion();
-  const localEuler = new THREE.Euler();
-  const pushWorldGeo = (bucket, rawGeo, x, y, z, rx = 0, ry = 0, rz = 0) => {
-    localPos.set(x, y, z);
-    localEuler.set(rx, ry, rz);
-    localQuat.setFromEuler(localEuler);
-    localMat.compose(localPos, localQuat, bayScale);
-    localMat.premultiply(bayTransform);
-    rawGeo.applyMatrix4(localMat);
-    bucket.push(rawGeo);
-  };
-
-  for (let idx = 0; idx < garages.length; idx++) {
-    const g = garages[idx];
-    const bayW = g.bayWidth;
-    const depth = g.depth;
-    const height = g.height;
-    const pillarW = 0.48;
-    const fasciaH = 0.58;
-    const openingH = height - 1.28; // ~3.32 m luce libera portale box
-    const canopyOverhang = 1.95;
-
-    bayPos.set(g.frontPos.x, g.frontPos.y ?? 0, g.frontPos.z);
-    bayEuler.set(0, g.heading, 0);
-    bayQuat.setFromEuler(bayEuler);
-    bayTransform.compose(bayPos, bayQuat, bayScale);
-
-    const bayGroup = new THREE.Group();
-    bayGroup.name = `PitGarage_${g.teamId}`;
-    bayGroup.position.copy(bayPos);
-    bayGroup.rotation.y = g.heading;
-
-    const toBack = sideSign;     // +1 se pit a sinistra, -1 se pit a destra
-    const toLane = -sideSign;    // verso fast lane
-
-    // Parete posteriore box
-    pushWorldGeo(
-      mergedBuckets.wallShadow,
-      new THREE.BoxGeometry(0.45, height, bayW + 0.04),
-      toBack * (depth - 0.22),
-      height * 0.5,
-      0
-    );
-
-    // Parete interna scura per profondità box
-    pushWorldGeo(
-      mergedBuckets.interior,
-      new THREE.PlaneGeometry(bayW - 0.3, openingH),
-      toBack * (depth - 0.46),
-      openingH * 0.5,
-      0,
-      0,
-      toLane > 0 ? Math.PI / 2 : -Math.PI / 2,
-      0
-    );
-
-    // Divisori laterali (sinistra e destra lungo Z locale)
-    pushWorldGeo(
-      mergedBuckets.wallShadow,
-      new THREE.BoxGeometry(depth, height, 0.34),
-      toBack * (depth * 0.5),
-      height * 0.5,
-      -bayW * 0.5 + 0.17
-    );
-    if (idx === garages.length - 1) {
-      pushWorldGeo(
-        mergedBuckets.wallShadow,
-        new THREE.BoxGeometry(depth, height, 0.34),
-        toBack * (depth * 0.5),
-        height * 0.5,
-        bayW * 0.5 - 0.17
-      );
-    }
-
-    // Pilastri anteriori che incorniciano l'ingresso aperto del box
-    pushWorldGeo(
-      mergedBuckets.wallShadow,
-      new THREE.BoxGeometry(0.48, openingH, pillarW),
-      toBack * 0.24,
-      openingH * 0.5,
-      -bayW * 0.5 + pillarW * 0.5
-    );
-    pushWorldGeo(
-      mergedBuckets.wallShadow,
-      new THREE.BoxGeometry(0.48, openingH, pillarW),
-      toBack * 0.24,
-      openingH * 0.5,
-      bayW * 0.5 - pillarW * 0.5
-    );
-
-    // Tetto box + pensilina aggettante verso la working lane
-    const roofDepth = depth + canopyOverhang;
-    const roofCenterLocalX = toBack * (depth * 0.5 - canopyOverhang * 0.5);
-    pushWorldGeo(
-      mergedBuckets.roofShadow,
-      new THREE.BoxGeometry(roofDepth, 0.38, bayW + 0.04),
-      roofCenterLocalX,
-      height - 0.19,
-      0
-    );
-
-    // Architrave superiore frontale + fascia colore ufficiale scuderia
-    const headerH = height - openingH;
-    pushWorldGeo(
-      mergedBuckets.wallShadow,
-      new THREE.BoxGeometry(0.55, headerH, bayW + 0.02),
-      toBack * 0.27,
-      openingH + headerH * 0.5,
-      0
-    );
-
-    const teamAccentMat = new THREE.MeshStandardMaterial({
-      color: g.primaryColor,
-      roughness: 0.42,
-      metalness: 0.12,
-      envMapIntensity: 0.42,
-    });
-    const stopDeltaLat = g.garageFrontOffset - g.workingLaneOffset;
-    const stopLocalX = toLane * stopDeltaLat;
-    const boxW = 2.55;
-    const boxL = 5.6;
-
-    const accentParts = [];
-    const fasciaGeo = new THREE.BoxGeometry(0.14, fasciaH, bayW - 0.12);
-    fasciaGeo.translate(toLane * (canopyOverhang - 0.05), height - 0.28, 0);
-    accentParts.push(fasciaGeo);
-    const sideLineLGeo = new THREE.PlaneGeometry(0.16, boxL);
-    sideLineLGeo.rotateX(-Math.PI / 2);
-    sideLineLGeo.translate(stopLocalX - boxW * 0.5, 0.036, 0);
-    accentParts.push(sideLineLGeo);
-    const sideLineRGeo = new THREE.PlaneGeometry(0.16, boxL);
-    sideLineRGeo.rotateX(-Math.PI / 2);
-    sideLineRGeo.translate(stopLocalX + boxW * 0.5, 0.036, 0);
-    accentParts.push(sideLineRGeo);
-    const mergedAccentGeo = mergeGeometries(accentParts, false);
-    for (const ag of accentParts) ag.dispose();
-    if (mergedAccentGeo) {
-      bayGroup.add(new THREE.Mesh(mergedAccentGeo, teamAccentMat));
-    }
-
-    // Insegna frontale scuderia con CanvasTexture nitida rivolta verso la pit lane e la pista
-    const signW = Math.min(bayW - 1.2, 11.5);
-    const signH = 1.18;
-    const signTex = createTeamSignboardTexture(g, driversByTeam[g.teamId] || [], maxAnisotropy);
-    const signMat = new THREE.MeshStandardMaterial({
-      map: signTex,
-      color: 0xffffff,
-      roughness: 0.46,
-      metalness: 0.06,
-      envMapIntensity: 0.35,
-      emissive: biome?.isNight ? new THREE.Color(0x1e293b) : new THREE.Color(0x000000),
-      emissiveMap: biome?.isNight ? signTex : null,
-      emissiveIntensity: biome?.isNight ? 0.55 : 0.0,
-    });
-    const signBoard = new THREE.Mesh(new THREE.PlaneGeometry(signW, signH), signMat);
-    signBoard.position.set(toLane * (canopyOverhang + 0.05), height + 0.48, 0);
-    signBoard.rotation.y = toLane > 0 ? Math.PI / 2 : -Math.PI / 2;
-    bayGroup.add(signBoard);
-
-    // Striscia LED sottoporta box (illumina l'ingresso del garage, molto visibile di notte)
-    pushWorldGeo(
-      mergedBuckets.ledStrip,
-      new THREE.BoxGeometry(0.18, 0.06, bayW - 1.4),
-      toLane * (canopyOverhang * 0.45),
-      openingH + 0.08,
-      0
-    );
-
-    // Piano superiore Paddock Club vetrato
-    const upperH = 2.65;
-    pushWorldGeo(
-      mergedBuckets.upperGlassShadow,
-      new THREE.BoxGeometry(depth * 0.86, upperH, bayW + 0.04),
-      toBack * (depth * 0.52),
-      height + upperH * 0.5,
-      0
-    );
-
-    // Piazzola Pit-Stop dipinta a terra sulla working lane davanti al box
-    pushWorldGeo(
-      mergedBuckets.yellowBox,
-      new THREE.PlaneGeometry(boxW, 0.24),
-      stopLocalX,
-      0.036,
-      boxL * 0.5,
-      -Math.PI / 2,
-      0,
-      0
-    );
-    pushWorldGeo(
-      mergedBuckets.whiteLine,
-      new THREE.PlaneGeometry(boxW, 0.18),
-      stopLocalX,
-      0.036,
-      -boxL * 0.5,
-      -Math.PI / 2,
-      0,
-      0
-    );
-
-    pitGroup.add(bayGroup);
-  }
-
-  const addMergedPitBucket = (bucket, material, castShadow, receiveShadow, name) => {
-    if (!bucket.length) return;
-    const geo = mergeGeometries(bucket, false);
-    for (const g of bucket) g.dispose();
-    if (!geo) return;
-    geo.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geo, material);
-    mesh.name = name;
-    mesh.castShadow = castShadow;
-    mesh.receiveShadow = receiveShadow;
-    pitGroup.add(mesh);
-  };
-
-  addMergedPitBucket(mergedBuckets.wallShadow, garageWallMat, true, true, 'PitGaragesWalls');
-  addMergedPitBucket(mergedBuckets.interior, garageInteriorMat, false, false, 'PitGaragesInterior');
-  addMergedPitBucket(mergedBuckets.roofShadow, roofMat, true, true, 'PitGaragesRoof');
-  addMergedPitBucket(mergedBuckets.upperGlassShadow, upperGlassMat, true, true, 'PitGaragesUpperGlass');
-  addMergedPitBucket(mergedBuckets.ledStrip, ledStripMat, false, false, 'PitGaragesLedBars');
-  addMergedPitBucket(mergedBuckets.yellowBox, yellowBoxMat, false, false, 'PitGaragesYellowBars');
-  addMergedPitBucket(mergedBuckets.whiteLine, whiteLineMat, false, false, 'PitGaragesWhiteBars');
+  pitGroup.add(arch.group);
 
   return {
     group: pitGroup,
     pitAsphaltMat,
     pitWallMat,
-    garageFloorMat,
-    garageWallMat,
+    garageFloorMat: arch.garageFloorMat,
+    garageWallMat: arch.garageWallMat,
+    setQuality: arch.setQuality,
+    update: arch.update,
+    dispose: arch.dispose,
+    meta: arch.meta,
   };
 }
 
@@ -1829,17 +1560,17 @@ function hydrateTrackPbrMaterials({
     mat.needsUpdate = true;
   };
 
-  // Asfalto pista: grana attenuata e compatta (normalScale 0.48) + anisotropia massima per nitidezza a distanza
+  // Asfalto pista: base UV leggera (normalScale 0.30) così prevale lo shader stocastico ruotato 1.8m senza tiling
   assetManager3D
     .loadPBRTextureSet(biome.asphaltTextureId, { repeatX: 1, repeatY: 1, anisotropy: aniso })
     .then((set) => {
       applyFullPbrSet(asphaltMat, set, {
         tintHex: biome.asphaltTint,
-        normalScale: 0.48,
+        normalScale: 0.30,
       });
       if (asphaltMat && !disposed) {
         const baseTint = asphaltMat.userData?.baseTintHex ?? biome.asphaltTint ?? 0x9298a2;
-        const colorScale = asphaltMat.userData?.colorScale ?? 0.86;
+        const colorScale = asphaltMat.userData?.colorScale ?? 0.90;
         asphaltMat.color.setHex(baseTint).multiplyScalar(colorScale);
       }
     });
@@ -2191,12 +1922,14 @@ function sculptGrassGeometry(grassGeo, trackSurface, centerX, centerZ, planeWidt
   }
 
   const pitSamples = trackSurface.pitLane?.samples || [];
+  const tunnelClampHalf = (trackSurface.pitLane?.exitTunnel?.widthM ?? 7.2) * 0.55 + 1.0;
   for (let i = 0; i < pitSamples.length; i++) {
     const ps = pitSamples[i];
     const py = (ps.y ?? 0) - 0.14;
+    const clampSpan = ps.inTunnel ? tunnelClampHalf : 14;
     clampCellAt(ps.x, ps.z, py);
-    clampCellAt(ps.x + (ps.nx ?? 0) * 14, ps.z + (ps.nz ?? 0) * 14, py);
-    clampCellAt(ps.x - (ps.nx ?? 0) * 14, ps.z - (ps.nz ?? 0) * 14, py);
+    clampCellAt(ps.x + (ps.nx ?? 0) * clampSpan, ps.z + (ps.nz ?? 0) * clampSpan, py);
+    clampCellAt(ps.x - (ps.nx ?? 0) * clampSpan, ps.z - (ps.nz ?? 0) * clampSpan, py);
   }
 
   // Salva la griglia esatta scolpita su trackSurface come Single Source of Truth per TrackProps3D & Landmarks
@@ -2256,7 +1989,7 @@ function applySlopeRockTerrainShader(mat, biome) {
   const slopeHex = biome?.slopeRockTint ?? (biome?.biomeId === 'desert_night' ? 0x8b7355 : 0x6f6c64);
   const slopeColor = new THREE.Color(slopeHex);
 
-  mat.onBeforeCompile = (shader) => {
+  chainMaterialOnBeforeCompile(mat, `terrain_slope_${slopeHex.toString(16)}`, (shader) => {
     shader.uniforms.uSlopeRockColor = { value: slopeColor };
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -2292,8 +2025,7 @@ function applySlopeRockTerrainShader(mat, biome) {
         vec3 rockShade = uSlopeRockColor * mix(0.80, 1.15, microWave);
         diffuseColor.rgb = mix(diffuseColor.rgb, rockShade, slopeAmt * 0.88);`
       );
-  };
-  mat.customProgramCacheKey = () => `terrain_slope_${slopeHex.toString(16)}`;
+  });
 }
 
 export function buildTrackMeshGroup(trackData, options = {}) {
@@ -2438,13 +2170,14 @@ export function buildTrackMeshGroup(trackData, options = {}) {
     map: createAsphaltTexture(maxAnisotropy),
     color: biome.asphaltTint ?? 0x9298a2,
     vertexColors: true,
-    roughness: 0.91,
+    roughness: 0.86,
     metalness: 0.0,
-    specularIntensity: 0.24,
-    envMapIntensity: 0.16,
+    specularIntensity: 0.58,
+    diffuseRoughness: 0.45,
+    envMapIntensity: 0.52,
   });
   asphaltMat.userData.baseTintHex = biome.asphaltTint ?? 0x9298a2;
-  asphaltMat.userData.colorScale = 0.88;
+  asphaltMat.userData.colorScale = 0.90;
   const asphaltMesh = new THREE.Mesh(asphaltGeo, asphaltMat);
   asphaltMesh.receiveShadow = true;
   group.add(asphaltMesh);
@@ -2508,10 +2241,11 @@ export function buildTrackMeshGroup(trackData, options = {}) {
       : biome?.retainingWallStyle === 'sandstone_wall'
         ? 0xc2b299
         : 0x949ea9;
-  const substructureMat = new THREE.MeshStandardMaterial({
+  const substructureMat = new THREE.MeshPhysicalMaterial({
     color: wallTint,
     roughness: 0.88,
     metalness: 0.04,
+    diffuseRoughness: 0.5,
     envMapIntensity: 0.28,
     side: THREE.DoubleSide,
     polygonOffset: true,
@@ -2545,10 +2279,11 @@ export function buildTrackMeshGroup(trackData, options = {}) {
 
   // 3. Cordoli 3D FIA smussati sugli apex delle curve (con palette dedicata per circuito)
   const kerbRepeatY = Math.max(100, Math.round(totalLength / 4));
-  const kerbMat = new THREE.MeshStandardMaterial({
+  const kerbMat = new THREE.MeshPhysicalMaterial({
     map: createKerbTexture(trackData.kerbStyle, kerbRepeatY, maxAnisotropy, visualStyle?.kerbOverride || null),
     roughness: 0.90,
     metalness: 0.0,
+    diffuseRoughness: 0.4,
     envMapIntensity: 0.20,
   });
 
@@ -2574,10 +2309,11 @@ export function buildTrackMeshGroup(trackData, options = {}) {
 
   // 4. Barriere di sicurezza sagomate FIA / muretti 3D continui ai due lati con sponsor GP
   const barrierRepeatX = Math.max(120, Math.round(totalLength / 10));
-  const barrierMat = new THREE.MeshStandardMaterial({
+  const barrierMat = new THREE.MeshPhysicalMaterial({
     map: createBarrierTexture(barrierRepeatX, maxAnisotropy, visualStyle),
     roughness: 0.82,
     metalness: 0.08,
+    diffuseRoughness: 0.45,
     envMapIntensity: 0.20,
     side: THREE.DoubleSide,
   });
@@ -2728,6 +2464,8 @@ export function buildTrackMeshGroup(trackData, options = {}) {
   if (builtPitLane?.group) {
     group.add(builtPitLane.group);
   }
+  group.userData.updatePitArchitecture = builtPitLane?.update || null;
+  group.userData.pitArchitectureMeta = builtPitLane?.meta || null;
 
   // 6. Acqua, Landmark Iconici, Props 3D & Orizzonte
   const waterCtrl = buildTrackWater3D(trackSurface, biome, trackData, cachedEnv);
@@ -2739,6 +2477,12 @@ export function buildTrackMeshGroup(trackData, options = {}) {
 
   const builtProps = buildTrackProps3D(group, trackSurface, biome, trackData, { maxAnisotropy });
   group.userData.updatePropsVisibility = builtProps?.updateVisibility || null;
+
+  group.userData.setTrackPropsQuality = (qualityId, vegetationDensity, cullDistanceScale) => {
+    builtProps?.setQuality?.(qualityId, vegetationDensity, cullDistanceScale);
+    builtPitLane?.setQuality?.(qualityId);
+    waterCtrl?.setQuality?.(qualityId);
+  };
 
   const rebuildHorizonHills = () => {
     const old = group.getObjectByName('DistantHorizonHills');
@@ -2823,6 +2567,52 @@ export function buildTrackMeshGroup(trackData, options = {}) {
       });
   }
 
+  // 7b. Stochastic Surface Detail (world-space) + Maschera 2D Gommatura/Pozzanghere
+  const asphaltMask = createTrackAsphaltMask(trackSurface, { size: 1024 });
+  applyAsphaltSheenAndWet(asphaltMat, asphaltMask, { isPitLane: false });
+  if (builtPitLane?.pitAsphaltMat) {
+    applyAsphaltSheenAndWet(builtPitLane.pitAsphaltMat, asphaltMask, { isPitLane: true });
+  }
+  applySurfaceDetail(grassMat, 'grass');
+  applySurfaceDetail(
+    runoffMat,
+    isStreet || biome.runoffTextureId === 'asphalt_track' ? 'asphalt' : 'gravel'
+  );
+  applySurfaceDetail(kerbMat, 'kerb');
+  if (builtPitLane?.pitWallMat) {
+    applySurfaceDetail(builtPitLane.pitWallMat, 'concrete');
+    applyStructureDetail(builtPitLane.pitWallMat, {
+      kind: 'concrete',
+      useLocalBaseY: false,
+      baseY: 0,
+      grimeHeight: 1.4,
+      wetKind: 'hard',
+    });
+  }
+  applySurfaceDetail(substructureMat, 'concrete');
+  applyStructureDetail(substructureMat, {
+    kind: 'concrete',
+    useLocalBaseY: false,
+    baseY: -4.0,
+    grimeHeight: 1.6,
+    wetKind: 'hard',
+  });
+  applyStructureDetail(barrierMat, {
+    kind: 'barrier',
+    useLocalBaseY: false,
+    baseY: 0,
+    grimeHeight: 1.2,
+    grimeStrength: 0.16,
+    wetKind: 'hard',
+  });
+  applyTracksideWetness(kerbMat, 'paint');
+  applyTracksideWetness(
+    runoffMat,
+    biome.runoffTextureId === 'gravelly_sand' ? 'soft' : 'asphalt'
+  );
+  applyTracksideWetness(grassMat, 'soft');
+  applyTracksideWetness(edgeLineMat, 'paint');
+
   // Congela le matrici statiche della pista per evitare ricalcoli per-frame
   group.traverse((obj) => {
     if (obj !== group) {
@@ -2834,6 +2624,8 @@ export function buildTrackMeshGroup(trackData, options = {}) {
   const disposeTrackAssets = () => {
     disposedTerrainSync = true;
     disposePbr();
+    builtPitLane?.dispose?.();
+    asphaltMask?.dispose?.();
     waterCtrl.dispose();
     builtProps?.dispose?.();
   };
@@ -2845,6 +2637,24 @@ export function buildTrackMeshGroup(trackData, options = {}) {
     pitAsphaltMaterial: builtPitLane?.pitAsphaltMat || null,
     kerbMaterial: kerbMat,
     edgeLineMaterial: edgeLineMat,
+    asphaltMask,
+    refreshAsphaltMask: () => {
+      const metaAttr = asphaltGeo?.getAttribute?.('aTrackMeta');
+      const colorAttr = asphaltGeo?.getAttribute?.('color');
+      if (metaAttr || colorAttr) {
+        populateRubberedAsphaltMeta(
+          samples,
+          halfTrackWidth,
+          trackSurface,
+          12,
+          colorAttr?.array || null,
+          metaAttr?.array || null
+        );
+        if (metaAttr) metaAttr.needsUpdate = true;
+        if (colorAttr) colorAttr.needsUpdate = true;
+      }
+      refreshTrackAsphaltMask(trackSurface);
+    },
     biome,
     applyDemHeightGrid,
     disposePbr: disposeTrackAssets,

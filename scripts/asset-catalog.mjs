@@ -712,6 +712,7 @@ export function rebuildManifestAndCredits(projectRoot) {
     nature: scanModelBucket(publicRoot, path.join(modelsDir, 'nature')),
     track: scanModelBucket(publicRoot, path.join(modelsDir, 'track')),
     buildings: scanModelBucket(publicRoot, path.join(modelsDir, 'buildings')),
+    landmarks: scanModelBucket(publicRoot, path.join(modelsDir, 'landmarks')),
     garage: scanModelBucket(publicRoot, path.join(modelsDir, 'garage')),
     trophies,
     optional: scanModelBucket(publicRoot, path.join(modelsDir, 'optional')),
@@ -819,6 +820,21 @@ export function rebuildManifestAndCredits(projectRoot) {
     creditsLines.push(
       `| \`${item.filename}\` | ${item.title} | \`${item.author}\` | ${item.license} | ${stateLabel} | ${item.url} |`
     );
+  }
+
+  const landmarkEntries = Object.entries(models.landmarks || {});
+  if (landmarkEntries.length > 0) {
+    creditsLines.push(
+      '',
+      '## 5. Landmark Iconici Hyper3D Rodin',
+      '| Slot | File GLB | Draco | Dimensione |',
+      '|---|---|---|---|'
+    );
+    for (const [slot, entry] of landmarkEntries) {
+      creditsLines.push(
+        `| \`${slot}\` | \`${entry.path}\` | ${entry.draco ? 'Sì' : 'No'} | ${(entry.sizeBytes / 1024).toFixed(0)} KB |`
+      );
+    }
   }
 
   creditsLines.push('');

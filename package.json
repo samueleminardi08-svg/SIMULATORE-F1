@@ -10,12 +10,13 @@
     "test": "node scripts/run-tests.mjs",
     "assets:fetch-cc0": "node scripts/fetch-cc0-assets.mjs",
     "assets:import": "node scripts/import-and-optimize-glbs.mjs",
+    "assets:import-rodin": "node scripts/import-rodin-glbs.mjs",
     "fetch-racelines": "node scripts/fetch-real-racelines.mjs"
   },
   "dependencies": {
     "peerjs": "^1.5.5",
     "postprocessing": "^6.39.6",
-    "three": "^0.170.0",
+    "three": "0.187.0",
     "tweakpane": "^4.0.5"
   },
   "devDependencies": {

@@ -8,13 +8,22 @@
 
 import { ToneMappingMode } from 'postprocessing';
 import { SCENE_VISUAL_CONFIG } from './SceneManager.js';
+import { GT7_TONE_MAPPING_MODE } from './Gt7ToneMapping.js';
 
 const TONE_MAPPING_OPTIONS = {
+  'GT7 (Color Volume)': GT7_TONE_MAPPING_MODE,
   'ACES Filmic': ToneMappingMode.ACES_FILMIC,
   AgX: ToneMappingMode.AGX,
   Neutral: ToneMappingMode.NEUTRAL,
   Reinhard2: ToneMappingMode.REINHARD2,
   Uncharted2: ToneMappingMode.UNCHARTED2,
+};
+
+const GRAPHICS_QUALITY_OPTIONS = {
+  Bassa: 'low',
+  Media: 'medium',
+  Alta: 'high',
+  Ultra: 'ultra',
 };
 
 export function initGraphicsDebugPane(sceneManager) {
@@ -27,15 +36,34 @@ export function initGraphicsDebugPane(sceneManager) {
   let isVisible = false;
   let isLoading = false;
 
+  const blurPaneFocus = () => {
+    if (
+      containerEl &&
+      typeof document !== 'undefined' &&
+      containerEl.contains(document.activeElement)
+    ) {
+      document.activeElement?.blur?.();
+    }
+  };
+
   const params = {
+    graphicsQuality: 'high',
     postEnabled: true,
-    toneMappingMode: ToneMappingMode.ACES_FILMIC,
+    toneMappingMode: GT7_TONE_MAPPING_MODE,
     exposure: 1.0,
     bloomIntensity: 0.20,
     bloomThreshold: 1.12,
     bloomRadius: 0.5,
     vignetteDarkness: 0.14,
     smaaEnabled: true,
+    aoEnabled: true,
+    aoDebug: false,
+    softShadowsEnabled: true,
+    surfaceDetail: true,
+    motionBlurDetail: true,
+    wetPuddles: true,
+    wetnessOverride: -0.05,
+    structureDetail: true,
     envIntensity: 1.0,
     sunIntensity: 1.0,
     hemiIntensity: 1.0,
@@ -45,6 +73,7 @@ export function initGraphicsDebugPane(sceneManager) {
   const syncFromScene = () => {
     const st = sceneManager.getPostProcessingState?.();
     if (!st) return;
+    params.graphicsQuality = st.graphicsQuality || 'high';
     params.postEnabled = Boolean(st.enabled);
     params.toneMappingMode = st.toneMappingMode;
     params.exposure = Number(st.exposure.toFixed(3));
@@ -53,6 +82,14 @@ export function initGraphicsDebugPane(sceneManager) {
     params.bloomRadius = Number(st.bloomRadius.toFixed(3));
     params.vignetteDarkness = Number(st.vignetteDarkness.toFixed(3));
     params.smaaEnabled = Boolean(st.smaaEnabled);
+    params.aoEnabled = Boolean(st.aoEnabled);
+    params.aoDebug = Boolean(st.aoDebug);
+    params.softShadowsEnabled = Boolean(st.softShadowsEnabled);
+    params.surfaceDetail = Boolean(st.surfaceDetail);
+    params.motionBlurDetail = Boolean(st.motionBlurDetail);
+    params.wetPuddles = Boolean(st.wetPuddles);
+    params.wetnessOverride = Number((st.wetnessOverride ?? -0.05).toFixed(2));
+    params.structureDetail = Boolean(st.structureDetail ?? true);
     params.envIntensity = Number(st.envIntensity.toFixed(3));
     params.sunIntensity = Number(st.sunIntensity.toFixed(3));
     params.hemiIntensity = Number(st.hemiIntensity.toFixed(3));
@@ -69,7 +106,16 @@ export function initGraphicsDebugPane(sceneManager) {
       vignetteDarkness: params.vignetteDarkness,
       smaaEnabled: params.smaaEnabled,
       toneMappingMode: params.toneMappingMode,
+      aoEnabled: params.aoEnabled,
+      aoDebug: params.aoDebug,
+      softShadowsEnabled: params.softShadowsEnabled,
+      surfaceDetail: params.surfaceDetail,
+      motionBlurDetail: params.motionBlurDetail,
+      wetPuddles: params.wetPuddles,
+      wetnessOverride: params.wetnessOverride,
+      structureDetail: params.structureDetail,
     });
+    blurPaneFocus();
   };
 
   const applyLighting = () => {
@@ -88,6 +134,7 @@ export function initGraphicsDebugPane(sceneManager) {
     if (sceneManager.hemiLight) {
       sceneManager.hemiLight.intensity = params.hemiIntensity;
     }
+    blurPaneFocus();
   };
 
   const ensurePane = async () => {
@@ -100,6 +147,11 @@ export function initGraphicsDebugPane(sceneManager) {
       containerEl.id = 'f1-tweakpane-debug';
       containerEl.style.cssText =
         'position:fixed;top:64px;right:14px;z-index:9999;width:280px;max-height:calc(100vh - 96px);overflow-y:auto;box-shadow:0 16px 36px rgba(0,0,0,0.55);border-radius:8px;';
+      containerEl.addEventListener('keydown', (ev) => {
+        if (ev.code === 'Escape') {
+          blurPaneFocus();
+        }
+      });
       document.body.appendChild(containerEl);
 
       syncFromScene();
@@ -108,6 +160,33 @@ export function initGraphicsDebugPane(sceneManager) {
         title: 'F1 Grafica & Post-FX [F8]',
         container: containerEl,
       });
+
+      const qualityFolder = pane.addFolder({ title: 'Qualità & Ombre / AO', expanded: true });
+      qualityFolder
+        .addBinding(params, 'graphicsQuality', {
+          label: 'Preset',
+          options: GRAPHICS_QUALITY_OPTIONS,
+        })
+        .on('change', () => {
+          sceneManager.setGraphicsQuality?.(params.graphicsQuality);
+          syncFromScene();
+          blurPaneFocus();
+        });
+      qualityFolder.addBinding(params, 'softShadowsEnabled', { label: 'Ombre Morbide' }).on('change', applyPostOverrides);
+      qualityFolder.addBinding(params, 'aoEnabled', { label: 'SAO Half-Res' }).on('change', applyPostOverrides);
+      qualityFolder.addBinding(params, 'aoDebug', { label: 'AO Debug' }).on('change', applyPostOverrides);
+      qualityFolder.addBinding(params, 'surfaceDetail', { label: 'Asfalto Stocastico' }).on('change', applyPostOverrides);
+      qualityFolder.addBinding(params, 'motionBlurDetail', { label: 'Motion Blur Suolo' }).on('change', applyPostOverrides);
+      qualityFolder.addBinding(params, 'wetPuddles', { label: 'Pozzanghere 2D' }).on('change', applyPostOverrides);
+      qualityFolder.addBinding(params, 'structureDetail', { label: 'Dettagli Strutture' }).on('change', applyPostOverrides);
+      qualityFolder
+        .addBinding(params, 'wetnessOverride', {
+          label: 'Test Bagnato',
+          min: -0.05,
+          max: 1.0,
+          step: 0.05,
+        })
+        .on('change', applyPostOverrides);
 
       const postFolder = pane.addFolder({ title: 'Post-Processing (pmndrs)', expanded: true });
       postFolder.addBinding(params, 'postEnabled', { label: 'Attivo' }).on('change', applyPostOverrides);
@@ -171,6 +250,8 @@ export function initGraphicsDebugPane(sceneManager) {
     if (isVisible) {
       await ensurePane();
       syncFromScene();
+    } else {
+      blurPaneFocus();
     }
     if (containerEl) {
       containerEl.style.display = isVisible ? 'block' : 'none';
@@ -187,7 +268,12 @@ export function initGraphicsDebugPane(sceneManager) {
       toggle();
     }
   };
+  const gameCanvasEl = document.getElementById('game-canvas');
+  const onCanvasPointerDown = () => {
+    blurPaneFocus();
+  };
   window.addEventListener('keydown', onKeyDown);
+  gameCanvasEl?.addEventListener('pointerdown', onCanvasPointerDown);
 
   const searchParams = new URLSearchParams(window.location.search);
   if (searchParams.get('debug') === '1') {
@@ -200,6 +286,7 @@ export function initGraphicsDebugPane(sceneManager) {
     syncFromScene,
     dispose: () => {
       window.removeEventListener('keydown', onKeyDown);
+      gameCanvasEl?.removeEventListener('pointerdown', onCanvasPointerDown);
       pane?.dispose?.();
       containerEl?.remove?.();
       pane = null;

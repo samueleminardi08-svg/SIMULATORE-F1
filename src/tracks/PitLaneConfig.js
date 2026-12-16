@@ -9,7 +9,20 @@
  *   Shanghai, Monaco, Las Vegas e Miami) per garantire clearance >= 2.5 m da rami non adiacenti.
  */
 
+export const PIT_ARCHITECTURE_STYLES = Object.freeze([
+  'permanent_modern',
+  'desert_modern',
+  'street_fia',
+  'wing',
+  'monaco_compact',
+  'vegas_neon',
+  'singapore_night',
+  'monza_historic',
+]);
+
 export const DEFAULT_PIT_LANE_SPEC = {
+  pitStyle: 'permanent_modern',
+  exitTunnel: null,
   speedLimitKmh: 80,
   lengthMeters: 370,
   side: 'right',
@@ -49,6 +62,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   albert_park_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
     ...WIDE_PERMANENT_SPEC,
+    pitStyle: 'street_fia',
     speedLimitKmh: 80,
     lengthMeters: 290,
     side: 'right',
@@ -60,6 +74,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   },
   shanghai_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
+    pitStyle: 'permanent_modern',
     pitWallGap: 1.95,
     pitWallThickness: 0.6,
     fastLaneWidth: 4.4,
@@ -77,6 +92,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   suzuka_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
     ...WIDE_PERMANENT_SPEC,
+    pitStyle: 'permanent_modern',
     speedLimitKmh: 80,
     lengthMeters: 400,
     side: 'right',
@@ -89,6 +105,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   bahrain_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
     ...WIDE_PERMANENT_SPEC,
+    pitStyle: 'desert_modern',
     speedLimitKmh: 80,
     lengthMeters: 445,
     side: 'right',
@@ -101,6 +118,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   jeddah_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
     ...COMPACT_STREET_SPEC,
+    pitStyle: 'desert_modern',
     speedLimitKmh: 80,
     lengthMeters: 410,
     side: 'left',
@@ -112,6 +130,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   },
   miami_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
+    pitStyle: 'street_fia',
     pitWallGap: 1.9,
     pitWallThickness: 0.6,
     fastLaneWidth: 4.4,
@@ -128,6 +147,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   },
   montreal_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
+    pitStyle: 'street_fia',
     speedLimitKmh: 80,
     lengthMeters: 380,
     side: 'right',
@@ -139,6 +159,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   },
   monaco_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
+    pitStyle: 'monaco_compact',
     pitWallGap: 1.55,
     pitWallThickness: 0.55,
     fastLaneWidth: 4.1,
@@ -158,6 +179,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   barcelona_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
     ...WIDE_PERMANENT_SPEC,
+    pitStyle: 'permanent_modern',
     speedLimitKmh: 80,
     lengthMeters: 370,
     side: 'right',
@@ -170,6 +192,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   red_bull_ring_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
     ...WIDE_PERMANENT_SPEC,
+    pitStyle: 'permanent_modern',
     speedLimitKmh: 80,
     lengthMeters: 360,
     side: 'right',
@@ -182,6 +205,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   silverstone_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
     ...WIDE_PERMANENT_SPEC,
+    pitStyle: 'wing',
     speedLimitKmh: 80,
     lengthMeters: 460,
     side: 'right',
@@ -193,6 +217,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   },
   spa_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
+    pitStyle: 'permanent_modern',
     speedLimitKmh: 80,
     lengthMeters: 340,
     side: 'right',
@@ -205,6 +230,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   hungaroring_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
     ...WIDE_PERMANENT_SPEC,
+    pitStyle: 'permanent_modern',
     speedLimitKmh: 80,
     lengthMeters: 368,
     side: 'right',
@@ -216,6 +242,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   },
   zandvoort_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
+    pitStyle: 'permanent_modern',
     pitWallGap: 1.75,
     pitWallThickness: 0.58,
     fastLaneWidth: 4.2,
@@ -233,6 +260,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   monza_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
     ...WIDE_PERMANENT_SPEC,
+    pitStyle: 'monza_historic',
     speedLimitKmh: 80,
     lengthMeters: 370,
     side: 'right',
@@ -245,6 +273,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   madrid_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
     ...COMPACT_STREET_SPEC,
+    pitStyle: 'street_fia',
     speedLimitKmh: 80,
     lengthMeters: 550,
     side: 'right',
@@ -257,6 +286,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   baku_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
     ...COMPACT_STREET_SPEC,
+    pitStyle: 'street_fia',
     speedLimitKmh: 80,
     lengthMeters: 320,
     side: 'left',
@@ -269,6 +299,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   singapore_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
     ...COMPACT_STREET_SPEC,
+    pitStyle: 'singapore_night',
     speedLimitKmh: 80, // Alzato da 60 a 80 km/h FIA dal 2025
     lengthMeters: 420,
     side: 'right',
@@ -281,6 +312,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   austin_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
     ...WIDE_PERMANENT_SPEC,
+    pitStyle: 'permanent_modern',
     speedLimitKmh: 80,
     lengthMeters: 470,
     side: 'left',
@@ -293,6 +325,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   mexico_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
     ...WIDE_PERMANENT_SPEC,
+    pitStyle: 'permanent_modern',
     speedLimitKmh: 80,
     lengthMeters: 370,
     side: 'right',
@@ -305,6 +338,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   interlagos_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
     ...WIDE_PERMANENT_SPEC,
+    pitStyle: 'permanent_modern',
     speedLimitKmh: 80,
     lengthMeters: 415,
     side: 'left',
@@ -317,6 +351,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   las_vegas_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
     ...COMPACT_STREET_SPEC,
+    pitStyle: 'vegas_neon',
     speedLimitKmh: 80,
     lengthMeters: 390,
     side: 'left',
@@ -329,6 +364,7 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   qatar_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
     ...WIDE_PERMANENT_SPEC,
+    pitStyle: 'desert_modern',
     speedLimitKmh: 80,
     lengthMeters: 400,
     side: 'right',
@@ -341,14 +377,23 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
   yas_marina_2026: {
     ...DEFAULT_PIT_LANE_SPEC,
     ...WIDE_PERMANENT_SPEC,
+    pitStyle: 'desert_modern',
     speedLimitKmh: 80,
-    lengthMeters: 400,
+    lengthMeters: 440,
     side: 'left',
     lateralOffsetMeters: 18.0,
     entryStartM: -220,
     speedStartM: -165,
     speedEndM: 65,
-    exitEndM: 120,
+    exitEndM: 220,
+    exitTunnel: {
+      startS: 72,
+      endS: 192,
+      maxDepthM: 5.4,
+      widthM: 7.2,
+      ceilingHeightM: 4.2,
+      curveBias: 0.35,
+    },
   },
 };
 
@@ -357,8 +402,12 @@ export const PIT_LANE_CONFIG_BY_TRACK = {
  * @param {string} [trackId]
  */
 export function getPitLaneConfig(trackId) {
-  if (trackId && PIT_LANE_CONFIG_BY_TRACK[trackId]) {
-    return { ...PIT_LANE_CONFIG_BY_TRACK[trackId] };
-  }
-  return { ...DEFAULT_PIT_LANE_SPEC };
+  const src =
+    trackId && PIT_LANE_CONFIG_BY_TRACK[trackId]
+      ? PIT_LANE_CONFIG_BY_TRACK[trackId]
+      : DEFAULT_PIT_LANE_SPEC;
+  return {
+    ...src,
+    exitTunnel: src.exitTunnel ? { ...src.exitTunnel } : null,
+  };
 }

@@ -564,7 +564,7 @@ function stepPitQueueAutoPilot(car, pitLane, trackSurface, stopS, targetMaxSpeed
 
   car.x += Math.sin(nextHeading) * stepDist;
   car.z += Math.cos(nextHeading) * stepDist;
-  car.y = pq.sample.y ?? car.y ?? 0;
+  car.y = pq.elevation ?? pq.sample.y ?? car.y ?? 0;
   car.heading = nextHeading;
   car.vx = Math.sin(nextHeading) * actualSpeed;
   car.vz = Math.cos(nextHeading) * actualSpeed;

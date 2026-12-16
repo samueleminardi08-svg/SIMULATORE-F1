@@ -19,6 +19,7 @@ const PREVENT_DEFAULT_CODES = new Set([
   'ArrowLeft',
   'ArrowRight',
   'Space',
+  'Enter',
   'Backspace',
 ]);
 
@@ -42,12 +43,24 @@ export class InputManager {
     this._onKeyDown = (event) => this._handleKey(event, true);
     this._onKeyUp = (event) => this._handleKey(event, false);
     this._onBlur = () => this.reset();
+    this._onContextMenu = () => this.reset();
 
     this._targetWindow = targetWindow;
+    this._targetDocument =
+      targetWindow?.document || (typeof document !== 'undefined' ? document : null);
+    this._onVisibilityChange = () => {
+      if (this._targetDocument?.hidden) {
+        this.reset();
+      }
+    };
     if (this._targetWindow) {
       this._targetWindow.addEventListener('keydown', this._onKeyDown);
       this._targetWindow.addEventListener('keyup', this._onKeyUp);
       this._targetWindow.addEventListener('blur', this._onBlur);
+      this._targetWindow.addEventListener('contextmenu', this._onContextMenu);
+    }
+    if (this._targetDocument) {
+      this._targetDocument.addEventListener('visibilitychange', this._onVisibilityChange);
     }
   }
 
@@ -101,24 +114,42 @@ export class InputManager {
   }
 
   _handleKey(event, isPressed) {
-    if (this._capturingKeybind) return;
-
     const code = event.code;
+
+    // Su keyup rimuovi SEMPRE il tasto da _pressedCodes prima dei filtri focus/form
+    if (!isPressed) {
+      this._pressedCodes.delete(code);
+      return;
+    }
+
+    if (this._capturingKeybind) return;
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+
     const b = this._bindings;
 
-    if (isPressed && (code === b.pause || code === 'Escape') && !event.repeat) {
+    if ((code === b.pause || code === 'Escape') && !event.repeat) {
       this._menuToggleQueued = true;
       return;
     }
 
     const tag = event.target?.tagName;
-    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
+    if (
+      tag === 'INPUT' ||
+      tag === 'SELECT' ||
+      tag === 'TEXTAREA' ||
+      event.target?.isContentEditable
+    ) {
       return;
     }
 
+    const inUiOverlay = Boolean(
+      event.target?.closest?.('#session-menu-modal, .f1-modal-backdrop, .f1-modal-overlay, [role="dialog"], #f1-tweakpane-debug')
+    );
     if (
       PREVENT_DEFAULT_CODES.has(code) &&
-      (ARROW_CODES.has(code) || this._explicitBoundCodes.has(code))
+      (ARROW_CODES.has(code) ||
+        this._explicitBoundCodes.has(code) ||
+        ((code === 'Space' || code === 'Enter') && (!inUiOverlay || this._pressedCodes.size > 0)))
     ) {
       event.preventDefault();
     }
@@ -164,11 +195,7 @@ export class InputManager {
       return;
     }
 
-    if (isPressed) {
-      this._pressedCodes.add(code);
-    } else {
-      this._pressedCodes.delete(code);
-    }
+    this._pressedCodes.add(code);
   }
 
   /**
@@ -283,6 +310,10 @@ export class InputManager {
       this._targetWindow.removeEventListener('keydown', this._onKeyDown);
       this._targetWindow.removeEventListener('keyup', this._onKeyUp);
       this._targetWindow.removeEventListener('blur', this._onBlur);
+      this._targetWindow.removeEventListener('contextmenu', this._onContextMenu);
+    }
+    if (this._targetDocument) {
+      this._targetDocument.removeEventListener('visibilitychange', this._onVisibilityChange);
     }
   }
 }

@@ -10,8 +10,107 @@
  */
 
 import * as THREE from 'three';
+import { assetManager3D } from '../rendering/AssetManager3D.js';
+import { applyStructureDetail, upgradeToPhysicalMaterial } from '../rendering/StructureDetailShader.js';
 import { isInsidePitFootprint } from './PitLaneGeometry.js';
 import { queryTrackSurface, sampleTerrainHeight } from './TrackSurface.js';
+
+export const RODIN_LANDMARK_SLOTS = Object.freeze([
+  'w_abudhabi_hotel',
+  'las_vegas_sphere',
+  'marina_bay_sands',
+  'singapore_flyer',
+  'silverstone_wing',
+  'cota_tower',
+  'suzuka_ferris_wheel',
+  'montreal_biosphere',
+  'baku_flame_towers',
+  'hard_rock_stadium',
+  'foro_sol_stadium',
+]);
+
+/**
+ * Tags a landmark group with its Batch 1 Hyper3D Rodin slot ID and asynchronously
+ * swaps in the real GLB model when present in `manifest.json`. Zero network calls
+ * or 404s if the GLB has not yet been imported; procedural fallback stays active.
+ */
+function attachRodinLandmarkAsync(
+  placeholderGroup,
+  modelId,
+  { targetHeightM = 30, targetWidthM = null, baseYOffset = -2.0, yawOffset = 0, isNight = false } = {}
+) {
+  if (!placeholderGroup || !modelId) return;
+  placeholderGroup.userData.rodinLandmarkId = modelId;
+  if (typeof window === 'undefined') return;
+
+  const fallbackChildren = [...placeholderGroup.children];
+  assetManager3D
+    .loadManifest()
+    .then(() => {
+      if (!assetManager3D.hasModel('landmarks', modelId)) return null;
+      return assetManager3D.loadModel('landmarks', modelId);
+    })
+    .then((gltf) => {
+      if (!gltf?.scene) return;
+      const root = gltf.scene.clone(true);
+      const box = new THREE.Box3().setFromObject(root);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      const scale =
+        targetWidthM && size.x > 1e-3
+          ? targetWidthM / size.x
+          : size.y > 1e-3
+            ? targetHeightM / size.y
+            : 1.0;
+      root.scale.setScalar(scale);
+      root.updateMatrixWorld(true);
+
+      const scaledBox = new THREE.Box3().setFromObject(root);
+      const center = new THREE.Vector3();
+      scaledBox.getCenter(center);
+      root.position.set(-center.x, baseYOffset - scaledBox.min.y, -center.z);
+      root.rotation.y = yawOffset;
+
+      const worldPosTmp = new THREE.Vector3();
+      root.traverse((obj) => {
+        if (!obj.isMesh) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        const nextMats = mats.map((m) => {
+          if (!m || !m.isMeshStandardMaterial) return m;
+          obj.getWorldPosition(worldPosTmp);
+          const upgraded = upgradeToPhysicalMaterial(m, { diffuseRoughness: 0.5 });
+          applyStructureDetail(upgraded, {
+            kind: 'building',
+            useLocalBaseY: false,
+            baseY: worldPosTmp.y - 2.0,
+            grimeHeight: 1.5,
+            grimeStrength: 0.22,
+            nightWindows: true,
+            wetKind: 'hard',
+          });
+          if (isNight && upgraded.emissiveIntensity !== undefined) {
+            upgraded.emissiveIntensity = Math.max(upgraded.emissiveIntensity, 0.35);
+          }
+          return upgraded;
+        });
+        obj.material = Array.isArray(obj.material) ? nextMats : nextMats[0];
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+      });
+
+      const wrapper = new THREE.Group();
+      wrapper.name = `RodinLandmark_${modelId}`;
+      wrapper.add(root);
+      placeholderGroup.add(wrapper);
+      for (const ch of fallbackChildren) {
+        ch.visible = false;
+      }
+      placeholderGroup.userData.rodinGlbActive = true;
+    })
+    .catch(() => {
+      // Keep procedural fallback silently on error
+    });
+}
 
 function createSignTexture(title, subtitle = '', bgHex = '#0f172a', accentHex = '#e10600') {
   if (typeof document === 'undefined') return null;
@@ -510,6 +609,7 @@ function buildFerrisWheel(parent, x, y, z, yaw, radius = 28, name = 'Landmark_Fe
     fw.add(pod);
   }
   parent.add(fw);
+  return fw;
 }
 
 function buildTower(parent, x, y, z, yaw, { height = 42, radius = 4.5, bodyColor = 0xcbd5e1, accentColor = 0xe10600, label = 'F1 2026' }) {
@@ -547,6 +647,7 @@ function buildTower(parent, x, y, z, yaw, { height = 42, radius = 4.5, bodyColor
   tw.add(spire);
 
   parent.add(tw);
+  return tw;
 }
 
 export function buildTrackLandmarks3D(trackSurface, biome, trackData) {
@@ -650,6 +751,12 @@ export function buildTrackLandmarks3D(trackSurface, biome, trackData) {
       }
       wGroup.add(arch, trussBeam);
       group.add(wGroup);
+      attachRodinLandmarkAsync(wGroup, 'w_abudhabi_hotel', {
+        targetHeightM: 40,
+        targetWidthM: Math.max(134, bridgeSpan * 2.3),
+        baseYOffset: -2.0,
+        isNight,
+      });
     }
   } else if (id === 'las_vegas_2026') {
     const sphereSpot = findSafeSpotNearFrac(trackSurface, 0.22, -1, 52.0, 24.0);
@@ -678,6 +785,11 @@ export function buildTrackLandmarks3D(trackSurface, biome, trackData) {
       plinth.position.set(0, -3, 0);
       sphGroup.add(sph, plinth);
       group.add(sphGroup);
+      attachRodinLandmarkAsync(sphGroup, 'las_vegas_sphere', {
+        targetHeightM: 64,
+        baseYOffset: -9.0,
+        isNight: Boolean(biome?.isNight),
+      });
     }
   } else if (id === 'singapore_2026') {
     const mbsSpot = findSafeSpotNearFrac(trackSurface, 0.72, 1, 78.0, 28.0);
@@ -705,25 +817,43 @@ export function buildTrackLandmarks3D(trackSurface, biome, trackData) {
       skypark.position.set(0, 90, 0);
       mbs.add(skypark);
       group.add(mbs);
+      attachRodinLandmarkAsync(mbs, 'marina_bay_sands', {
+        targetHeightM: 96,
+        baseYOffset: -4.0,
+        isNight,
+      });
     }
     const flyerSpot = findSafeSpotNearFrac(trackSurface, 0.85, -1, 62.0, 24.0);
     if (flyerSpot) {
-      buildFerrisWheel(group, flyerSpot.x, flyerSpot.y, flyerSpot.z, flyerSpot.yaw, 36, 'Landmark_SingaporeFlyer');
+      const flyerGroup = buildFerrisWheel(group, flyerSpot.x, flyerSpot.y, flyerSpot.z, flyerSpot.yaw, 36, 'Landmark_SingaporeFlyer');
+      attachRodinLandmarkAsync(flyerGroup, 'singapore_flyer', {
+        targetHeightM: 76,
+        baseYOffset: -6.0,
+        isNight: Boolean(biome?.isNight),
+      });
     }
   } else if (id === 'suzuka_2026') {
     const fwSpot = findSafeSpotNearFrac(trackSurface, 0.66, 1, 56.0, 22.0);
     if (fwSpot) {
-      buildFerrisWheel(group, fwSpot.x, fwSpot.y, fwSpot.z, fwSpot.yaw, 28, 'Landmark_SuzukaFerrisWheel');
+      const suzukaWheel = buildFerrisWheel(group, fwSpot.x, fwSpot.y, fwSpot.z, fwSpot.yaw, 28, 'Landmark_SuzukaFerrisWheel');
+      attachRodinLandmarkAsync(suzukaWheel, 'suzuka_ferris_wheel', {
+        targetHeightM: 58,
+        baseYOffset: -5.0,
+      });
     }
   } else if (id === 'austin_2026') {
     const towerSpot = findSafeSpotNearFrac(trackSurface, 0.56, 1, 46.0, 22.0);
     if (towerSpot) {
-      buildTower(group, towerSpot.x, towerSpot.y, towerSpot.z, towerSpot.yaw, {
+      const cotaTower = buildTower(group, towerSpot.x, towerSpot.y, towerSpot.z, towerSpot.yaw, {
         height: 62,
         radius: 5.5,
         bodyColor: 0xe2e8f0,
         accentColor: 0xdc2626,
         label: 'COTA_Tower',
+      });
+      attachRodinLandmarkAsync(cotaTower, 'cota_tower', {
+        targetHeightM: 68,
+        baseYOffset: -6.0,
       });
     }
   } else if (id === 'baku_2026') {
@@ -796,6 +926,11 @@ export function buildTrackLandmarks3D(trackSurface, biome, trackData) {
         flGroup.add(tower);
       }
       group.add(flGroup);
+      attachRodinLandmarkAsync(flGroup, 'baku_flame_towers', {
+        targetHeightM: 88,
+        baseYOffset: -5.0,
+        isNight,
+      });
     }
   } else if (id === 'miami_2026') {
     const stadSpot = findSafeSpotNearFrac(trackSurface, 0.35, -1, 76.0, 26.0);
@@ -817,28 +952,46 @@ export function buildTrackLandmarks3D(trackSurface, biome, trackData) {
         st.add(sp);
       }
       group.add(st);
+      attachRodinLandmarkAsync(st, 'hard_rock_stadium', {
+        targetHeightM: 42,
+        baseYOffset: -4.0,
+      });
     }
   } else if (id === 'mexico_2026') {
     const foroSpot = findSafeSpotNearFrac(trackSurface, 0.84, 1, 34.0, 22.0);
     if (foroSpot) {
+      const foroGroup = new THREE.Group();
+      foroGroup.name = 'Landmark_ForoSol';
+      foroGroup.position.set(foroSpot.x, foroSpot.y, foroSpot.z);
       const bowl = new THREE.Mesh(
         new THREE.CylinderGeometry(42, 38, 16, 20, 1, true),
         new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.78, side: THREE.DoubleSide })
       );
-      bowl.name = 'Landmark_ForoSol';
-      bowl.position.set(foroSpot.x, foroSpot.y + 6, foroSpot.z);
-      group.add(bowl);
+      bowl.position.set(0, 6, 0);
+      foroGroup.add(bowl);
+      group.add(foroGroup);
+      attachRodinLandmarkAsync(foroGroup, 'foro_sol_stadium', {
+        targetHeightM: 24,
+        baseYOffset: -4.0,
+      });
     }
   } else if (id === 'montreal_2026') {
     const bioSpot = findSafeSpotNearFrac(trackSurface, 0.42, 1, 64.0, 24.0, 20.0);
     if (bioSpot) {
+      const bioGroup = new THREE.Group();
+      bioGroup.name = 'Landmark_Biosphere';
+      bioGroup.position.set(bioSpot.x, bioSpot.y, bioSpot.z);
       const bio = new THREE.Mesh(
         new THREE.IcosahedronGeometry(24, 2),
         new THREE.MeshStandardMaterial({ color: 0xcbd5e1, wireframe: true, roughness: 0.4, metalness: 0.7 })
       );
-      bio.name = 'Landmark_Biosphere';
-      bio.position.set(bioSpot.x, bioSpot.y + 18, bioSpot.z);
-      group.add(bio);
+      bio.position.set(0, 18, 0);
+      bioGroup.add(bio);
+      group.add(bioGroup);
+      attachRodinLandmarkAsync(bioGroup, 'montreal_biosphere', {
+        targetHeightM: 48,
+        baseYOffset: -4.0,
+      });
     }
   } else if (id === 'albert_park_2026') {
     const skySpot = findSafeSpotNearFrac(trackSurface, 0.36, 1, 78.0, 24.0, 24.0);
@@ -977,6 +1130,11 @@ export function buildTrackLandmarks3D(trackSurface, biome, trackData) {
       roofB.rotation.z = -0.09;
       wg.add(plinth, body, roofA, roofB);
       group.add(wg);
+      attachRodinLandmarkAsync(wg, 'silverstone_wing', {
+        targetHeightM: 22,
+        targetWidthM: 64,
+        baseYOffset: -6.0,
+      });
     }
   } else if (id === 'monza_2026') {
     // Villa Reale & Tribute Archi Sopraelevata all'esterno del rettilineo finale
@@ -1110,10 +1268,53 @@ export function buildTrackLandmarks3D(trackSurface, biome, trackData) {
     }
   }
 
+  const worldPosTmp = new THREE.Vector3();
+  group.updateMatrixWorld(true);
   group.traverse((obj) => {
     if (obj !== group) {
       obj.matrixAutoUpdate = false;
       obj.updateMatrix();
+    }
+    if (obj.isMesh) {
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      let hasTransparent = false;
+      let isEmissiveOnly = false;
+      const upgradedMats = mats.map((m) => {
+        if (!m) return m;
+        if (m.transparent) hasTransparent = true;
+        if ((m.emissiveIntensity ?? 0) > 1.2 || m.isMeshBasicMaterial) {
+          isEmissiveOnly = true;
+          return m;
+        }
+        if (m.isMeshStandardMaterial && !m.transparent) {
+          obj.getWorldPosition(worldPosTmp);
+          const isGlass = /glass|glaze|window/i.test(m.name || '') || (m.metalness > 0.4 && m.roughness < 0.32 && Boolean(m.map));
+          const isConcreteOrWall = !m.map || (m.roughness ?? 0.5) >= 0.45;
+          const nextMat = isConcreteOrWall && !isGlass
+            ? upgradeToPhysicalMaterial(m, { diffuseRoughness: 0.5 })
+            : m;
+          applyStructureDetail(nextMat, {
+            kind: isGlass ? 'metal' : 'building',
+            useLocalBaseY: false,
+            baseY: worldPosTmp.y - 2.0,
+            grimeHeight: 1.4,
+            grimeStrength: isGlass ? 0.1 : 0.24,
+            nightWindows: !m.map && !isGlass && (m.roughness ?? 0.6) < 0.65,
+            wetKind: isGlass ? 'metal' : 'hard',
+          });
+          return nextMat;
+        }
+        return m;
+      });
+      if (Array.isArray(obj.material)) {
+        obj.material = upgradedMats;
+      } else if (upgradedMats[0]) {
+        obj.material = upgradedMats[0];
+      }
+      if (!hasTransparent && !isEmissiveOnly) {
+        obj.castShadow = true;
+      }
+      obj.receiveShadow = true;
     }
   });
   return group;

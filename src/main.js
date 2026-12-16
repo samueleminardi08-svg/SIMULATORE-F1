@@ -29,10 +29,7 @@ import { initGraphicsDebugPane } from './rendering/GraphicsDebugPane.js';
 import { loadDefaultCameraMode } from './rendering/CameraController.js';
 import { loadSavedHudLayout } from './config/hudLayouts.js';
 import { loadDynamicRacingLineMode } from './rendering/DynamicRacingLine.js';
-import {
-  getNightQualityConfig,
-  loadSavedNightQuality,
-} from './rendering/NightLightingConfig.js';
+import { loadSavedGraphicsQuality } from './rendering/GraphicsQualityConfig.js';
 import { getSkyPresetById, loadSavedSkyPresetOption } from './rendering/SkyPresets.js';
 import { TrackMapHud } from './ui/TrackMapHud.js';
 import { PitLaneMapHud } from './ui/PitLaneMapHud.js';
@@ -101,33 +98,32 @@ function initGame() {
   const modalManager = new ModalManager(window);
   const audioEngine = new ProceduralAudioEngine(window);
 
-  // 2. Scena 3D (con profilo qualità grafica notturna, cielo 2K Pure Skies e visuale predefinita salvata)
-  const initialNightQuality = loadSavedNightQuality();
+  // 2. Scena 3D (con preset qualità grafica unificata, cielo 2K Pure Skies e visuale predefinita salvata)
+  const initialGraphicsQuality = loadSavedGraphicsQuality();
   const initialSkyPreset = loadSavedSkyPresetOption();
   const initialCameraMode = loadDefaultCameraMode();
   const initialHudLayout = loadSavedHudLayout();
   const initialRacingLineMode = loadDynamicRacingLineMode();
   const sceneManager = new SceneManager(canvas, activeTrack, {
-    nightQuality: initialNightQuality,
+    graphicsQuality: initialGraphicsQuality,
     skyPreset: initialSkyPreset,
     defaultCameraMode: initialCameraMode,
     hudLayout: initialHudLayout,
     racingLineMode: initialRacingLineMode,
-    onNightQualityAutoFallback: (nextQuality, info = {}) => {
-      // Il fallback automatico vale per la sessione corrente senza sovrascrivere la preferenza salvata dall'utente
-      const label = getNightQualityConfig(nextQuality).label;
-      const fpsText = Number.isFinite(info.measuredFps)
-        ? `${Math.round(info.measuredFps)} FPS`
-        : 'FPS bassi';
-      if (menuManager) {
-        menuManager.setNightQuality(
-          nextQuality,
-          `ridotta automaticamente a ${label} per mantenere fluidità (${fpsText})`
-        );
-      }
-    },
   });
   initGraphicsDebugPane(sceneManager);
+
+  if (canvas) {
+    canvas.addEventListener('pointerdown', () => {
+      if (
+        document.activeElement &&
+        document.activeElement !== document.body &&
+        typeof document.activeElement.blur === 'function'
+      ) {
+        document.activeElement.blur();
+      }
+    });
+  }
 
   const applyActiveTrack = (trackId) => {
     const nextTrack = getTrackById(trackId);
@@ -214,6 +210,9 @@ function initGame() {
           }
         },
         compileFn: () => sceneManager.compileSceneShaders(),
+      }).catch((err) => {
+        console.error('[Main] Transizione caricamento MP fallita:', err);
+        loadingScreen.hideImmediate();
       });
     },
     onSnapshot: (snapshot) => {
@@ -349,7 +348,7 @@ function initGame() {
   };
 
   const openPreSessionCompoundModal = () => {
-    if (!pitCompModalEl || menuManager?.isOpen || roomManager.isClient()) return;
+    if (!pitCompModalEl || menuManager?.isOpen || roomManager.isActive()) return;
     const carId = roomManager.getLocalCarId();
     const playerCar = worldState.getCar(carId);
     if (!playerCar) return;
@@ -462,8 +461,13 @@ function initGame() {
       },
       compileFn: () => sceneManager.compileSceneShaders(),
       onAfterReveal: () => {
-        openPreSessionCompoundModal();
+        if (!isMultiplayer && !roomManager.isActive()) {
+          openPreSessionCompoundModal();
+        }
       },
+    }).catch((err) => {
+      console.error('[Main] Transizione caricamento sessione fallita:', err);
+      loadingScreen.hideImmediate();
     });
   };
 
@@ -600,7 +604,7 @@ function initGame() {
     careerState,
     roomManager,
     modalManager,
-    nightQuality: initialNightQuality,
+    graphicsQuality: initialGraphicsQuality,
     skyPreset: initialSkyPreset,
     physicsSettings: initialPhysicsSettings,
     defaultCameraMode: initialCameraMode,
@@ -634,8 +638,8 @@ function initGame() {
       }
       syncPauseModalMeta();
     },
-    onNightQualityChange: (nextQuality) => {
-      sceneManager.setNightQuality(nextQuality);
+    onGraphicsQualityChange: (nextQuality) => {
+      sceneManager.setGraphicsQuality(nextQuality);
     },
     onSkyPresetChange: (nextSky) => {
       if (!menuManager?.isOpen && !roomManager.isClient()) {
@@ -756,7 +760,9 @@ function initGame() {
     },
     onResume: () => {
       hudOverlay.resetDismissedModals();
-      sceneManager.setTrack(activeTrack);
+      if (sceneManager.trackData?.id !== activeTrack?.id) {
+        sceneManager.setTrack(activeTrack, { trackSurface: worldState.trackSurface });
+      }
       inputManager.reset();
     },
   });
@@ -818,15 +824,22 @@ function initGame() {
   };
 
   if (hudSkipStageBtn) {
-    hudSkipStageBtn.addEventListener('click', () => submitSkipVote('stage'));
+    hudSkipStageBtn.addEventListener('click', () => {
+      hudSkipStageBtn.blur?.();
+      submitSkipVote('stage');
+    });
   }
 
   if (hudSkipQualiBtn) {
-    hudSkipQualiBtn.addEventListener('click', () => submitSkipVote('all'));
+    hudSkipQualiBtn.addEventListener('click', () => {
+      hudSkipQualiBtn.blur?.();
+      submitSkipVote('all');
+    });
   }
 
   if (hudExitPitBtn) {
     hudExitPitBtn.addEventListener('click', () => {
+      hudExitPitBtn.blur?.();
       if (roomManager.isClient()) return;
       worldState.requestPlayerPitExit(roomManager.getLocalCarId());
     });
@@ -836,6 +849,7 @@ function initGame() {
 
   if (hudQuickPitReturnBtn) {
     hudQuickPitReturnBtn.addEventListener('click', () => {
+      hudQuickPitReturnBtn.blur?.();
       if (roomManager.isClient()) return;
       inputManager.reset();
       worldState.quickReturnToPitEntry(roomManager.getLocalCarId());

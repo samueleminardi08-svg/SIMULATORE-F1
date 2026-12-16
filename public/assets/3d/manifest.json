@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-11T19:43:10.523Z",
+  "generatedAt": "2026-12-15T18:05:42.741Z",
   "dracoDecoderPath": "draco/",
   "textures": {
     "asphalt_pit_lane": {
@@ -290,6 +290,14 @@
         "path": "assets/3d/models/buildings/paddock_hospitality.glb",
         "format": "glb",
         "sizeBytes": 7640,
+        "draco": true
+      }
+    },
+    "landmarks": {
+      "w_abudhabi_hotel": {
+        "path": "assets/3d/models/landmarks/w_abudhabi_hotel.glb",
+        "format": "glb",
+        "sizeBytes": 1787492,
         "draco": true
       }
     },

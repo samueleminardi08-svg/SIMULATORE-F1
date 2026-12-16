@@ -142,13 +142,23 @@ export class ModalManager {
       if (topEntry) {
         this._focusFirstControl(topEntry);
       }
-    } else if (wasOpen && isHtmlEl(entry.previousFocus)) {
+    } else if (wasOpen) {
+      const menuEl =
+        typeof document !== 'undefined' ? document.getElementById('session-menu-modal') : null;
+      const menuIsOpen = Boolean(menuEl && menuEl.style.display !== 'none');
       if (
-        typeof document !== 'undefined' &&
+        menuIsOpen &&
+        isHtmlEl(entry.previousFocus) &&
+        menuEl.contains(entry.previousFocus) &&
         document.body.contains(entry.previousFocus) &&
         entry.previousFocus.offsetParent !== null
       ) {
         entry.previousFocus.focus({ preventScroll: true });
+      } else if (
+        typeof document !== 'undefined' &&
+        typeof document.activeElement?.blur === 'function'
+      ) {
+        document.activeElement.blur();
       }
     }
     entry.previousFocus = null;

@@ -7,13 +7,19 @@
  *   per garantire ZERO collisioni con pista, cordoli, pit lane e barriere su tutte le 24 piste.
  * - Sostituzione dei coni verdi con `THREE.InstancedMesh` dei modelli GLB 3D reali per bioma:
  *   alberi (`fir_tree_01`, `pine_tree_01`, `tree_small_02`, `island_tree_01`),
- *   felci/cespugli (`fern_02`), erba 3D (`grass_medium_01`), rocce (`rock_moss_set_01`, `namaqualand_boulder_02`).
+ *   felci/cespugli (`fern_02`), rocce (`rock_moss_set_01`, `namaqualand_boulder_02`).
  * - Strutture 3D bordo pista: Tribune coperte PBR, Catch-fence FIA (`modular_chainlink_fence`),
  *   Lampioni/Torri faro accesi sui GP notturni (`street_lamp_01`), Portale partenza PBR e prop FIA (`Barrel_01`, `power_box_01`).
  */
 
 import * as THREE from 'three';
 import { assetManager3D } from '../rendering/AssetManager3D.js';
+import { applyLeafShading, applyTreePartLeafShading } from '../rendering/LeafShading.js';
+import {
+  applyStructureDetail,
+  applyTracksideWetness,
+  upgradeToPhysicalMaterial,
+} from '../rendering/StructureDetailShader.js';
 import { isInsidePitFootprint } from './PitLaneGeometry.js';
 import { getCachedRealEnvironmentData, loadRealEnvironmentData } from './RealEnvironmentLoader.js';
 import { queryTrackSurface, sampleTerrainHeight } from './TrackSurface.js';
@@ -959,41 +965,6 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
     }
   }
 
-  // Ciuffi d'erba 3D (`grass_medium_01`) lungo il margine esterno delle barriere e sotto gli alberi
-  const grassMax = isStreet
-    ? 40
-    : vegProfile === 'park'
-      ? 260
-      : vegProfile === 'tropical'
-        ? 180
-        : vegProfile === 'desert'
-          ? 70
-          : 60;
-  const grassStep = Math.max(3, Math.floor(sampleCount / 360));
-  for (let i = 0; i < sampleCount && grass.length < grassMax; i += grassStep) {
-    const s = samples[i];
-    if (vegProfile === 'desert' && rand() > 0.3) continue;
-    if (vegProfile === 'urban' && rand() > 0.25) continue;
-
-    const side = rand() < 0.5 ? 1 : -1;
-    const localBar = side > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth);
-    const distOut = localBar + 1.8 + rand() * 14.0;
-    const gx = s.x + s.nx * side * distOut + s.tx * (rand() - 0.5) * 3.0;
-    const gz = s.z + s.nz * side * distOut + s.tz * (rand() - 0.5) * 3.0;
-
-    if (isInsideAnyBox(gx, gz, grandstands, 1.5)) continue;
-    if (!isSafePropPoint(trackSurface, gx, gz, 1.4, 9.5)) continue;
-
-    grass.push({
-      x: gx,
-      y: sampleTerrainHeight(trackSurface, gx, gz),
-      z: gz,
-      yaw: rand() * Math.PI * 2,
-      scale: 2.2 + rand() * 1.4,
-      tint: vegProfile === 'desert' ? 0.72 + rand() * 0.2 : 0.85 + rand() * 0.28,
-    });
-  }
-
   // Rocce / Massi per Bioma (`rock_moss_set_01` per park, `namaqualand_boulder_02` per desert/tropical)
   const rockMax = vegProfile === 'desert' ? 68 : vegProfile === 'tropical' ? 48 : vegProfile === 'park' ? 42 : 0;
   const rockId = vegProfile === 'park' ? 'rock_moss_set_01' : 'namaqualand_boulder_02';
@@ -1256,31 +1227,73 @@ function buildGrandstandsGroup(grandstands, trackData, biome, maxAnisotropy = 16
   group.name = 'TrackGrandstands';
   if (!grandstands.length) return group;
 
-  const concreteMat = new THREE.MeshStandardMaterial({
-    color: 0x64748b,
-    roughness: 0.88,
-    metalness: 0.04,
-    envMapIntensity: 0.22,
+  const concreteMat = upgradeToPhysicalMaterial(
+    new THREE.MeshStandardMaterial({
+      color: 0x64748b,
+      roughness: 0.88,
+      metalness: 0.04,
+      envMapIntensity: 0.22,
+    }),
+    { diffuseRoughness: 0.5 }
+  );
+  applyStructureDetail(concreteMat, {
+    kind: 'concrete',
+    useLocalBaseY: true,
+    grimeHeight: 1.4,
+    wetKind: 'hard',
   });
+
   const steelMat = new THREE.MeshStandardMaterial({
     color: 0x1e293b,
     roughness: 0.5,
     metalness: 0.55,
     envMapIntensity: 0.35,
   });
+  applyStructureDetail(steelMat, {
+    kind: 'metal',
+    useLocalBaseY: true,
+    grimeHeight: 1.2,
+    wetKind: 'metal',
+  });
+
   const roofMat = new THREE.MeshStandardMaterial({
     color: 0xe2e8f0,
     roughness: 0.52,
     metalness: 0.18,
     envMapIntensity: 0.35,
   });
+  applyStructureDetail(roofMat, {
+    kind: 'roof',
+    useLocalBaseY: true,
+    grimeHeight: 0.8,
+    wetKind: 'metal',
+  });
+
   const accentMat = new THREE.MeshStandardMaterial({
     color: 0xdc2626,
     roughness: 0.65,
     metalness: 0.05,
     envMapIntensity: 0.28,
   });
+  applyStructureDetail(accentMat, {
+    kind: 'paint',
+    useLocalBaseY: true,
+    grimeHeight: 0.6,
+    wetKind: 'paint',
+  });
+
   const seatColors = [0xdc2626, 0xf8fafc, 0x1e293b, 0x0284c7, 0xf59e0b];
+  const sharedSeatMats = seatColors.map((hex) => {
+    const sm = new THREE.MeshStandardMaterial({
+      color: hex,
+      roughness: 0.72,
+      metalness: 0.05,
+      envMapIntensity: 0.22,
+    });
+    applyTracksideWetness(sm, 'paint');
+    return sm;
+  });
+
   const fasciaTex = createGrandstandRoofBannerTexture(trackData, maxAnisotropy);
   const fasciaMat = fasciaTex
     ? new THREE.MeshStandardMaterial({
@@ -1290,6 +1303,14 @@ function buildGrandstandsGroup(grandstands, trackData, biome, maxAnisotropy = 16
         envMapIntensity: 0.3,
       })
     : accentMat;
+  if (fasciaTex) {
+    applyStructureDetail(fasciaMat, {
+      kind: 'paint',
+      useLocalBaseY: true,
+      grimeHeight: 0.5,
+      wetKind: 'paint',
+    });
+  }
 
   const nightLedMat = biome?.isNight
     ? new THREE.MeshBasicMaterial({ color: 0xfff3d6 })
@@ -1329,12 +1350,7 @@ function buildGrandstandsGroup(grandstands, trackData, biome, maxAnisotropy = 16
       stepMesh.receiveShadow = true;
       stand.add(stepMesh);
 
-      const seatMat = new THREE.MeshStandardMaterial({
-        color: seatColors[(t + idx) % seatColors.length],
-        roughness: 0.72,
-        metalness: 0.05,
-        envMapIntensity: 0.22,
-      });
+      const seatMat = sharedSeatMats[(t + idx) % sharedSeatMats.length];
       const seatRow = new THREE.Mesh(
         new THREE.BoxGeometry(w - 1.4, 0.32, tierStepD * 0.55),
         seatMat
@@ -1386,7 +1402,7 @@ function buildGrandstandsGroup(grandstands, trackData, biome, maxAnisotropy = 16
 
 /**
  * Estrae una o più mesh specifiche da un GLTF (utile per i pack Poly Haven a griglia
- * come `fern_02`, `grass_medium_01`, `rock_moss_set_01`, `modular_chainlink_fence`),
+ * come `fern_02`, `rock_moss_set_01`, `modular_chainlink_fence`),
  * centra X/Z a 0, appoggia minY=0 e clona geometrie e materiali per sicurezza del disposal.
  */
 function extractNormalizedParts(gltf, nodeNameMatcher = null, options = {}) {
@@ -1563,13 +1579,33 @@ function buildChunkedInstancedFromParts(parts, transforms, options = {}) {
   if (!parts?.length || !transforms?.length) return [];
   const chunkSize = options.chunkSize ?? 320;
   if (chunkSize <= 0 || transforms.length <= 8) {
-    const plain = buildInstancedFromParts(parts, transforms, options);
+    const workingTransforms = options.shuffleSeed ? [...transforms] : transforms;
+    if (options.shuffleSeed) {
+      const rand = mulberry32(options.shuffleSeed);
+      for (let i = workingTransforms.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        const tmp = workingTransforms[i];
+        workingTransforms[i] = workingTransforms[j];
+        workingTransforms[j] = tmp;
+      }
+    }
+    const plain = buildInstancedFromParts(parts, workingTransforms, options);
+    let sx = 0;
+    let sz = 0;
+    for (let i = 0; i < workingTransforms.length; i++) {
+      sx += workingTransforms[i].x || 0;
+      sz += workingTransforms[i].z || 0;
+    }
+    const avgX = sx / workingTransforms.length;
+    const avgZ = sz / workingTransforms.length;
+    const cutoff = (options.maxCullDist || 0) + 40;
+    const maxDistSq = cutoff * cutoff;
     for (const m of plain) {
       if (options.cullList && options.maxCullDist > 0) {
-        options.cullList.push({ mesh: m, cx, cz, maxDistSq });
+        options.cullList.push({ mesh: m, cx: avgX, cz: avgZ, baseCutoff: cutoff, maxDistSq });
       }
       if (options.regroundList) {
-        options.regroundList.push({ inst: m, items: transforms, yOffset: options.yOffset || 0, fixedScale: null });
+        options.regroundList.push({ inst: m, items: workingTransforms, yOffset: options.yOffset || 0, fixedScale: null });
       }
     }
     return plain;
@@ -1591,7 +1627,18 @@ function buildChunkedInstancedFromParts(parts, transforms, options = {}) {
 
   const allMeshes = [];
   const halfDiag = chunkSize * 0.72 + 25;
+  let chunkIdx = 0;
   for (const list of buckets.values()) {
+    chunkIdx++;
+    if (options.shuffleSeed && list.length > 1) {
+      const rand = mulberry32((options.shuffleSeed ^ (chunkIdx * 2654435761)) >>> 0);
+      for (let i = list.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        const tmp = list[i];
+        list[i] = list[j];
+        list[j] = tmp;
+      }
+    }
     const chunkMeshes = buildInstancedFromParts(parts, list, options);
     let sx = 0;
     let sz = 0;
@@ -1605,7 +1652,7 @@ function buildChunkedInstancedFromParts(parts, transforms, options = {}) {
     const maxDistSq = cutoff * cutoff;
     for (const m of chunkMeshes) {
       if (options.cullList && options.maxCullDist > 0) {
-        options.cullList.push({ mesh: m, cx: avgX, cz: avgZ, maxDistSq });
+        options.cullList.push({ mesh: m, cx: avgX, cz: avgZ, baseCutoff: cutoff, maxDistSq });
       }
       if (options.regroundList) {
         options.regroundList.push({ inst: m, items: list, yOffset: options.yOffset || 0, fixedScale: null });
@@ -1794,6 +1841,7 @@ function buildBrakingBoardsGroup(brakingBoards, biome, maxAnisotropy = 16) {
       emissiveMap: tex,
       emissiveIntensity: isNight ? 0.62 : 0.36,
     });
+    applyTracksideWetness(mat, 'paint');
 
     const inst = new THREE.InstancedMesh(sharedGeo, mat, list.length);
     inst.name = `BrakingBoard_${distM}`;
@@ -1840,17 +1888,84 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
   group.add(propsGroup);
 
   if (typeof window === 'undefined') {
-    return { layout, propsGroup, dispose: () => {} };
+    return {
+      layout,
+      propsGroup,
+      setQuality: () => {},
+      dispose: () => {},
+    };
   }
 
   // 2. Caricamento asincrono dati reali OpenStreetMap + GLB ad alta risoluzione per bioma & strutture FIA
   let cancelled = false;
+  let currentQualityId = String(options?.qualityId || 'high').toLowerCase();
+  let currentVegDensity = Math.max(0.25, Math.min(1.0, Number(options?.vegetationDensity ?? 1.0) || 1.0));
+  let currentCullScale = Math.max(0.4, Math.min(1.5, Number(options?.cullDistanceScale ?? 1.0) || 1.0));
   const distanceCulledChunks = [];
+  const scalableVegetationMeshes = [];
+  const nearStructureShadowMeshes = [];
+  const selectiveShadowMeshes = [];
+  const treeShadowMeshes = [];
+
+  grandstandsGroup.traverse((obj) => {
+    if (obj.isMesh && obj.castShadow) {
+      nearStructureShadowMeshes.push(obj);
+      obj.castShadow = currentQualityId !== 'low';
+    }
+  });
+
+  const registerScalableVegetation = (mesh) => {
+    if (!mesh) return;
+    const maxCount = mesh.count;
+    scalableVegetationMeshes.push({ mesh, maxCount });
+    mesh.count = Math.max(1, Math.round(maxCount * currentVegDensity));
+  };
+  const registerSelectiveShadow = (mesh) => {
+    if (!mesh) return;
+    treeShadowMeshes.push(mesh);
+    mesh.castShadow = currentQualityId === 'high' || currentQualityId === 'ultra';
+  };
+  const registerBuildingShadow = (mesh) => {
+    if (!mesh) return;
+    selectiveShadowMeshes.push(mesh);
+    mesh.castShadow = currentQualityId === 'high' || currentQualityId === 'ultra';
+  };
+  const applyStructurePartsStyle = (parts, { kind = 'building', nightWindows = false, diffuseRoughness = 0.5 } = {}) => {
+    if (!Array.isArray(parts)) return;
+    for (const part of parts) {
+      if (!part?.material) continue;
+      const isArr = Array.isArray(part.material);
+      const mats = isArr ? part.material : [part.material];
+      const nextMats = mats.map((m) => {
+        if (!m?.isMeshStandardMaterial || m.transparent || (m.emissiveIntensity ?? 0) > 1.2) {
+          return m;
+        }
+        const mname = (m.name || part.name || '').toLowerCase();
+        const isGlass = /glass|window|glaze/i.test(mname) || (m.metalness > 0.55 && m.roughness < 0.3);
+        const isMetal = /metal|steel|alu|frame|truss|rail|pole/i.test(mname);
+        const upgraded =
+          !isGlass && diffuseRoughness > 0 ? upgradeToPhysicalMaterial(m, { diffuseRoughness }) : m;
+        applyStructureDetail(upgraded, {
+          kind: isMetal ? 'metal' : kind,
+          useLocalBaseY: true,
+          grimeHeight: 1.4,
+          nightWindows: nightWindows && !isGlass,
+          wetKind: isMetal ? 'metal' : kind === 'paint' ? 'paint' : 'hard',
+        });
+        return upgraded;
+      });
+      part.material = isArr ? nextMats : nextMats[0];
+    }
+  };
   const asyncGroup = new THREE.Group();
   asyncGroup.name = 'TrackProps3D_GLB';
   propsGroup.add(asyncGroup);
 
   const loadTasks = [];
+  const regroundHandles = [];
+  const registerRegroundable = (inst, items, yOffset = 0, fixedScale = null) => {
+    regroundHandles.push({ inst, items, yOffset, fixedScale });
+  };
 
   const envPromise = trackData?.id ? loadRealEnvironmentData(trackData.id) : Promise.resolve(null);
   let onTerrainUpdated = () => {};
@@ -1860,11 +1975,6 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
       if (cancelled) return;
       const activeLayout = envData ? computeTrackPropsLayout(trackSurface, biome, trackData, envData) : layout;
       const subTasks = [];
-      const regroundHandles = [];
-
-      const registerRegroundable = (inst, items, yOffset = 0, fixedScale = null) => {
-        regroundHandles.push({ inst, items, yOffset, fixedScale });
-      };
 
       onTerrainUpdated = () => {
         if (cancelled) return;
@@ -1942,9 +2052,12 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
             for (const part of tpl.parts) {
               const mname = (part.material?.name || part.name || '').toLowerCase();
               const isCrowd = mname.includes('crowd') || mname.includes('seat');
-              part.castShadow = false;
+              part._canCastShadow = !isCrowd;
+              part.castShadow = !isCrowd && currentQualityId !== 'low';
               part.allowColorTint = isCrowd;
             }
+            applyStructurePartsStyle(tpl.parts, { kind: 'concrete', nightWindows: false, diffuseRoughness: 0.5 });
+            let partIdx = 0;
             for (const inst of buildChunkedInstancedFromParts(tpl.parts, transforms, {
               castShadow: false,
               receiveShadow: true,
@@ -1955,6 +2068,12 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
               regroundList: regroundHandles,
             })) {
               inst.name = meshLabel;
+              const srcPart = tpl.parts[partIdx % tpl.parts.length];
+              partIdx++;
+              if (srcPart?._canCastShadow || inst.castShadow) {
+                nearStructureShadowMeshes.push(inst);
+                inst.castShadow = currentQualityId !== 'low';
+              }
               asyncGroup.add(inst);
             }
             grandstandsGroup.visible = false;
@@ -1984,11 +2103,13 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
             if (cancelled || !gltf) return;
             const tpl = extractNormalizedParts(gltf, null, { envMapIntensity: 0.35, preserveOriginY: true });
             if (!tpl) return;
+            applyStructurePartsStyle(tpl.parts, { kind: 'metal', nightWindows: false, diffuseRoughness: 0.4 });
             for (const inst of buildInstancedFromParts(tpl.parts, bridgeTransforms, {
               castShadow: true,
               receiveShadow: true,
             })) {
               inst.name = 'TrackSponsorBridges';
+              registerBuildingShadow(inst);
               asyncGroup.add(inst);
             }
           })
@@ -2010,11 +2131,13 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
             if (cancelled || !gltf) return;
             const tpl = extractNormalizedParts(gltf, null, { envMapIntensity: 0.38, preserveOriginY: true });
             if (!tpl) return;
+            applyStructurePartsStyle(tpl.parts, { kind: 'metal', nightWindows: false, diffuseRoughness: 0.45 });
             for (const inst of buildInstancedFromParts(tpl.parts, fbTransforms, {
               castShadow: true,
               receiveShadow: true,
             })) {
               inst.name = 'TrackFootBridges';
+              registerBuildingShadow(inst);
               asyncGroup.add(inst);
             }
           })
@@ -2051,17 +2174,22 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
               targetHeightM: res.targetHeightM,
             });
             if (!extracted) return;
+            applyTreePartLeafShading(extracted.parts, res.targetHeightM || (isLod1 ? 10.0 : 9.0));
             const maxCull = isLod1 ? 1650 : 420;
+            const castTreeShadow = !isLod1 && (currentQualityId === 'high' || currentQualityId === 'ultra');
             for (const inst of buildChunkedInstancedFromParts(extracted.parts, list, {
-              castShadow: false,
+              castShadow: castTreeShadow,
               receiveShadow: true,
               useColorTint: true,
               chunkSize: isLod1 ? 220 : 180,
               maxCullDist: maxCull,
               cullList: distanceCulledChunks,
               regroundList: regroundHandles,
+              shuffleSeed: hashString(species) ^ 0x9e3779b9,
             })) {
               inst.name = `NatureTree_${species}`;
+              registerScalableVegetation(inst);
+              if (!isLod1) registerSelectiveShadow(inst);
               asyncGroup.add(inst);
             }
           })
@@ -2074,6 +2202,17 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
         const pickModelKey = (b) => {
           const st = b.style || 'historic_euro';
           const v = (b.variant ?? 0) % 2;
+          const isMiddleEastTrack =
+            trackData?.id === 'bahrain_2026' ||
+            trackData?.id === 'qatar_2026' ||
+            trackData?.id === 'jeddah_2026' ||
+            trackData?.id === 'yas_marina_2026';
+          if (
+            (st === 'arabic_paddock' || (isMiddleEastTrack && (st === 'paddock_club' || st === 'modern_glass') && v === 0)) &&
+            assetManager3D.hasModel('buildings', 'bld_arabic_paddock')
+          ) {
+            return 'bld_arabic_paddock';
+          }
           if (st === 'media_center') return 'bld_media_center';
           if (st === 'paddock_club') return 'bld_paddock_club';
           if (st === 'skyline_campus') return 'bld_skyline_campus';
@@ -2108,6 +2247,7 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
                 preserveOriginY: true,
               });
               if (!tpl) return;
+              applyStructurePartsStyle(tpl.parts, { kind: 'building', nightWindows: true, diffuseRoughness: 0.5 });
               for (const inst of buildChunkedInstancedFromParts(tpl.parts, transforms, {
                 castShadow: false,
                 receiveShadow: true,
@@ -2144,11 +2284,13 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
               preserveOriginY: true,
             });
             if (!tpl) return;
+            applyStructurePartsStyle(tpl.parts, { kind: 'building', nightWindows: true, diffuseRoughness: 0.48 });
             for (const inst of buildInstancedFromParts(tpl.parts, pTransforms, {
               castShadow: true,
               receiveShadow: true,
             })) {
               inst.name = 'TrackPaddockHospitality';
+              registerBuildingShadow(inst);
               registerRegroundable(inst, pTransforms);
               asyncGroup.add(inst);
             }
@@ -2194,6 +2336,11 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
             if (cancelled || !gltf) return;
             const tpl = extractNormalizedParts(gltf, null, { envMapIntensity: 0.32, preserveOriginY: true });
             if (!tpl) return;
+            applyStructurePartsStyle(tpl.parts, {
+              kind: modelKey.includes('barrier') ? 'barrier' : 'metal',
+              nightWindows: false,
+              diffuseRoughness: 0.45,
+            });
             for (const inst of buildChunkedInstancedFromParts(tpl.parts, items, {
               castShadow: false,
               receiveShadow: true,
@@ -2230,6 +2377,12 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
         );
         const tpl = extracted || extractNormalizedParts(gltf, (n) => n.startsWith('fern_02_b'), { envMapIntensity: 0.22 });
         if (!tpl) return;
+        applyLeafShading(tpl.parts[0]?.material, {
+          isFoliage: true,
+          specularScale: 0.22,
+          verticalAoMin: 0.65,
+          verticalAoHeight: 0.9,
+        });
         for (const inst of buildChunkedInstancedFromParts([tpl.parts[0]], layout.ferns, {
           castShadow: false,
           receiveShadow: true,
@@ -2238,40 +2391,10 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
           maxCullDist: 170,
           cullList: distanceCulledChunks,
           regroundList: regroundHandles,
+          shuffleSeed: 0x517cc1b7,
         })) {
           inst.name = 'NatureFerns_fern_02';
-          asyncGroup.add(inst);
-        }
-      })
-    );
-  }
-
-  // 2c. Ciuffi d'erba 3D (`grass_medium_01`)
-  if (layout.grass.length > 0) {
-    loadTasks.push(
-      assetManager3D.loadModel('nature', 'grass_medium_01').then((gltf) => {
-        if (cancelled || !gltf) return;
-        const isDesert = biome?.vegetationProfile === 'desert';
-        const tpl = extractNormalizedParts(
-          gltf,
-          (name) => name === 'grass_medium_01_tall_a_LOD0',
-          {
-            envMapIntensity: 0.20,
-            alphaTest: 0.38,
-            tintColor: isDesert ? 0xc2a878 : 0xaad485,
-          }
-        );
-        if (!tpl) return;
-        for (const inst of buildChunkedInstancedFromParts([tpl.parts[0]], layout.grass, {
-          castShadow: false,
-          receiveShadow: true,
-          useColorTint: true,
-          chunkSize: 180,
-          maxCullDist: 140,
-          cullList: distanceCulledChunks,
-          regroundList: regroundHandles,
-        })) {
-          inst.name = 'NatureGrass_3D';
+          registerScalableVegetation(inst);
           asyncGroup.add(inst);
         }
       })
@@ -2290,6 +2413,15 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
             : null;
         const tpl = extractNormalizedParts(gltf, matcher, { envMapIntensity: 0.24 });
         if (!tpl) return;
+        if (tpl.parts[0]?.material) {
+          tpl.parts[0].material = upgradeToPhysicalMaterial(tpl.parts[0].material, { diffuseRoughness: 0.5 });
+          applyStructureDetail(tpl.parts[0].material, {
+            kind: 'concrete',
+            useLocalBaseY: true,
+            grimeHeight: 0.9,
+            wetKind: 'hard',
+          });
+        }
         for (const inst of buildInstancedFromParts([tpl.parts[0]], layout.rocks, {
           castShadow: false,
           receiveShadow: true,
@@ -2309,6 +2441,7 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
         if (cancelled || !gltf) return;
         const tpl = extractNormalizedParts(gltf, null, { envMapIntensity: 0.38 });
         if (!tpl) return;
+        applyStructurePartsStyle(tpl.parts, { kind: 'metal', nightWindows: false, diffuseRoughness: 0.35 });
         for (const inst of buildInstancedFromParts(tpl.parts, layout.streetLamps, {
           castShadow: false,
           receiveShadow: true,
@@ -2353,7 +2486,35 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
       const entry = distanceCulledChunks[i];
       const dx = entry.cx - focusX;
       const dz = entry.cz - focusZ;
-      entry.mesh.visible = dx * dx + dz * dz <= entry.maxDistSq;
+      const effCutoff = entry.baseCutoff ? entry.baseCutoff * currentCullScale : 0;
+      const limitSq = effCutoff > 0 ? effCutoff * effCutoff : entry.maxDistSq;
+      entry.mesh.visible = dx * dx + dz * dz <= limitSq;
+    }
+  };
+
+  const setQuality = (qualityId, vegetationDensity = 1.0, cullDistanceScale = 1.0) => {
+    currentQualityId = String(qualityId || 'high').toLowerCase();
+    currentVegDensity = Number.isFinite(vegetationDensity)
+      ? Math.max(0.25, Math.min(1.0, vegetationDensity))
+      : 1.0;
+    currentCullScale = Number.isFinite(cullDistanceScale)
+      ? Math.max(0.4, Math.min(1.5, cullDistanceScale))
+      : 1.0;
+
+    for (let i = 0; i < scalableVegetationMeshes.length; i++) {
+      const item = scalableVegetationMeshes[i];
+      item.mesh.count = Math.max(1, Math.min(item.maxCount, Math.round(item.maxCount * currentVegDensity)));
+    }
+    const allowNearShadows = currentQualityId !== 'low';
+    for (let i = 0; i < nearStructureShadowMeshes.length; i++) {
+      nearStructureShadowMeshes[i].castShadow = allowNearShadows;
+    }
+    const allowHighShadows = currentQualityId === 'high' || currentQualityId === 'ultra';
+    for (let i = 0; i < selectiveShadowMeshes.length; i++) {
+      selectiveShadowMeshes[i].castShadow = allowHighShadows;
+    }
+    for (let i = 0; i < treeShadowMeshes.length; i++) {
+      treeShadowMeshes[i].castShadow = allowHighShadows;
     }
   };
 
@@ -2361,10 +2522,15 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
     layout,
     propsGroup,
     updateVisibility,
+    setQuality,
     onTerrainUpdated: () => onTerrainUpdated(),
     dispose: () => {
       cancelled = true;
       distanceCulledChunks.length = 0;
+      scalableVegetationMeshes.length = 0;
+      nearStructureShadowMeshes.length = 0;
+      selectiveShadowMeshes.length = 0;
+      treeShadowMeshes.length = 0;
     },
   };
 }

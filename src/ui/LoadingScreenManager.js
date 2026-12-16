@@ -198,7 +198,6 @@ export class LoadingScreenManager {
             assetManager3D.loadModel('nature', 'pine_tree_lod1'),
             assetManager3D.loadModel('nature', 'deciduous_tree_lod1'),
             assetManager3D.loadModel('nature', 'fern_02'),
-            assetManager3D.loadModel('nature', 'grass_medium_01'),
             assetManager3D.loadModel('nature', 'rock_moss_set_01')
           );
         } else if (biome.vegetationProfile === 'tropical') {
@@ -209,14 +208,12 @@ export class LoadingScreenManager {
             assetManager3D.loadModel('nature', 'mediterranean_cypress'),
             assetManager3D.loadModel('nature', 'deciduous_tree_lod1'),
             assetManager3D.loadModel('nature', 'fern_02'),
-            assetManager3D.loadModel('nature', 'grass_medium_01'),
             assetManager3D.loadModel('nature', 'namaqualand_boulder_02')
           );
         } else if (biome.vegetationProfile === 'desert') {
           tasks.push(
             assetManager3D.loadModel('nature', 'palm_tree_lod1'),
-            assetManager3D.loadModel('nature', 'namaqualand_boulder_02'),
-            assetManager3D.loadModel('nature', 'grass_medium_01')
+            assetManager3D.loadModel('nature', 'namaqualand_boulder_02')
           );
         } else {
           tasks.push(
@@ -282,64 +279,78 @@ export class LoadingScreenManager {
     }
 
     this.isLoading = true;
-    this._populateHeader(trackData, { modeLabel, skyPresetId, skyLabel });
-    this._setProgress(12, 'Costruzione circuito & pit lane…');
+    let completedNormally = false;
+    try {
+      this._populateHeader(trackData, { modeLabel, skyPresetId, skyLabel });
+      this._setProgress(12, 'Costruzione circuito & pit lane…');
 
-    // Mostra la schermata di caricamento con fade-in immediato (~180 ms)
-    this.rootEl.classList.remove('is-hiding');
-    this.rootEl.classList.add('is-visible');
-    this.rootEl.setAttribute('aria-hidden', 'false');
+      // Mostra la schermata di caricamento con fade-in immediato (~180 ms)
+      this.rootEl.classList.remove('is-hiding');
+      this.rootEl.classList.add('is-visible');
+      this.rootEl.setAttribute('aria-hidden', 'false');
 
-    // Cede almeno 2 frame al browser per dipingere la schermata prima del lavoro pesante,
-    // precaricando in parallelo la raceline JSON e i dati DEM/OSM del tracciato.
-    await nextAnimationFrame();
-    await nextAnimationFrame();
-    await Promise.all([
-      sleepMs(90),
-      Promise.race([
-        Promise.all([loadRealRacelineData(trackData?.id), loadRealEnvironmentData(trackData?.id)]),
-        sleepMs(1800),
-      ]),
-    ]);
-    if (token !== this._runToken) return;
+      // Cede almeno 2 frame al browser per dipingere la schermata prima del lavoro pesante,
+      // precaricando in parallelo la raceline JSON e i dati DEM/OSM del tracciato.
+      await nextAnimationFrame();
+      await nextAnimationFrame();
+      await Promise.all([
+        sleepMs(90),
+        Promise.race([
+          Promise.all([loadRealRacelineData(trackData?.id), loadRealEnvironmentData(trackData?.id)]),
+          sleepMs(1800),
+        ]),
+      ]);
+      if (token !== this._runToken) return;
 
-    this._setProgress(38, 'Costruzione circuito & 11 box scuderie…');
-    if (prepareFn) {
-      await prepareFn();
+      this._setProgress(38, 'Costruzione circuito & 11 box scuderie…');
+      if (prepareFn) {
+        await prepareFn();
+      }
+      if (token !== this._runToken) return;
+
+      this._setProgress(64, 'Caricamento texture PBR & cielo 2K…');
+      await this._awaitCoreAssets(trackData, skyPresetId, renderer, maxTimeoutMs, playerTeamId);
+      if (token !== this._runToken) return;
+
+      this._setProgress(86, 'Compilazione shader WebGL & illuminazione…');
+      if (compileFn) {
+        await Promise.race([Promise.resolve().then(() => compileFn()), sleepMs(1400)]);
+      }
+      await nextAnimationFrame();
+      await nextAnimationFrame();
+      if (token !== this._runToken) return;
+
+      if (onBeforeReveal) {
+        onBeforeReveal();
+      }
+      this._setProgress(100, 'Pronto in pista!');
+      await sleepMs(130);
+      if (token !== this._runToken) return;
+
+      // Dissolvenza dolce (350 ms) verso la pista già renderizzata
+      this.rootEl.classList.add('is-hiding');
+      this.rootEl.classList.remove('is-visible');
+      this.isLoading = false;
+      if (onAfterReveal) {
+        onAfterReveal();
+      }
+
+      await sleepMs(360);
+      if (token !== this._runToken) return;
+      this.rootEl.classList.remove('is-hiding');
+      this.rootEl.setAttribute('aria-hidden', 'true');
+      completedNormally = true;
+    } catch (err) {
+      console.error('[LoadingScreenManager] Errore transizione caricamento:', err);
+    } finally {
+      if (token === this._runToken) {
+        this.isLoading = false;
+        if (!completedNormally && this.rootEl) {
+          this.rootEl.classList.remove('is-visible', 'is-hiding');
+          this.rootEl.setAttribute('aria-hidden', 'true');
+        }
+      }
     }
-    if (token !== this._runToken) return;
-
-    this._setProgress(64, 'Caricamento texture PBR & cielo 2K…');
-    await this._awaitCoreAssets(trackData, skyPresetId, renderer, maxTimeoutMs, playerTeamId);
-    if (token !== this._runToken) return;
-
-    this._setProgress(86, 'Compilazione shader WebGL & illuminazione…');
-    if (compileFn) {
-      await Promise.race([Promise.resolve().then(() => compileFn()), sleepMs(1400)]);
-    }
-    await nextAnimationFrame();
-    await nextAnimationFrame();
-    if (token !== this._runToken) return;
-
-    if (onBeforeReveal) {
-      onBeforeReveal();
-    }
-    this._setProgress(100, 'Pronto in pista!');
-    await sleepMs(130);
-    if (token !== this._runToken) return;
-
-    // Dissolvenza dolce (350 ms) verso la pista già renderizzata
-    this.rootEl.classList.add('is-hiding');
-    this.rootEl.classList.remove('is-visible');
-    this.isLoading = false;
-    if (onAfterReveal) {
-      onAfterReveal();
-    }
-
-    await sleepMs(360);
-    if (token !== this._runToken) return;
-    this.rootEl.classList.remove('is-hiding');
-    this.rootEl.setAttribute('aria-hidden', 'true');
   }
 
   hideImmediate() {
