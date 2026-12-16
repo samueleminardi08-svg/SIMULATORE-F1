@@ -60,15 +60,15 @@
     "semantic_hash": ""
   },
   "src/rendering/SceneManager.js": {
-    "mtime": 1797416435.1172254,
-    "seen": 1797417163.451882,
-    "ast_hash": "d7ce81b32cd5867ffcad7c76ff31982e",
+    "mtime": 1797417909.095271,
+    "seen": 1797418047.9554207,
+    "ast_hash": "d6c0db14e6a9b4609c927ad6bd655194",
     "semantic_hash": ""
   },
   "src/tracks/TrackBuilder.js": {
-    "mtime": 1797416449.7062836,
-    "seen": 1797417163.4519105,
-    "ast_hash": "aec9a155784c2c3e50684c06b0114f37",
+    "mtime": 1797417908.7504108,
+    "seen": 1797418047.955449,
+    "ast_hash": "6d05c60f50db804041f45c1c0412cbd5",
     "semantic_hash": ""
   },
   "src/tracks/test_track.js": {
@@ -522,9 +522,9 @@
     "semantic_hash": ""
   },
   "src/rendering/SkyPresets.js": {
-    "mtime": 1797401374.3345697,
-    "seen": 1797401417.6838942,
-    "ast_hash": "377df59448070e565bd0742185aae77a",
+    "mtime": 1797417908.397091,
+    "seen": 1797418047.9554253,
+    "ast_hash": "d7181f401d6a2748bcd6c71a3fe72e83",
     "semantic_hash": ""
   },
   "README.md": {
@@ -534,9 +534,9 @@
     "semantic_hash": ""
   },
   "src/rendering/NightLightingConfig.js": {
-    "mtime": 1797401374.3300765,
-    "seen": 1797401417.6838887,
-    "ast_hash": "501a44ab6747fe16bba9713fbe275830",
+    "mtime": 1797417922.6551938,
+    "seen": 1797418047.9554126,
+    "ast_hash": "1fccb5a9aa48f07e9f64331868c047d6",
     "semantic_hash": ""
   },
   "src/rendering/NightSky.js": {
@@ -1362,9 +1362,9 @@
     "semantic_hash": ""
   },
   "scripts/run-tests.mjs": {
-    "mtime": 1797415902.6916885,
-    "seen": 1797417163.4517345,
-    "ast_hash": "475542627999c476d06d481f2648c470",
+    "mtime": 1797417949.2848434,
+    "seen": 1797418047.9553022,
+    "ast_hash": "92a14874abbc1c8ff300cac313579207",
     "semantic_hash": ""
   },
   "src/ai/RealRacelineLoader.js": {
@@ -2190,9 +2190,9 @@
     "semantic_hash": ""
   },
   "src/rendering/AsphaltSheenAndWet.js": {
-    "mtime": 1797401374.3250234,
-    "seen": 1797401417.6838791,
-    "ast_hash": "d8134e63f55d5a7dc48ed4420fad58a7",
+    "mtime": 1797417948.897154,
+    "seen": 1797418047.9553895,
+    "ast_hash": "0addd56e2043edb3e7bb59ce4c0f2981",
     "semantic_hash": ""
   },
   "src/rendering/SurfaceDetailShader.js": {

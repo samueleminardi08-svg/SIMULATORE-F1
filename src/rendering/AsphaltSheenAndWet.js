@@ -822,11 +822,11 @@ export function applyAsphaltSheenAndWet(material, mask, opts = {}) {
           f1Marbles = f1EdgeDust * f1Granule;
         }
 
-        float f1BaseDryRough = uIsPitLane > 0.5 ? max( roughness, 0.78 ) : ${DRY_ROUGHNESS.toFixed(2)};
-        float f1LineRough = mix( f1BaseDryRough, ${RUBBER_ROUGHNESS.toFixed(2)}, f1Rubber );
+        float f1BaseDryRough = uIsPitLane > 0.5 ? max( roughness, 0.82 ) : ${DRY_ROUGHNESS.toFixed(2)};
+        float f1LineRough = mix( f1BaseDryRough, max( 0.74, ${RUBBER_ROUGHNESS.toFixed(2)} ), f1Rubber );
         float f1EdgeMix = f1EdgeDust * ( 1.0 - f1Rubber * 0.75 );
         float roughnessFactor = mix( f1LineRough, ${EDGE_DUST_ROUGHNESS.toFixed(2)}, f1EdgeMix );
-        roughnessFactor = clamp( roughnessFactor - 0.07 * f1BrakeMark + 0.045 * f1MacroTone - 0.03 * f1WearPatch, 0.38, 0.97 );
+        roughnessFactor = clamp( roughnessFactor - 0.04 * f1BrakeMark + 0.045 * f1MacroTone - 0.03 * f1WearPatch, 0.70, 0.98 );
         #ifdef USE_ROUGHNESSMAP
           roughnessFactor *= mix( 1.0, texture2D( roughnessMap, vRoughnessMapUv ).g, 0.22 );
         #endif
@@ -847,7 +847,7 @@ export function applyAsphaltSheenAndWet(material, mask, opts = {}) {
           if ( f1SdFade > 0.0 ) {
             f1Sd = f1SdSample( uSdMap, f1SdUv, f1SdDx, f1SdDy, f1SdCell( f1SdUv ) ) * f1SdFade;
             float f1SdSwing = 2.0 * uSdLook.z * ( 1.0 - 0.55 * f1Rubber );
-            roughnessFactor = clamp( roughnessFactor * ( 1.0 + f1SdSwing * f1Sd.z ), 0.36, 0.98 );
+            roughnessFactor = clamp( roughnessFactor * ( 1.0 + f1SdSwing * f1Sd.z ), 0.68, 0.98 );
             diffuseColor.rgb *= 1.0 - 2.0 * uSdFade.y * ( 1.0 - 0.5 * f1Rubber ) * clamp( f1Sd.z, -0.5, 0.5 );
           }
         }
@@ -927,7 +927,7 @@ export function applyAsphaltSheenAndWet(material, mask, opts = {}) {
         `#include <lights_fragment_maps>
         #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
           if ( f1WetRaw <= 0.001 ) {
-            float f1DrySheen = mix( 0.62, 1.28, f1Rubber ) * mix( 1.0, 0.58, f1EdgeDust );
+            float f1DrySheen = mix( 0.22, 0.36, f1Rubber ) * mix( 1.0, 0.55, f1EdgeDust );
             radiance *= f1DrySheen;
           }
           if ( f1Mirror > 0.0 && uWetProbeOn > 0.5 ) {
@@ -952,7 +952,9 @@ export function applyAsphaltSheenAndWet(material, mask, opts = {}) {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <lights_fragment_end>',
         `#if defined( RE_IndirectSpecular )
-          if ( f1Mirror > 0.0 && uWetLampCount > 0.5 ) {
+          if ( f1WetRaw <= 0.001 ) {
+            reflectedLight.directSpecular *= mix( 0.35, 0.55, f1Rubber );
+          } else if ( f1Mirror > 0.0 && uWetLampCount > 0.5 ) {
             vec3 f1LV = normalize( cameraPosition - vF1AsphWorld );
             vec3 f1LN = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz );
             float f1LNV = max( dot( f1LN, f1LV ), 0.08 );

@@ -1,7 +1,7 @@
 # Graph Report - GIOCO F1  (2026-12-16)
 
 ## Corpus Check
-- 214 files · ~375,701 words
+- 214 files · ~375,727 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 103 file(s) not represented in the graph (top: .glb 83, .hdr 11, (none) 2)
 - WARNING: 103 of 477 files seen (22%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
@@ -12,7 +12,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `d636bcf1`
+- Built from commit: `7d6c4368`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -210,14 +210,14 @@
 10. `HudOverlay` - 56 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `[MODIFY] [PitArchitecture3D.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/tracks/PitArchitecture3D.js) & [TrackBuilder.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/tracks/TrackBuilder.js)` --references--> `sculptGrassGeometry()`  [INFERRED]
+  docs/PIANO_BONIFICA_TOTALE.md → src/tracks/TrackBuilder.js
 - `6. Regole d'Oro & Vincoli per Claude / Agenti` --references--> `AssetManager3D`  [INFERRED]
   README.md → src/rendering/AssetManager3D.js
 - `[MODIFY] [GraphicsQualityConfig.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/rendering/GraphicsQualityConfig.js)` --references--> `AdaptiveQualityController`  [INFERRED]
   docs/PIANO_BONIFICA_TOTALE.md → src/rendering/GraphicsQualityConfig.js
-- `[MODIFY] [PitArchitecture3D.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/tracks/PitArchitecture3D.js) & [TrackBuilder.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/tracks/TrackBuilder.js)` --references--> `sculptGrassGeometry()`  [INFERRED]
-  docs/PIANO_BONIFICA_TOTALE.md → src/tracks/TrackBuilder.js
-- `[MODIFY] [PitLaneManager.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/race/PitLaneManager.js), [BotController.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/ai/BotController.js) & [QualifyingManager.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/race/QualifyingManager.js)` --references--> `handleAutoPitBoxControl()`  [INFERRED]
-  docs/PIANO_BONIFICA_TOTALE.md → src/race/PitLaneManager.js
+- `[MODIFY] [Collisions.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/physics/Collisions.js)` --references--> `resolveTrackBarrierCollision()`  [INFERRED]
+  docs/PIANO_BONIFICA_TOTALE.md → src/physics/Collisions.js
 - `[MODIFY] [RaceManager.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/race/RaceManager.js)` --references--> `getEffectiveTotalProgress()`  [INFERRED]
   docs/PIANO_BONIFICA_TOTALE.md → src/race/RaceManager.js
 
@@ -878,7 +878,7 @@ Nodes (5): draco, format, path, sizeBytes, footbridge_arch
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Cartella `src/`` connect `WorldState.js` to `MenuManager`, `WorldState`, `RoomManager`, `HudOverlay`, `runAllTests`, `TrackMapHud`, `f`, `initGame`, `AssetManager3D`, `GIOCO F1 3D — Simulatore Formula 1 2026 (Contesto Completo per Claude & Sviluppatori)`, `WeatherAndTireFx`, `SceneManager`?**
-  _High betweenness centrality (0.205) - this node is a cross-community bridge._
+  _High betweenness centrality (0.188) - this node is a cross-community bridge._
 - **Are the 178 inferred relationships involving `ha()` (e.g. with `ac()` and `Ad()`) actually correct?**
   _`ha()` has 178 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `graphify explain`, `graphify path`, `graphify section` to the rest of the system?**
@@ -886,7 +886,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `Prompt per Antigravity — Gioco di F1 realistico (web app 3D)` be split into smaller, more focused modules?**
   _Cohesion score 0.13333333333333333 - nodes in this community are weakly interconnected._
 - **Why does `Yh()` connect `f` to `ha`, `draco_wasm_wrapper.js`, `ma`, `c`, `ma`?**
-  _High betweenness centrality (0.098) - this node is a cross-community bridge._
+  _High betweenness centrality (0.091) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `ja()` (e.g. with `ha()` and `e()`) actually correct?**
   _`ja()` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **Should `NightLightingConfig.js` be split into smaller, more focused modules?**

@@ -1446,10 +1446,10 @@ export class SceneManager {
         : Math.max(1.00, Math.min(1.08, profile.exposure * 1.04));
 
       this._applyAsphaltSurfaceVisuals({
-        roughness: effectiveWet ? 0.86 : (profile.asphaltNightRoughness ?? 0.86),
+        roughness: effectiveWet ? 0.86 : (profile.asphaltNightRoughness ?? 0.88),
         metalness: 0.0,
-        envMapIntensity: effectiveWet ? 0.82 : (profile.asphaltNightEnvIntensity ?? 0.48),
-        specularIntensity: effectiveWet ? 0.74 : 0.58,
+        envMapIntensity: effectiveWet ? 0.82 : (profile.asphaltNightEnvIntensity ?? 0.20),
+        specularIntensity: effectiveWet ? 0.74 : 0.20,
         colorScale: effectiveWet ? 0.58 : 0.44,
       });
       if (this.kerbMaterial) {
@@ -1529,13 +1529,13 @@ export class SceneManager {
       (isRain ? biome.toneMappingExposureRain : biome.toneMappingExposureDry);
 
     this._applyAsphaltSurfaceVisuals({
-      roughness: effectiveWet ? 0.86 : (preset.asphaltRoughness ?? 0.86),
+      roughness: effectiveWet ? 0.86 : (preset.asphaltRoughness ?? 0.88),
       metalness: preset.asphaltMetalness ?? 0.0,
       envMapIntensity:
         effectiveWet
           ? 0.92
-          : (preset.asphaltEnvIntensity ?? 0.56),
-      specularIntensity: effectiveWet ? 0.76 : (preset.asphaltSpecularIntensity ?? 0.62),
+          : (preset.asphaltEnvIntensity ?? 0.16),
+      specularIntensity: effectiveWet ? 0.76 : (preset.asphaltSpecularIntensity ?? 0.16),
       colorScale: effectiveWet ? 0.82 : (preset.asphaltColorScale ?? 0.90),
     });
     if (this.kerbMaterial) {

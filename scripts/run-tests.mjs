@@ -421,12 +421,12 @@ async function runAllTests() {
   monzaBuiltCheck.disposePbr();
 
   assert.ok(
-    SKY_PRESETS.clear_day.asphaltEnvIntensity >= 0.48 && SKY_PRESETS.clear_day.asphaltEnvIntensity <= 0.65,
-    'Clear day asphaltEnvIntensity must be calibrated in [0.48, 0.65]'
+    SKY_PRESETS.clear_day.asphaltEnvIntensity >= 0.12 && SKY_PRESETS.clear_day.asphaltEnvIntensity <= 0.25,
+    'Clear day matte asphaltEnvIntensity must stay restrained in [0.12, 0.25] (LibreCorsa style)'
   );
   assert.ok(
-    SKY_PRESETS.clear_day.asphaltSpecularIntensity >= 0.55 && SKY_PRESETS.clear_day.asphaltSpecularIntensity <= 0.70,
-    'Clear day asphaltSpecularIntensity must be calibrated in [0.55, 0.70]'
+    SKY_PRESETS.clear_day.asphaltSpecularIntensity >= 0.12 && SKY_PRESETS.clear_day.asphaltSpecularIntensity <= 0.25,
+    'Clear day matte asphaltSpecularIntensity must stay restrained in [0.12, 0.25] (no mirror glare)'
   );
 
   setAsphaltWetQuality('low');

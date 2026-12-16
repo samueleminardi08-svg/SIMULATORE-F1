@@ -2277,11 +2277,11 @@ export function buildTrackMeshGroup(trackData, options = {}) {
     map: createAsphaltTexture(maxAnisotropy),
     color: biome.asphaltTint ?? 0x9298a2,
     vertexColors: true,
-    roughness: 0.86,
+    roughness: 0.88,
     metalness: 0.0,
-    specularIntensity: 0.58,
-    diffuseRoughness: 0.45,
-    envMapIntensity: 0.52,
+    specularIntensity: 0.16,
+    diffuseRoughness: 0.52,
+    envMapIntensity: 0.16,
   });
   asphaltMat.userData.baseTintHex = biome.asphaltTint ?? 0x9298a2;
   asphaltMat.userData.colorScale = 0.90;
