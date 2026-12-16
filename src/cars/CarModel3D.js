@@ -43,6 +43,54 @@ export { getTireTreadTextureSet, getTireTreadTexture };
 
 const WHEEL_KEYS = ['fl', 'fr', 'rl', 'rr'];
 
+let SHARED_AI_LOD2_ASSETS = null;
+function getSharedAiLod2Assets() {
+  if (SHARED_AI_LOD2_ASSETS) return SHARED_AI_LOD2_ASSETS;
+  const makePart = (geo, tx, ty, tz, rx = 0, ry = 0, rz = 0) => {
+    if (rx) geo.rotateX(rx);
+    if (ry) geo.rotateY(ry);
+    if (rz) geo.rotateZ(rz);
+    geo.translate(tx, ty, tz);
+    return geo;
+  };
+  const primaryParts = [
+    makePart(new THREE.BoxGeometry(0.62, 0.42, 3.6), 0, 0.36, -0.05),
+    makePart(new THREE.BoxGeometry(0.32, 0.24, 1.35), 0, 0.28, 2.05),
+    makePart(new THREE.BoxGeometry(1.34, 0.34, 1.95), 0, 0.32, -0.35),
+    makePart(new THREE.BoxGeometry(0.24, 0.38, 1.45), 0, 0.68, -0.95),
+  ];
+  const accentParts = [
+    makePart(new THREE.BoxGeometry(1.86, 0.08, 0.56), 0, 0.14, 2.45),
+    makePart(new THREE.BoxGeometry(1.04, 0.22, 0.44), 0, 0.90, -2.35),
+    makePart(new THREE.BoxGeometry(1.52, 0.05, 3.8), 0, 0.09, -0.15),
+    makePart(new THREE.BoxGeometry(0.26, 0.24, 0.26), 0, 0.62, 0.18),
+  ];
+  const tireParts = [
+    makePart(new THREE.CylinderGeometry(0.35, 0.35, 0.33, 10, 1), 0.79, 0.35, 1.65, 0, 0, Math.PI / 2),
+    makePart(new THREE.CylinderGeometry(0.35, 0.35, 0.33, 10, 1), -0.79, 0.35, 1.65, 0, 0, Math.PI / 2),
+    makePart(new THREE.CylinderGeometry(0.35, 0.35, 0.40, 10, 1), 0.75, 0.35, -1.75, 0, 0, Math.PI / 2),
+    makePart(new THREE.CylinderGeometry(0.35, 0.35, 0.40, 10, 1), -0.75, 0.35, -1.75, 0, 0, Math.PI / 2),
+  ];
+  const primaryGeo = mergeGeometries(primaryParts, false);
+  const accentGeo = mergeGeometries(accentParts, false);
+  const tireGeo = mergeGeometries(tireParts, false);
+  for (const g of primaryParts) g.dispose();
+  for (const g of accentParts) g.dispose();
+  for (const g of tireParts) g.dispose();
+  const shadowHullGeo = mergeGeometries([primaryGeo, accentGeo, tireGeo], false);
+  const shadowProxyMat = new THREE.MeshBasicMaterial({
+    colorWrite: false,
+    depthWrite: false,
+  });
+  const tireMat = new THREE.MeshStandardMaterial({
+    color: 0x181a1f,
+    roughness: 0.72,
+    metalness: 0.08,
+  });
+  SHARED_AI_LOD2_ASSETS = { primaryGeo, accentGeo, tireGeo, shadowHullGeo, shadowProxyMat, tireMat };
+  return SHARED_AI_LOD2_ASSETS;
+}
+
 export const LOCKUP_INNER_STEER_THRESHOLD = 0.025;
 
 // Parametri sospensioni attive visive (100% estetici: scocca ferma stile F1, nessuna modifica fisica)
@@ -2458,6 +2506,7 @@ export function createF1CarMesh(options = {}) {
   const wingColor = options.wingColor ?? initialProfile.wingColor ?? 0xf8fafc;         // Dettaglio ali
   const driverNumber = initialDriver.number;
   const detailedCar = options.isPlayerCar !== false;
+  const useFastShadowProxy = options.useFastShadowProxy ?? true;
 
   const appearanceState = {
     teamId: initialTeamId,
@@ -2479,8 +2528,14 @@ export function createF1CarMesh(options = {}) {
   const lod1ShadowMeshes = [];
   let lod1BuiltForTeamId = null;
   let lod1BodyGroup = null;
+  let lod2BodyGroup = null;
+  let lod2PrimaryMat = null;
+  let lod2AccentMat = null;
+  let shadowProxyMesh = null;
   let lodIsClose = true;
+  let lodUseFarLod2 = false;
   let lodAllowShadows = true;
+  let wantsDynamicNumberDecals = false;
   let activeTemplate = null;
   let activeTemplateIsDedicated = false;
   let activeTemplateSourceTeamId = null;
@@ -2524,6 +2579,24 @@ export function createF1CarMesh(options = {}) {
 
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
+
+  const syncShadowProxyState = () => {
+    if (!shadowProxyMesh) return;
+    const activeShadow = Boolean(lodAllowShadows && (detailedCar || !lodUseFarLod2));
+    shadowProxyMesh.castShadow = activeShadow;
+    shadowProxyMesh.visible = activeShadow;
+  };
+  if (useFastShadowProxy) {
+    const proxyAssets = getSharedAiLod2Assets();
+    if (proxyAssets?.shadowHullGeo && proxyAssets?.shadowProxyMat) {
+      shadowProxyMesh = new THREE.Mesh(proxyAssets.shadowHullGeo, proxyAssets.shadowProxyMat);
+      shadowProxyMesh.name = 'CarFastShadowProxy';
+      shadowProxyMesh.receiveShadow = false;
+      shadowProxyMesh.renderOrder = -1;
+      syncShadowProxyState();
+      bodyGroup.add(shadowProxyMesh);
+    }
+  }
 
   const primaryMat = new THREE.MeshStandardMaterial({
     color: primaryColor,
@@ -2951,6 +3024,12 @@ export function createF1CarMesh(options = {}) {
     }
     if (nextSecondary !== undefined) carbonMat.color.set(nextSecondary);
     if (nextWing !== undefined) whiteAccentMat.color.set(nextWing);
+    if (lod2PrimaryMat) {
+      lod2PrimaryMat.color.set(nextPrimary ?? liveryProfile.primaryColor ?? 0xdc0000);
+    }
+    if (lod2AccentMat) {
+      lod2AccentMat.color.set(nextSecondary ?? liveryProfile.secondaryColor ?? 0x111318);
+    }
 
     if (driverAssembly) {
       driverAssembly.updateAppearance({
@@ -2975,6 +3054,7 @@ export function createF1CarMesh(options = {}) {
     }
 
     if (!glbMaterials) {
+      wantsDynamicNumberDecals = true;
       if (driverNumberDecals) {
         driverNumberDecals.update({
           teamId: canonicalTeamId,
@@ -2982,7 +3062,7 @@ export function createF1CarMesh(options = {}) {
           driverCode: driverInfo.code,
           primaryColor: nextPrimary ?? liveryProfile.primaryColor,
           wingColor: nextWing ?? liveryProfile.wingColor,
-          visible: true,
+          visible: !lodUseFarLod2,
         });
       }
       return;
@@ -3104,6 +3184,7 @@ export function createF1CarMesh(options = {}) {
       }
     }
 
+    wantsDynamicNumberDecals = !showNativeNumberMesh;
     if (driverNumberDecals) {
       driverNumberDecals.update({
         teamId: canonicalTeamId,
@@ -3111,7 +3192,7 @@ export function createF1CarMesh(options = {}) {
         driverCode: driverInfo.code,
         primaryColor: nextPrimary ?? liveryProfile.primaryColor,
         wingColor: nextWing ?? liveryProfile.wingColor,
-        visible: !showNativeNumberMesh,
+        visible: wantsDynamicNumberDecals && !lodUseFarLod2,
       });
     }
 
@@ -3164,29 +3245,74 @@ export function createF1CarMesh(options = {}) {
     brakeDiscGlowMats.length = 0;
   };
 
+  const ensureLod2Group = () => {
+    if (detailedCar || lod2BodyGroup || isDisposed) return;
+    const assets = getSharedAiLod2Assets();
+    lod2PrimaryMat = new THREE.MeshStandardMaterial({
+      color: appearanceState.primaryColor ?? 0xdc0000,
+      roughness: 0.35,
+      metalness: 0.28,
+    });
+    lod2AccentMat = new THREE.MeshStandardMaterial({
+      color: appearanceState.secondaryColor ?? 0x111318,
+      roughness: 0.52,
+      metalness: 0.22,
+    });
+    lod2BodyGroup = new THREE.Group();
+    lod2BodyGroup.name = 'AiLod2Group';
+    const bodyM = new THREE.Mesh(assets.primaryGeo, lod2PrimaryMat);
+    const accentM = new THREE.Mesh(assets.accentGeo, lod2AccentMat);
+    const tireM = new THREE.Mesh(assets.tireGeo, assets.tireMat);
+    bodyM.castShadow = false;
+    bodyM.receiveShadow = false;
+    accentM.castShadow = false;
+    accentM.receiveShadow = false;
+    tireM.castShadow = false;
+    tireM.receiveShadow = false;
+    lod2BodyGroup.add(bodyM, accentM, tireM);
+    lod2BodyGroup.visible = false;
+    bodyGroup.add(lod2BodyGroup);
+  };
+
   const syncLod0VsLod1Visibility = () => {
     if (detailedCar) return;
-    const useLod1 = !lodIsClose && lod1Meshes.length > 0;
+    const useLod2 = lodUseFarLod2;
+    const useLod1 = !useLod2 && !lodIsClose && lod1Meshes.length > 0;
+    const useLod0 = !useLod2 && !useLod1;
     for (let i = 0; i < lod0Meshes.length; i++) {
       const m = lod0Meshes[i];
-      if (!useLod1) {
+      if (useLod0) {
         m.visible = m.userData?.isDistantDetail ? lodIsClose : true;
       } else {
         m.visible = false;
       }
     }
     for (let i = 0; i < shadowCastingMeshes.length; i++) {
-      shadowCastingMeshes[i].castShadow = lodAllowShadows && !useLod1;
+      shadowCastingMeshes[i].castShadow = !useFastShadowProxy && lodAllowShadows && useLod0;
     }
     for (let i = 0; i < lod1Meshes.length; i++) {
       lod1Meshes[i].visible = useLod1;
     }
     for (let i = 0; i < lod1ShadowMeshes.length; i++) {
-      lod1ShadowMeshes[i].castShadow = lodAllowShadows && useLod1;
+      lod1ShadowMeshes[i].castShadow = !useFastShadowProxy && lodAllowShadows && useLod1;
     }
+    syncShadowProxyState();
     if (lod1BodyGroup) {
       lod1BodyGroup.visible = useLod1;
     }
+    if (useLod2 && !lod2BodyGroup) {
+      ensureLod2Group();
+    }
+    if (lod2BodyGroup) {
+      lod2BodyGroup.visible = useLod2;
+    }
+    for (let i = 0; i < WHEEL_KEYS.length; i++) {
+      wheels[WHEEL_KEYS[i]].steerPivot.visible = !useLod2;
+    }
+    if (driverNumberDecals?.group) {
+      driverNumberDecals.group.visible = !useLod2 && wantsDynamicNumberDecals;
+    }
+    driverAssembly?.setVisible(isDriverVisible && !useLod2);
   };
 
   const buildAiLod1FromTemplate = (lod1Tpl, teamKey) => {
@@ -3217,9 +3343,9 @@ export function createF1CarMesh(options = {}) {
         mat = glbMaterials.driverColorMat;
       }
       const mesh = new THREE.Mesh(part.geometry, mat);
-      mesh.castShadow = Boolean(part.castShadow && lodAllowShadows && !lodIsClose);
+      mesh.castShadow = Boolean(!useFastShadowProxy && part.castShadow && lodAllowShadows && !lodIsClose);
       mesh.receiveShadow = false;
-      if (part.castShadow) {
+      if (part.castShadow && !useFastShadowProxy) {
         lod1ShadowMeshes.push(mesh);
       }
       lod1BodyGroup.add(mesh);
@@ -3260,6 +3386,9 @@ export function createF1CarMesh(options = {}) {
     }
     disposeGlbInstanceResources();
     bodyGroup.clear();
+    if (shadowProxyMesh) {
+      bodyGroup.add(shadowProxyMesh);
+    }
     shadowCastingMeshes.length = 0;
     distantDetailMeshes.length = 0;
     lod0Meshes.length = 0;
@@ -3267,6 +3396,11 @@ export function createF1CarMesh(options = {}) {
     lod1ShadowMeshes.length = 0;
     lod1BuiltForTeamId = null;
     lod1BodyGroup = null;
+    lod2BodyGroup = null;
+    lod2PrimaryMat?.dispose?.();
+    lod2AccentMat?.dispose?.();
+    lod2PrimaryMat = null;
+    lod2AccentMat = null;
     glbTireTreadMeshes.length = 0;
     glbTireSideMeshes.length = 0;
     brakeDiscHeat = 0;
@@ -3327,7 +3461,7 @@ export function createF1CarMesh(options = {}) {
     for (const part of template.bodyParts) {
       if (!detailedCar && isAiSkipBodyRole(part.matName)) continue;
       const mesh = new THREE.Mesh(part.geometry, resolveMaterial(part));
-      mesh.castShadow = part.castShadow && lodAllowShadows;
+      mesh.castShadow = !useFastShadowProxy && part.castShadow && lodAllowShadows;
       mesh.receiveShadow = detailedCar && part.castShadow;
       if (FERRARI_SPONSOR_MATERIALS.has(part.matName)) {
         mesh.renderOrder = 2;
@@ -3336,7 +3470,7 @@ export function createF1CarMesh(options = {}) {
         mesh.renderOrder = 3;
         ferrariNumberMeshes.push(mesh);
       }
-      if (part.castShadow) {
+      if (part.castShadow && !useFastShadowProxy) {
         shadowCastingMeshes.push(mesh);
       }
       // Non aggiunge `numbers` a distantDetailMeshes per non ri-mostrare mai la decal Ferrari su scuderie non-Ferrari
@@ -3400,7 +3534,7 @@ export function createF1CarMesh(options = {}) {
 
       for (const part of template.wheelParts[qKey].spin) {
         const mesh = new THREE.Mesh(part.geometry, part.material);
-        mesh.castShadow = part.castShadow && lodAllowShadows;
+        mesh.castShadow = !useFastShadowProxy && part.castShadow && lodAllowShadows;
         mesh.receiveShadow = detailedCar;
         if (part.matName === 'tyre_tread') {
           if (!glbBaseTreadMat) glbBaseTreadMat = part.material;
@@ -3409,7 +3543,7 @@ export function createF1CarMesh(options = {}) {
           if (!glbBaseSideMat) glbBaseSideMat = part.material;
           glbTireSideMeshes.push(mesh);
         }
-        if (part.castShadow) {
+        if (part.castShadow && !useFastShadowProxy) {
           shadowCastingMeshes.push(mesh);
         }
         if (!detailedCar && AI_DISTANT_HIDE_MATERIALS.has(part.matName)) {
@@ -3516,7 +3650,7 @@ export function createF1CarMesh(options = {}) {
     driverAssembly?.setVisible(isDriverVisible);
     driverAssembly?.setCockpitView(isCockpitView);
 
-    if (!detailedCar) {
+    if (!detailedCar && !lodUseFarLod2) {
       const lod1Cached = CAR_LOD1_REGISTRY.get(activeTemplateSourceTeamId);
       if (lod1Cached) {
         buildAiLod1FromTemplate(lod1Cached, activeTemplateSourceTeamId);
@@ -3528,6 +3662,8 @@ export function createF1CarMesh(options = {}) {
           }
         });
       }
+    } else if (!detailedCar && lodUseFarLod2) {
+      syncLod0VsLod1Visibility();
     }
   };
 
@@ -3726,13 +3862,17 @@ export function createF1CarMesh(options = {}) {
       unregisterUpgradeListeners();
       driverAssembly?.dispose?.();
       disposeGlbInstanceResources();
+      lod2PrimaryMat?.dispose?.();
+      lod2AccentMat?.dispose?.();
+      lod2PrimaryMat = null;
+      lod2AccentMat = null;
     },
     /**
      * Mostra o nasconde l'intero pilota nell'abitacolo (usato dal Garage per auto parcheggiata vuota).
      */
     setDriverVisible(visible) {
       isDriverVisible = Boolean(visible);
-      driverAssembly?.setVisible(isDriverVisible);
+      driverAssembly?.setVisible(isDriverVisible && !(!detailedCar && lodUseFarLod2));
     },
     /**
      * Nasconde esclusivamente la testa/casco in visuale prima persona mantenendo busto e braccia sul volante.
@@ -3765,17 +3905,19 @@ export function createF1CarMesh(options = {}) {
       }
     },
     /**
-     * Regola dinamicamente LOD secondario e shadow casting in base alla distanza dalla camera attiva.
+     * Regola dinamicamente LOD secondario / LOD2 lontano e shadow casting in base alla distanza dalla camera attiva.
      */
-    setLodState(isClose, allowShadows = true) {
+    setLodState(isClose, allowShadows = true, useFarLod2 = false) {
       const nextClose = Boolean(isClose);
-      const nextShadows = Boolean(allowShadows);
-      if (nextClose !== lodIsClose) {
+      const nextFarLod2 = !detailedCar && Boolean(useFarLod2);
+      const nextShadows = Boolean(allowShadows) && !nextFarLod2;
+      if (nextClose !== lodIsClose || nextFarLod2 !== lodUseFarLod2) {
         lodIsClose = nextClose;
+        lodUseFarLod2 = nextFarLod2;
         for (let i = 0; i < distantDetailMeshes.length; i++) {
-          distantDetailMeshes[i].visible = lodIsClose;
+          distantDetailMeshes[i].visible = !lodUseFarLod2 && lodIsClose;
         }
-        if (!detailedCar && !lodIsClose && activeTemplate) {
+        if (!detailedCar && !lodUseFarLod2 && !lodIsClose && activeTemplate && lod1Meshes.length === 0) {
           const requestedTeam = activeTemplateSourceTeamId;
           const lod1Cached = CAR_LOD1_REGISTRY.get(requestedTeam);
           if (lod1Cached) {
@@ -3789,17 +3931,22 @@ export function createF1CarMesh(options = {}) {
           }
         }
         syncLod0VsLod1Visibility();
-        driverAssembly?.setLodDetailed(detailedCar || lodIsClose);
+        driverAssembly?.setLodDetailed(detailedCar || (!lodUseFarLod2 && lodIsClose));
       }
       if (nextShadows !== lodAllowShadows) {
         lodAllowShadows = nextShadows;
-        const useLod1 = !detailedCar && !lodIsClose && lod1Meshes.length > 0;
+        const useLod2 = !detailedCar && lodUseFarLod2;
+        const useLod1 = !detailedCar && !useLod2 && !lodIsClose && lod1Meshes.length > 0;
+        const useLod0 = !useLod2 && !useLod1;
         for (let i = 0; i < shadowCastingMeshes.length; i++) {
-          shadowCastingMeshes[i].castShadow = lodAllowShadows && !useLod1;
+          shadowCastingMeshes[i].castShadow = !useFastShadowProxy && lodAllowShadows && useLod0;
         }
         for (let i = 0; i < lod1ShadowMeshes.length; i++) {
-          lod1ShadowMeshes[i].castShadow = lodAllowShadows && useLod1;
+          lod1ShadowMeshes[i].castShadow = !useFastShadowProxy && lodAllowShadows && useLod1;
         }
+        syncShadowProxyState();
+      } else {
+        syncShadowProxyState();
       }
     },
     /**

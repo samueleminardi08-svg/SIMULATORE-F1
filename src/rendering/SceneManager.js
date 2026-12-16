@@ -1644,6 +1644,7 @@ export class SceneManager {
     }
 
     if (isTrackPreview) {
+      this.renderer.shadowMap.autoUpdate = true;
       this._currentWeather = null;
       this.weatherFx?.reset();
       this.weatherFx?.setVisible(false);
@@ -1652,6 +1653,7 @@ export class SceneManager {
         carModel.root.visible = false;
       }
     } else if (isTrophiesMode) {
+      this.renderer.shadowMap.autoUpdate = true;
       this._currentWeather = null;
       this.weatherFx?.reset();
       this.weatherFx?.setVisible(false);
@@ -1660,6 +1662,7 @@ export class SceneManager {
         carModel.root.visible = false;
       }
     } else if (this.isGarageMode) {
+      this.garageScene?.requestShadowRefresh?.(4);
       this._currentWeather = null;
       this.weatherFx?.reset();
       this.weatherFx?.setVisible(false);
@@ -1668,6 +1671,7 @@ export class SceneManager {
         carModel.root.visible = false;
       }
     } else {
+      this.renderer.shadowMap.autoUpdate = true;
       this._resetNightFallbackTimer();
       this._currentWeather = null;
       this.weatherFx?.setVisible(true);
@@ -1994,14 +1998,36 @@ export class SceneManager {
       this.trophyMuseumScene.group.visible = false;
       this.garageScene.group.visible = true;
       this.trackGroup.visible = false;
+      const garageMeta = this.garageScene.mainCar?.getLiveryMetadata?.();
+      const garageTplKey = garageMeta
+        ? `${garageMeta.teamId}:${garageMeta.templateSourceTeamId}:${garageMeta.usesGlbTemplate}:${this.graphicsQuality}`
+        : '';
+      if (garageTplKey && garageTplKey !== this._garageLastShadowKey) {
+        this._garageLastShadowKey = garageTplKey;
+        this.garageScene.requestShadowRefresh(4);
+      }
+      if (this.garageScene.shadowRefreshFrames > 0) {
+        this.renderer.shadowMap.autoUpdate = true;
+        this.renderer.shadowMap.needsUpdate = true;
+        this.garageScene.shadowRefreshFrames--;
+      } else {
+        this.renderer.shadowMap.autoUpdate = false;
+      }
+      const useGaragePost =
+        usePresetPost && (this.graphicsQuality === 'high' || this.graphicsQuality === 'ultra');
       this.garageScene.updateCamera(this.menuCamera, renderDt);
       this._renderFrame(
         this.menuCamera,
-        usePresetPost,
+        useGaragePost,
         'garage',
         renderDt
       );
       return;
+    }
+
+    if (!this.renderer.shadowMap.autoUpdate) {
+      this.renderer.shadowMap.autoUpdate = true;
+      this.renderer.shadowMap.needsUpdate = true;
     }
 
     this.trophyMuseumScene.group.visible = false;
@@ -2042,8 +2068,10 @@ export class SceneManager {
     const aiCullDistM = effRenderCfg.aiCarCullDistM ?? 700;
     const aiCullSq = aiCullDistM * aiCullDistM;
     const aiLod0DistM = effRenderCfg.aiLod0DistM ?? 22;
+    const aiLod1DistM = effRenderCfg.aiLod1DistM ?? 68;
     const aiShadowDistM = effRenderCfg.aiShadowDistM ?? 40;
     const aiLod0Sq = aiLod0DistM > 0 ? aiLod0DistM * aiLod0DistM : 0;
+    const aiLod1Sq = aiLod1DistM > 0 ? aiLod1DistM * aiLod1DistM : 0;
     const aiShadowSq = aiShadowDistM * aiShadowDistM;
     for (const carId in carsMap) {
       const carState = carsMap[carId];
@@ -2135,9 +2163,11 @@ export class SceneManager {
 
       if (carModel.setLodState) {
         if (isPlayerCar) {
-          carModel.setLodState(true, true);
+          carModel.setLodState(true, true, false);
         } else {
-          carModel.setLodState(aiLod0Sq > 0 && aiDistSq < aiLod0Sq, aiDistSq < aiShadowSq);
+          const useLod0 = aiLod0Sq > 0 && aiDistSq < aiLod0Sq;
+          const useFarLod2 = !useLod0 && aiLod1Sq > 0 && aiDistSq >= aiLod1Sq;
+          carModel.setLodState(useLod0, !useFarLod2 && aiDistSq < aiShadowSq, useFarLod2);
         }
       }
 

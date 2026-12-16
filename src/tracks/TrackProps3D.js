@@ -1971,11 +1971,12 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
   const nearStructureShadowMeshes = [];
   const selectiveShadowMeshes = [];
   const treeShadowMeshes = [];
+  const detailPropsHiddenOnLow = [];
 
   grandstandsGroup.traverse((obj) => {
     if (obj.isMesh && obj.castShadow) {
       nearStructureShadowMeshes.push(obj);
-      obj.castShadow = currentQualityId !== 'low';
+      obj.castShadow = currentQualityId === 'high' || currentQualityId === 'ultra';
     }
   });
 
@@ -2118,7 +2119,7 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
               const mname = (part.material?.name || part.name || '').toLowerCase();
               const isCrowd = mname.includes('crowd') || mname.includes('seat');
               part._canCastShadow = !isCrowd;
-              part.castShadow = !isCrowd && currentQualityId !== 'low';
+              part.castShadow = !isCrowd && (currentQualityId === 'high' || currentQualityId === 'ultra');
               part.allowColorTint = isCrowd;
             }
             applyStructurePartsStyle(tpl.parts, { kind: 'concrete', nightWindows: false, diffuseRoughness: 0.5 });
@@ -2128,7 +2129,7 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
               receiveShadow: true,
               useColorTint: true,
               chunkSize: 180,
-              maxCullDist: 950,
+              maxCullDist: 560,
               cullList: distanceCulledChunks,
               regroundList: regroundHandles,
             })) {
@@ -2137,7 +2138,7 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
               partIdx++;
               if (srcPart?._canCastShadow || inst.castShadow) {
                 nearStructureShadowMeshes.push(inst);
-                inst.castShadow = currentQualityId !== 'low';
+                inst.castShadow = currentQualityId === 'high' || currentQualityId === 'ultra';
               }
               asyncGroup.add(inst);
             }
@@ -2240,13 +2241,13 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
             });
             if (!extracted) return;
             applyTreePartLeafShading(extracted.parts, res.targetHeightM || (isLod1 ? 10.0 : 9.0));
-            const maxCull = isLod1 ? 1650 : 420;
+            const maxCull = isLod1 ? 820 : 280;
             const castTreeShadow = !isLod1 && (currentQualityId === 'high' || currentQualityId === 'ultra');
             for (const inst of buildChunkedInstancedFromParts(extracted.parts, list, {
               castShadow: castTreeShadow,
               receiveShadow: true,
               useColorTint: true,
-              chunkSize: isLod1 ? 220 : 180,
+              chunkSize: isLod1 ? 200 : 150,
               maxCullDist: maxCull,
               cullList: distanceCulledChunks,
               regroundList: regroundHandles,
@@ -2316,8 +2317,8 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
               for (const inst of buildChunkedInstancedFromParts(tpl.parts, transforms, {
                 castShadow: false,
                 receiveShadow: true,
-                chunkSize: 240,
-                maxCullDist: 1450,
+                chunkSize: 220,
+                maxCullDist: 760,
                 cullList: distanceCulledChunks,
                 regroundList: regroundHandles,
               })) {
@@ -2452,13 +2453,15 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
           castShadow: false,
           receiveShadow: true,
           useColorTint: true,
-          chunkSize: 180,
-          maxCullDist: 170,
+          chunkSize: 160,
+          maxCullDist: 160,
           cullList: distanceCulledChunks,
           regroundList: regroundHandles,
           shuffleSeed: 0x517cc1b7,
         })) {
           inst.name = 'NatureFerns_fern_02';
+          inst.visible = currentQualityId !== 'low';
+          detailPropsHiddenOnLow.push(inst);
           registerScalableVegetation(inst);
           asyncGroup.add(inst);
         }
@@ -2487,12 +2490,17 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
             wetKind: 'hard',
           });
         }
-        for (const inst of buildInstancedFromParts([tpl.parts[0]], layout.rocks, {
+        for (const inst of buildChunkedInstancedFromParts([tpl.parts[0]], layout.rocks, {
           castShadow: false,
           receiveShadow: true,
+          chunkSize: 160,
+          maxCullDist: 160,
+          cullList: distanceCulledChunks,
+          regroundList: regroundHandles,
         })) {
           inst.name = `NatureRocks_${rockModelId}`;
-          registerRegroundable(inst, layout.rocks);
+          inst.visible = currentQualityId !== 'low';
+          detailPropsHiddenOnLow.push(inst);
           asyncGroup.add(inst);
         }
       })
@@ -2546,7 +2554,14 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
   Promise.allSettled(loadTasks);
 
   const updateVisibility = (focusX, focusZ, forceAllVisible = false) => {
+    const hideDetailProps = !forceAllVisible && currentQualityId === 'low';
+    for (let i = 0; i < detailPropsHiddenOnLow.length; i++) {
+      if (hideDetailProps) detailPropsHiddenOnLow[i].visible = false;
+    }
     if (forceAllVisible) {
+      for (let i = 0; i < detailPropsHiddenOnLow.length; i++) {
+        detailPropsHiddenOnLow[i].visible = true;
+      }
       for (let i = 0; i < distanceCulledChunks.length; i++) {
         distanceCulledChunks[i].mesh.visible = true;
       }
@@ -2555,6 +2570,10 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
     if (!Number.isFinite(focusX) || !Number.isFinite(focusZ)) return;
     for (let i = 0; i < distanceCulledChunks.length; i++) {
       const entry = distanceCulledChunks[i];
+      if (hideDetailProps && detailPropsHiddenOnLow.includes(entry.mesh)) {
+        entry.mesh.visible = false;
+        continue;
+      }
       const dx = entry.cx - focusX;
       const dz = entry.cz - focusZ;
       const effCutoff = entry.baseCutoff ? entry.baseCutoff * currentCullScale : 0;
@@ -2572,11 +2591,14 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
       ? Math.max(0.4, Math.min(1.5, cullDistanceScale))
       : 1.0;
 
+    for (let i = 0; i < detailPropsHiddenOnLow.length; i++) {
+      detailPropsHiddenOnLow[i].visible = currentQualityId !== 'low';
+    }
     for (let i = 0; i < scalableVegetationMeshes.length; i++) {
       const item = scalableVegetationMeshes[i];
       item.mesh.count = Math.max(1, Math.min(item.maxCount, Math.round(item.maxCount * currentVegDensity)));
     }
-    const allowNearShadows = currentQualityId !== 'low';
+    const allowNearShadows = currentQualityId === 'high' || currentQualityId === 'ultra';
     for (let i = 0; i < nearStructureShadowMeshes.length; i++) {
       nearStructureShadowMeshes[i].castShadow = allowNearShadows;
     }
@@ -2602,6 +2624,7 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
       nearStructureShadowMeshes.length = 0;
       selectiveShadowMeshes.length = 0;
       treeShadowMeshes.length = 0;
+      detailPropsHiddenOnLow.length = 0;
     },
   };
 }

@@ -48,6 +48,7 @@ import {
   queryPitLaneInto,
 } from '../src/tracks/PitLaneGeometry.js';
 import { buildTrackMeshGroup, evaluateGrassMeshHeightAt } from '../src/tracks/TrackBuilder.js';
+import { createF1CarMesh } from '../src/cars/CarModel3D.js';
 import { PitGuideOverlay3D } from '../src/rendering/PitGuideOverlay3D.js';
 import { PitStopAnimator3D } from '../src/rendering/PitStopAnimator3D.js';
 import {
@@ -279,6 +280,37 @@ async function runAllTests() {
       GRAPHICS_QUALITY_PRESETS.high.pixelRatioScale < GRAPHICS_QUALITY_PRESETS.ultra.pixelRatioScale,
     'Resolution scale / cap must strictly differentiate low, medium, high, and ultra'
   );
+  assert.ok(
+    GRAPHICS_QUALITY_PRESETS.low.aiLod1DistM < GRAPHICS_QUALITY_PRESETS.medium.aiLod1DistM &&
+      GRAPHICS_QUALITY_PRESETS.medium.aiLod1DistM < GRAPHICS_QUALITY_PRESETS.high.aiLod1DistM &&
+      GRAPHICS_QUALITY_PRESETS.high.aiLod1DistM < GRAPHICS_QUALITY_PRESETS.ultra.aiLod1DistM,
+    'AI LOD1/LOD2 threshold distances must strictly increase across low < medium < high < ultra'
+  );
+
+  const realEnvLoaderSrc = fs.readFileSync(path.join(ROOT, 'src/tracks/RealEnvironmentLoader.js'), 'utf8');
+  assert.equal(realEnvLoaderSrc.includes('assetManager3D.resolvePublicUrl'), true, 'RealEnvironmentLoader must resolve public assets via assetManager3D.resolvePublicUrl');
+  assert.equal(realEnvLoaderSrc.includes('import.meta.env?.BASE_URL'), false, 'RealEnvironmentLoader must not depend on import.meta.env.BASE_URL (breaks unbundled GitHub Pages)');
+
+  const assetMgrSrc = fs.readFileSync(path.join(ROOT, 'src/rendering/AssetManager3D.js'), 'utf8');
+  assert.equal(assetMgrSrc.includes('setDecoderConfig'), false, 'AssetManager3D must not call deprecated DRACOLoader.setDecoderConfig');
+
+  const mainCssSrc = fs.readFileSync(path.join(ROOT, 'src/styles/main.css'), 'utf8');
+  assert.equal(/backdrop-filter\s*:\s*blur\(/i.test(mainCssSrc), false, 'src/styles/main.css must not use expensive GPU backdrop-filter blur overlays');
+
+  const aiLod2Car = createF1CarMesh({ teamId: 'mclaren', isPlayerCar: false });
+  aiLod2Car.setLodState(false, false, true);
+  assert.equal(
+    aiLod2Car.bodyGroup.getObjectByName('AiLod2Group')?.visible,
+    true,
+    'AI car far LOD2 must activate and show AiLod2Group'
+  );
+  aiLod2Car.setLodState(true, true, false);
+  assert.equal(
+    aiLod2Car.bodyGroup.getObjectByName('AiLod2Group')?.visible,
+    false,
+    'AI car returning close to LOD0 must hide AiLod2Group'
+  );
+  aiLod2Car.dispose();
 
   const adaptive = new AdaptiveQualityController();
   for (let i = 0; i < 60; i++) adaptive.update(1 / 20);

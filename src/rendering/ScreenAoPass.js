@@ -63,6 +63,24 @@ vec3 f1ReconstructViewPos(vec2 uv, float d) {
 }`;
 
 function createOcclusionMaterial(sampleCount) {
+  const safeCount = Math.max(1, Number(sampleCount) || 8);
+  const unrolledSamples = Array.from({ length: safeCount }, (_, i) => {
+    const a = ((i + 0.5) / safeCount).toFixed(6);
+    const angExpr = `${(Number(a) * SAO_CONFIG.spiralTurns * 6.2831853).toFixed(6)} + phi`;
+    return `{
+      float ang = ${angExpr};
+      vec2 rawSuv = f1SnapDepthUv(uv0 + vec2(cos(ang), sin(ang)) * (${a} * rPx) * t);
+      float inBounds = step(0.0, rawSuv.x) * step(0.0, rawSuv.y) * step(rawSuv.x, 1.0) * step(rawSuv.y, 1.0);
+      vec2 suv = clamp(rawSuv, 0.0, 1.0);
+      float sd = f1ReadDepth(suv);
+      float valid = inBounds * (f1IsSkyDepth(sd) ? 0.0 : 1.0);
+      vec3 v = f1ReconstructViewPos(suv, sd) - p;
+      float vv = dot(v, v);
+      float f = max(r2 - vv, 0.0);
+      sum += valid * f * f * f * max((dot(v, n) - uAngleBias * sqrt(vv) - bias) / (vv + 0.01), 0.0);
+    }`;
+  }).join('\n');
+
   return new THREE.ShaderMaterial({
     name: `ScreenAo.occlusion.${sampleCount}`,
     defines: {
@@ -133,18 +151,7 @@ void main() {
   float bias = uBias * (1.0 + dist * 0.05);
   float sum = 0.0;
 
-  for (int i = 0; i < SAMPLES; i++) {
-    float a = (float(i) + 0.5) / float(SAMPLES);
-    float ang = a * TURNS * 6.2831853 + phi;
-    vec2 suv = f1SnapDepthUv(uv0 + vec2(cos(ang), sin(ang)) * (a * rPx) * t);
-    if (suv.x < 0.0 || suv.y < 0.0 || suv.x > 1.0 || suv.y > 1.0) continue;
-    float sd = f1ReadDepth(suv);
-    if (f1IsSkyDepth(sd)) continue;
-    vec3 v = f1ReconstructViewPos(suv, sd) - p;
-    float vv = dot(v, v);
-    float f = max(r2 - vv, 0.0);
-    sum += f * f * f * max((dot(v, n) - uAngleBias * sqrt(vv) - bias) / (vv + 0.01), 0.0);
-  }
+${unrolledSamples}
 
   float ao = max(0.0, 1.0 - sum * uIntensity * 5.0 / (r2 * r2 * r2 * float(SAMPLES)));
   gl_FragColor = vec4(ao, dist, 0.0, 1.0);
@@ -155,10 +162,25 @@ void main() {
 }
 
 function createBlurMaterial() {
+  const taps = Math.max(1, SAO_CONFIG.blurTaps || 4);
+  const unrolledBlurTaps = [];
+  for (let i = 1; i <= taps; i++) {
+    const g = Math.exp(-((i * i) / (taps * taps)) * 2.0).toFixed(6);
+    for (const s of [-1, 1]) {
+      const stepOffset = (i * s).toFixed(1);
+      unrolledBlurTaps.push(`{
+        vec2 o = texture2D(tAo, vUv + uStep * ${stepOffset}).rg;
+        float w = ${g} * max(0.0, 1.0 - abs(o.g - c.g) / tol);
+        sum += o.r * w;
+        wsum += w;
+      }`);
+    }
+  }
+
   return new THREE.ShaderMaterial({
     name: 'ScreenAo.blur',
     defines: {
-      TAPS: SAO_CONFIG.blurTaps,
+      TAPS: taps,
     },
     uniforms: {
       tAo: { value: null },
@@ -178,15 +200,7 @@ void main() {
   float sum = c.r;
   float wsum = 1.0;
 
-  for (int i = 1; i <= TAPS; i++) {
-    float g = exp(-float(i * i) / float(TAPS * TAPS) * 2.0);
-    for (int s = -1; s <= 1; s += 2) {
-      vec2 o = texture2D(tAo, vUv + uStep * float(i * s)).rg;
-      float w = g * max(0.0, 1.0 - abs(o.g - c.g) / tol);
-      sum += o.r * w;
-      wsum += w;
-    }
-  }
+${unrolledBlurTaps.join('\n')}
   gl_FragColor = vec4(sum / wsum, c.g, 0.0, 1.0);
 }`,
     depthTest: false,
@@ -226,18 +240,21 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   vec2 f = uv / uAoTexel - 0.5;
   vec2 base = (floor(f) + 0.5) * uAoTexel;
   vec2 w = fract(f);
-  float sum = 0.0;
-  float wsum = 0.0;
 
-  for (int j = 0; j < 2; j++) {
-    for (int i = 0; i < 2; i++) {
-      vec2 o = texture2D(tAo, base + vec2(float(i), float(j)) * uAoTexel).rg;
-      float bw = (i == 0 ? 1.0 - w.x : w.x) * (j == 0 ? 1.0 - w.y : w.y);
-      float dw = 1.0 / (0.02 + abs(o.g - z) / max(z, 0.1));
-      sum += o.r * bw * dw;
-      wsum += bw * dw;
-    }
-  }
+  vec2 o00 = texture2D(tAo, base).rg;
+  float bw00 = (1.0 - w.x) * (1.0 - w.y);
+  float dw00 = 1.0 / (0.02 + abs(o00.g - z) / max(z, 0.1));
+  vec2 o10 = texture2D(tAo, base + vec2(uAoTexel.x, 0.0)).rg;
+  float bw10 = w.x * (1.0 - w.y);
+  float dw10 = 1.0 / (0.02 + abs(o10.g - z) / max(z, 0.1));
+  vec2 o01 = texture2D(tAo, base + vec2(0.0, uAoTexel.y)).rg;
+  float bw01 = (1.0 - w.x) * w.y;
+  float dw01 = 1.0 / (0.02 + abs(o01.g - z) / max(z, 0.1));
+  vec2 o11 = texture2D(tAo, base + uAoTexel).rg;
+  float bw11 = w.x * w.y;
+  float dw11 = 1.0 / (0.02 + abs(o11.g - z) / max(z, 0.1));
+  float sum = o00.r * bw00 * dw00 + o10.r * bw10 * dw10 + o01.r * bw01 * dw01 + o11.r * bw11 * dw11;
+  float wsum = bw00 * dw00 + bw10 * dw10 + bw01 * dw01 + bw11 * dw11;
 
   float ao = wsum > 0.0 ? sum / wsum : 1.0;
   float nearFade = mix(uNearFade.z, 1.0, smoothstep(uNearFade.x, uNearFade.y, z));

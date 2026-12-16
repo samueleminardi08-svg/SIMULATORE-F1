@@ -59,8 +59,9 @@ body {
   height: 100vh;
 }
 
-/* Vignettatura cinematografica leggera (13% agli angoli, costo GPU zero, sotto HUD) */
+/* Vignettatura cinematografica leggera disattivata per zero overhead compositor */
 #camera-vignette {
+  display: none;
   position: fixed;
   inset: 0;
   pointer-events: none;
@@ -965,8 +966,6 @@ body {
   background-image: var(--f1-carbon-pattern);
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-top: 3px solid #22c55e;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.75);
   pointer-events: none;
   z-index: 26;
@@ -1093,8 +1092,6 @@ body {
   background-image: var(--f1-carbon-pattern);
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-left: 3.5px solid #22c55e;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72);
   z-index: 26;
   pointer-events: auto;
@@ -1283,8 +1280,7 @@ body {
 /* In Onboard T-Cam (Halo HUD) e Prima Persona Abitacolo (Volante LCD live), nasconde la barra classica inferiore */
 body[data-camera-mode="tcam"]:not(.is-garage-open) #f1-bottom-center,
 body[data-camera-mode="cockpit"]:not(.is-garage-open) #f1-bottom-center {
-  opacity: 0;
-  visibility: hidden;
+  display: none;
   pointer-events: none;
 }
 
@@ -1317,7 +1313,6 @@ body[data-camera-mode="tcam"]:not(.is-garage-open) #f1-halo-hud {
   height: 100%;
   display: block;
   overflow: visible;
-  filter: drop-shadow(0 12px 26px rgba(0, 0, 0, 0.68));
 }
 
 .halo-speed-arc,
@@ -1339,12 +1334,10 @@ body[data-camera-mode="tcam"]:not(.is-garage-open) #f1-halo-hud {
 
 .halo-gear-item.is-active {
   fill: #ffffff;
-  filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.95));
 }
 
 .halo-gear-item.is-reverse {
   fill: #f87171;
-  filter: drop-shadow(0 0 6px rgba(239, 68, 68, 0.95));
 }
 
 .halo-label-micro {
@@ -1437,11 +1430,9 @@ body[data-camera-mode="tcam"]:not(.is-garage-open) #f1-halo-hud {
   gap: 4px;
   padding: 3px 6px;
   border-radius: 999px;
-  background: rgba(9, 13, 21, 0.86);
+  background: rgba(9, 13, 21, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.52);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   pointer-events: auto;
 }
 
@@ -1558,13 +1549,11 @@ body[data-camera-mode="tcam"]:not(.is-garage-open) #f1-halo-hud {
   flex: 0 1 clamp(168px, 14.2vw, 222px);
   width: clamp(168px, 14.2vw, 222px);
   min-width: 152px;
-  background: rgba(11, 14, 21, 0.88);
+  background: rgba(11, 14, 21, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 5px;
   overflow: hidden;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.62);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   pointer-events: none;
 }
 
@@ -2130,8 +2119,6 @@ body[data-camera-mode="tcam"]:not(.is-garage-open) #f1-halo-hud {
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-top: 3px solid var(--f1-accent-red);
   border-radius: var(--f1-radius-panel);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   padding: clamp(10px, 1.2vh, 16px) clamp(18px, 1.8vw, 28px);
   display: none;
   flex-direction: column;
@@ -2225,9 +2212,7 @@ body[data-camera-mode="tcam"]:not(.is-garage-open) #f1-halo-hud {
   align-items: center;
   justify-content: center;
   padding: clamp(14px, 2.6vh, 38px) clamp(14px, 2.6vw, 44px);
-  background: radial-gradient(circle at 50% 45%, rgba(12, 16, 26, 0.72) 0%, rgba(4, 6, 11, 0.88) 100%);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: radial-gradient(circle at 50% 45%, rgba(12, 16, 26, 0.88) 0%, rgba(4, 6, 11, 0.94) 100%);
   z-index: 90;
   pointer-events: auto;
   overflow-y: auto;
@@ -2673,8 +2658,6 @@ body[data-camera-mode="tcam"]:not(.is-garage-open) #f1-halo-hud {
   text-transform: uppercase;
   z-index: 28;
   pointer-events: none;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.72);
   animation: f1BannerIn var(--f1-anim-fast) var(--f1-ease-out) both;
 }
@@ -2721,8 +2704,6 @@ body[data-camera-mode="tcam"]:not(.is-garage-open) #f1-halo-hud {
   border-radius: var(--f1-radius-card);
   z-index: 27;
   pointer-events: none;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   animation: f1BannerIn var(--f1-anim-fast) var(--f1-ease-out) both;
   max-width: min(580px, 90vw);
 }
@@ -3065,11 +3046,10 @@ body[data-gp-active-tab="trophies"] #f1-lowpoly-bg {
 }
 
 body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
-  background: rgba(12, 16, 24, 0.82);
+  background: rgba(12, 16, 24, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 10px;
   padding: 6px 12px;
-  backdrop-filter: blur(8px);
 }
 
 /* Barra suggerimenti comandi mouse / tastiera in basso a destra (stile floating console F1) */
@@ -3138,10 +3118,9 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
   align-items: center;
   gap: 10px;
   padding: clamp(8px, 1vh, 14px) clamp(14px, 2vw, 42px);
-  background: linear-gradient(180deg, rgba(6, 8, 13, 0.96) 0%, rgba(10, 14, 22, 0.84) 100%);
+  background: linear-gradient(180deg, rgba(6, 8, 13, 0.96) 0%, rgba(10, 14, 22, 0.92) 100%);
   border-bottom: 1.5px solid var(--f1-accent-red);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(12px);
   pointer-events: auto;
   z-index: 20;
   flex-wrap: wrap;
@@ -3784,11 +3763,10 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
 
 .f1-glass-panel {
   position: relative;
-  background: rgba(12, 15, 22, 0.88);
+  background: rgba(12, 15, 22, 0.92);
   background-image: var(--f1-carbon-pattern);
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: var(--f1-radius-panel);
-  backdrop-filter: blur(14px);
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.68);
   padding: clamp(16px, 1.8vh, 26px) clamp(18px, 1.8vw, 30px);
   pointer-events: auto;
@@ -4067,11 +4045,10 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
   gap: 6px;
   min-height: clamp(102px, 11.6vh, 136px);
   padding: clamp(12px, 1.4vh, 18px) clamp(14px, 1.4vw, 22px);
-  background: rgba(14, 17, 25, 0.90);
+  background: rgba(14, 17, 25, 0.94);
   background-image: var(--f1-carbon-pattern);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 8px;
-  backdrop-filter: blur(12px);
   text-align: left;
   color: #ffffff;
   cursor: pointer;
@@ -4273,9 +4250,8 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
   gap: 8px;
   padding: 6px 12px;
   border-radius: 6px;
-  background: rgba(11, 14, 22, 0.82);
+  background: rgba(11, 14, 22, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.18);
-  backdrop-filter: blur(8px);
   color: #e2e8f0;
   font-family: var(--f1-font-display);
   font-size: 13px;
@@ -4308,9 +4284,8 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
   gap: 10px;
   padding: 7px 14px;
   border-radius: 999px;
-  background: rgba(11, 14, 22, 0.78);
+  background: rgba(11, 14, 22, 0.90);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(8px);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -4464,13 +4439,11 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
   height: 100%;
   margin: 0;
   overflow: hidden;
-  background: rgba(10, 13, 21, 0.84);
+  background: rgba(10, 13, 21, 0.92);
   background-image: var(--f1-carbon-pattern);
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-top: 2px solid rgba(56, 189, 248, 0.55);
   border-radius: var(--f1-radius-panel);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   padding: clamp(7px, 0.9vh, 13px);
   display: flex;
   flex-direction: column;
@@ -5069,7 +5042,6 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
   border: 1px solid rgba(250, 204, 21, 0.55);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
   pointer-events: none;
-  backdrop-filter: blur(8px);
 }
 
 .f1-museum-tooltip-title {
@@ -5098,11 +5070,10 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
   padding: 8px 14px;
   flex: none;
   border-radius: 11px;
-  background: rgba(255, 255, 255, 0.90);
+  background: rgba(255, 255, 255, 0.95);
   border: 1px solid rgba(15, 23, 42, 0.14);
   border-left: 5px solid var(--museum-team-color, #dc0000);
   box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
-  backdrop-filter: blur(12px);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -5279,10 +5250,9 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
   gap: 6px;
   padding: 6px 10px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.90);
+  background: rgba(255, 255, 255, 0.95);
   border: 1px solid rgba(15, 23, 42, 0.16);
   box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
-  backdrop-filter: blur(12px);
   pointer-events: auto;
   flex-wrap: nowrap;
   justify-content: flex-start;
@@ -5314,7 +5284,6 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
   border-top: 4px solid #facc15;
   color: #f8fafc;
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(12px);
   pointer-events: auto;
 }
 
@@ -5440,7 +5409,6 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-top: 3px solid #facc15;
   box-shadow: 0 22px 52px rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(14px);
   pointer-events: auto;
   overflow: hidden;
 }
@@ -5891,12 +5859,10 @@ body.is-garage-open #hud-pitstop-timer {
   width: clamp(168px, 13.6vw, 204px);
   padding: 8px 10px 7px;
   border-radius: var(--f1-radius-panel);
-  background: rgba(9, 13, 21, 0.86);
+  background: rgba(9, 13, 21, 0.92);
   background-image: var(--f1-carbon-pattern);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-top: 2.5px solid var(--f1-accent-red);
-  backdrop-filter: blur(11px);
-  -webkit-backdrop-filter: blur(11px);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72);
   display: flex;
   flex-direction: column;
@@ -5989,7 +5955,6 @@ body.is-garage-open #hud-pitstop-timer {
   height: auto;
   display: block;
   margin: 0 auto;
-  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.7));
 }
 
 .tyre-svg-pad {
@@ -6111,11 +6076,9 @@ body.is-garage-open #hud-pitstop-timer {
   gap: 8px;
   padding: 6px 10px;
   border-radius: var(--f1-radius-panel);
-  background: rgba(9, 13, 21, 0.88);
+  background: rgba(9, 13, 21, 0.92);
   background-image: var(--f1-carbon-pattern);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
 }
 
@@ -6224,9 +6187,7 @@ body.is-garage-open #hud-pitstop-timer {
 .f1-pit-comp-dialog {
   width: min(720px, 94vw);
   border-top: 3px solid var(--f1-accent-red);
-  background: rgba(9, 13, 21, 0.92);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: rgba(9, 13, 21, 0.95);
 }
 
 .f1-pit-comp-session-pill {
@@ -7014,12 +6975,10 @@ body.is-garage-open #hud-pitstop-timer {
   width: clamp(198px, 15vw, 242px);
   padding: 7px 10px 8px;
   border-radius: var(--f1-radius-panel);
-  background: rgba(9, 13, 21, 0.88);
+  background: rgba(9, 13, 21, 0.92);
   background-image: var(--f1-carbon-pattern);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-top: 2.5px solid #38bdf8;
-  backdrop-filter: blur(11px);
-  -webkit-backdrop-filter: blur(11px);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72);
   flex-direction: column;
   gap: 5px;
@@ -7094,6 +7053,7 @@ body[data-hud-layout="lama"]:not(.is-garage-open) #f1-halo-hud {
 }
 
 body[data-hud-layout="lama"]:not(.is-garage-open) #f1-bottom-center {
+  display: flex !important;
   opacity: 1 !important;
   visibility: visible !important;
   pointer-events: auto;
@@ -7169,6 +7129,7 @@ body[data-hud-layout="minimal"]:not(.is-garage-open) #f1-timing-cards-dock {
 }
 
 body[data-hud-layout="minimal"]:not(.is-garage-open) #f1-bottom-center {
+  display: flex !important;
   opacity: 1 !important;
   visibility: visible !important;
   pointer-events: auto;

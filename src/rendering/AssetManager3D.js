@@ -161,7 +161,6 @@ export class AssetManager3D {
     const dracoLoader = new DRACOLoader();
     const decoderRel = this._manifest?.dracoDecoderPath || 'draco/';
     dracoLoader.setDecoderPath(this.resolvePublicUrl(decoderRel));
-    dracoLoader.setDecoderConfig({ type: 'wasm' });
     loader.setDRACOLoader(dracoLoader);
     this._dracoLoader = dracoLoader;
     this._gltfLoader = loader;

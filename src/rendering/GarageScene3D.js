@@ -200,9 +200,14 @@ export class GarageScene3D {
     this._polyWalls = [];
     this._roomLights = [];
     this._lastPolyColorHex = '';
+    this.shadowRefreshFrames = 4;
 
     this._buildEnvironment();
     this._buildShowcaseCar();
+  }
+
+  requestShadowRefresh(frames = 4) {
+    this.shadowRefreshFrames = Math.max(this.shadowRefreshFrames, frames);
   }
 
   _buildEnvironment() {
@@ -219,8 +224,8 @@ export class GarageScene3D {
       const mirrorGeo = new THREE.PlaneGeometry(36, 32);
       const mirror = new Reflector(mirrorGeo, {
         clipBias: 0.003,
-        textureWidth: 768,
-        textureHeight: 768,
+        textureWidth: 384,
+        textureHeight: 384,
         color: 0x3b4254,
       });
       mirror.rotation.x = -Math.PI / 2;
@@ -545,6 +550,7 @@ export class GarageScene3D {
       driverNumber: 16,
       driverName: 'Charles Leclerc',
       driverCode: 'LEC',
+      useFastShadowProxy: false,
     });
     this.mainCar.root.position.set(0, 0.012, 0);
     this.mainCar.root.rotation.y = -0.58;
@@ -566,6 +572,7 @@ export class GarageScene3D {
         roughness: appearance.roughness,
         metalness: appearance.metalness,
       });
+      this.requestShadowRefresh(4);
     }
     const accentHex = appearance?.primaryColor || '#dc0000';
     if (this.teamAccentSpot) {
@@ -726,6 +733,7 @@ export class GarageScene3D {
         }
       }
     }
+    this.requestShadowRefresh(4);
   }
 
   dispose() {

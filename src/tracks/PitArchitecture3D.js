@@ -517,12 +517,21 @@ export function buildPitArchitecture3D({
   // Buckets per mergeGeometries ad alto rendimento
   let currentQualityId = 'high';
   const pitShadowCasters = [];
+  const pitDetailPropMeshes = [];
   const registerPitShadow = (mesh) => {
     if (!mesh) return mesh;
     pitShadowCasters.push(mesh);
     mesh.castShadow = currentQualityId !== 'low';
     return mesh;
   };
+  let pitCenterX = 0;
+  let pitCenterZ = 0;
+  if (garages.length > 0) {
+    const gFirst = garages[0].frontPos;
+    const gLast = garages[garages.length - 1].frontPos;
+    pitCenterX = ((gFirst?.x ?? 0) + (gLast?.x ?? 0)) * 0.5;
+    pitCenterZ = ((gFirst?.z ?? 0) + (gLast?.z ?? 0)) * 0.5;
+  }
   const buckets = {
     wallShadow: [],
     interior: [],
@@ -1281,8 +1290,10 @@ export function buildPitArchitecture3D({
         );
         const inst = new THREE.InstancedMesh(cloneGeo, instMat, count);
         inst.name = `PitGarageProp_${slot.id}`;
-        registerPitShadow(inst);
+        inst.castShadow = false;
         inst.receiveShadow = true;
+        inst.visible = currentQualityId === 'high' || currentQualityId === 'ultra';
+        pitDetailPropMeshes.push(inst);
         const scaleMat = new THREE.Matrix4().makeScale(slot.scale, slot.scale, slot.scale);
         const finalMat = new THREE.Matrix4();
         for (let i = 0; i < count; i++) {
@@ -1839,6 +1850,20 @@ export function buildPitArchitecture3D({
       }
     }
 
+    // 4. Visibilità prop interni box ad alto dettaglio solo su High/Ultra e entro 130 m dal pit building
+    if (pitDetailPropMeshes.length > 0) {
+      const allowDetailQuality = currentQualityId === 'high' || currentQualityId === 'ultra';
+      let showDetail = allowDetailQuality;
+      if (allowDetailQuality && activeCar && garages.length > 0) {
+        const dx = activeCar.x - pitCenterX;
+        const dz = activeCar.z - pitCenterZ;
+        showDetail = dx * dx + dz * dz <= 130 * 130;
+      }
+      for (let i = 0; i < pitDetailPropMeshes.length; i++) {
+        pitDetailPropMeshes[i].visible = showDetail;
+      }
+    }
+
     return { tunnelFactor };
   };
 
@@ -1848,11 +1873,16 @@ export function buildPitArchitecture3D({
     for (let i = 0; i < pitShadowCasters.length; i++) {
       pitShadowCasters[i].castShadow = allowPitShadows;
     }
+    const allowDetailQuality = currentQualityId === 'high' || currentQualityId === 'ultra';
+    for (let i = 0; i < pitDetailPropMeshes.length; i++) {
+      pitDetailPropMeshes[i].visible = allowDetailQuality;
+    }
   };
 
   const dispose = () => {
     disposed = true;
     pitShadowCasters.length = 0;
+    pitDetailPropMeshes.length = 0;
     for (let i = 0; i < ownedDisposables.length; i++) {
       ownedDisposables[i]?.dispose?.();
     }

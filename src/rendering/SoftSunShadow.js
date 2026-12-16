@@ -65,28 +65,32 @@ export function installSoftSunShadows() {
 			vec2 search = ${f4(SOFT_SHADOW_CONFIG.searchTexels)} * texel;
 			float dMid = toSun * depthPerM * ${f4(probeMid)};
 
-			// 4 receiver taps with immediate early-out when fully lit
-			float occ0 = 0.0;
-			vec2 at[ 4 ];
-			for ( int i = 0; i < 4; i ++ ) {
-				at[ i ] = sc.xy + vogelDiskSample( i, 4, phi ) * search;
-				occ0 += 1.0 - texture( shadowMap, vec3( at[ i ], sc.z ) );
-			}
+			// 4 receiver taps unrolled (avoids D3D11/ANGLE X3595 gradient-in-loop warnings)
+			vec2 at0 = sc.xy + vogelDiskSample( 0, 4, phi ) * search;
+			vec2 at1 = sc.xy + vogelDiskSample( 1, 4, phi ) * search;
+			vec2 at2 = sc.xy + vogelDiskSample( 2, 4, phi ) * search;
+			vec2 at3 = sc.xy + vogelDiskSample( 3, 4, phi ) * search;
+			float occ0 = ( 1.0 - texture( shadowMap, vec3( at0, sc.z ) ) )
+				+ ( 1.0 - texture( shadowMap, vec3( at1, sc.z ) ) )
+				+ ( 1.0 - texture( shadowMap, vec3( at2, sc.z ) ) )
+				+ ( 1.0 - texture( shadowMap, vec3( at3, sc.z ) ) );
 			if ( occ0 < 1e-3 ) return 1.0;
 
 			// 2 mid-height blocker taps to estimate distance-scaled penumbra
-			float occMid = ( 1.0 - texture( shadowMap, vec3( at[ 0 ], sc.z + dMid ) ) )
-				+ ( 1.0 - texture( shadowMap, vec3( at[ 2 ], sc.z + dMid ) ) );
+			float occMid = ( 1.0 - texture( shadowMap, vec3( at0, sc.z + dMid ) ) )
+				+ ( 1.0 - texture( shadowMap, vec3( at2, sc.z + dMid ) ) );
 			float highShare = clamp( ( occMid * 2.0 ) / max( occ0, 0.01 ), 0.0, 1.0 );
 			float blockerM = mix( 1.2, 8.5, highShare );
 			float radius = clamp( 0.5 * blockerM * ${f4(tanSun)} * uvPerM * shadowMapSize.x, ${f4(SOFT_SHADOW_CONFIG.minTexels)}, maxRadius );
 			vec2 r = radius * texel;
 
-			// 6 Vogel-disk PCF filter taps (total 12 shadow taps max)
-			float s = 0.0;
-			for ( int i = 0; i < 6; i ++ ) {
-				s += texture( shadowMap, vec3( sc.xy + vogelDiskSample( i, 6, phi ) * r, sc.z ) );
-			}
+			// 6 Vogel-disk PCF filter taps unrolled (total 12 shadow taps max)
+			float s = texture( shadowMap, vec3( sc.xy + vogelDiskSample( 0, 6, phi ) * r, sc.z ) )
+				+ texture( shadowMap, vec3( sc.xy + vogelDiskSample( 1, 6, phi ) * r, sc.z ) )
+				+ texture( shadowMap, vec3( sc.xy + vogelDiskSample( 2, 6, phi ) * r, sc.z ) )
+				+ texture( shadowMap, vec3( sc.xy + vogelDiskSample( 3, 6, phi ) * r, sc.z ) )
+				+ texture( shadowMap, vec3( sc.xy + vogelDiskSample( 4, 6, phi ) * r, sc.z ) )
+				+ texture( shadowMap, vec3( sc.xy + vogelDiskSample( 5, 6, phi ) * r, sc.z ) );
 			return mix( 1.0, s / 6.0, shadowIntensity );
 		}
 `;
@@ -95,22 +99,86 @@ export function installSoftSunShadows() {
   if (!smChunk.includes('f1SunShadowSoft')) {
     const sunAnchor = 'float getSunShadow(';
     const cascadeAnchor = '\t\t\t\t\tfloat cascadeShadow = getShadow(';
+    const cascadeLoopAnchor = 'for ( int i = SUN_LIGHT_CASCADES - 1; i >= 0; i -- ) {';
     if (!smChunk.includes(sunAnchor) || !smChunk.includes(cascadeAnchor)) {
       console.warn('[SoftSunShadow] Expected shadowmap_pars_fragment anchors not found; soft PCSS patch skipped.');
       return false;
     }
+    const sunSoftHelperCall = (idxExpr) => `#if defined( SHADOWMAP_TYPE_PCF ) && !defined( USE_ALPHATEST )
+					if ( sunLightShadow.shadowRadius > ${f4(SOFT_SHADOW_RADIUS_GATE)} ) cascadeShadow = f1SunShadowSoft( shadowMap, sunLightShadow.shadowMapSize, sunLightShadow.shadowIntensity, sunLightShadow.shadowBias, sunLightShadow.shadowRadius, sunShadowMatrix[ cascadeOffset + ${idxExpr} ], shadowWorldPosition ); else
+					#endif
+					cascadeShadow = getShadow(
+						shadowMap,
+						sunLightShadow.shadowMapSize,
+						sunLightShadow.shadowIntensity,
+						sunLightShadow.shadowBias,
+						sunLightShadow.shadowRadius,
+						sunShadowMatrix[ cascadeOffset + ${idxExpr} ] * shadowWorldPosition
+					);`;
     smChunk = smChunk.replace(
       sunAnchor,
       `#if defined( SHADOWMAP_TYPE_PCF ) && !defined( USE_ALPHATEST )\n${softGlsl}\n#endif\n\t\t${sunAnchor}`
     );
-    smChunk = smChunk.replace(
-      cascadeAnchor,
-      `\t\t\t\t\tfloat cascadeShadow;
+    const oldCascadeBlock = `for ( int i = SUN_LIGHT_CASCADES - 1; i >= 0; i -- ) {
+				vec4 cascade = sunShadowCascade[ cascadeOffset + i ];
+				if ( viewDepth >= cascade.x && viewDepth < cascade.y ) {
+					float cascadeShadow = getShadow(
+						shadowMap,
+						sunLightShadow.shadowMapSize,
+						sunLightShadow.shadowIntensity,
+						sunLightShadow.shadowBias,
+						sunLightShadow.shadowRadius,
+						sunShadowMatrix[ cascadeOffset + i ] * shadowWorldPosition
+					);
+					shadow = mix( cascadeShadow, shadow, smoothstep( cascade.z, cascade.y, viewDepth ) );
+				}
+			}`;
+    if (smChunk.includes(oldCascadeBlock)) {
+      const unrolledCascades = `#if SUN_LIGHT_CASCADES == 1
+				{
+					vec4 cascade = sunShadowCascade[ cascadeOffset ];
+					if ( viewDepth >= cascade.x && viewDepth < cascade.y ) {
+						float cascadeShadow;
+						${sunSoftHelperCall('0')}
+						shadow = mix( cascadeShadow, shadow, smoothstep( cascade.z, cascade.y, viewDepth ) );
+					}
+				}
+			#elif SUN_LIGHT_CASCADES == 2
+				{
+					vec4 cascade1 = sunShadowCascade[ cascadeOffset + 1 ];
+					if ( viewDepth >= cascade1.x && viewDepth < cascade1.y ) {
+						float cascadeShadow;
+						${sunSoftHelperCall('1')}
+						shadow = mix( cascadeShadow, shadow, smoothstep( cascade1.z, cascade1.y, viewDepth ) );
+					}
+					vec4 cascade0 = sunShadowCascade[ cascadeOffset ];
+					if ( viewDepth >= cascade0.x && viewDepth < cascade0.y ) {
+						float cascadeShadow;
+						${sunSoftHelperCall('0')}
+						shadow = mix( cascadeShadow, shadow, smoothstep( cascade0.z, cascade0.y, viewDepth ) );
+					}
+				}
+			#else
+				for ( int i = SUN_LIGHT_CASCADES - 1; i >= 0; i -- ) {
+					vec4 cascade = sunShadowCascade[ cascadeOffset + i ];
+					if ( viewDepth >= cascade.x && viewDepth < cascade.y ) {
+						float cascadeShadow;
+						${sunSoftHelperCall('i')}
+						shadow = mix( cascadeShadow, shadow, smoothstep( cascade.z, cascade.y, viewDepth ) );
+					}
+				}
+			#endif`;
+      smChunk = smChunk.replace(oldCascadeBlock, unrolledCascades);
+    } else if (smChunk.includes(cascadeLoopAnchor)) {
+      smChunk = smChunk.replace(
+        cascadeAnchor,
+        `\t\t\t\t\tfloat cascadeShadow;
 					#if defined( SHADOWMAP_TYPE_PCF ) && !defined( USE_ALPHATEST )
 					if ( sunLightShadow.shadowRadius > ${f4(SOFT_SHADOW_RADIUS_GATE)} ) cascadeShadow = f1SunShadowSoft( shadowMap, sunLightShadow.shadowMapSize, sunLightShadow.shadowIntensity, sunLightShadow.shadowBias, sunLightShadow.shadowRadius, sunShadowMatrix[ cascadeOffset + i ], shadowWorldPosition ); else
 					#endif
 					cascadeShadow = getShadow(`
-    );
+      );
+    }
     THREE.ShaderChunk.shadowmap_pars_fragment = smChunk;
   }
 

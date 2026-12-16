@@ -2359,6 +2359,7 @@ export function buildTrackMeshGroup(trackData, options = {}) {
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
+  let currentTrackQualityId = 'high';
   let roadSubstructureMesh = null;
   const rebuildRoadSubstructure = () => {
     const subGeo = buildRoadSubstructureGeometry(samples, trackSurface, barrierHalfWidth, pitLane, overpassMask);
@@ -2367,6 +2368,7 @@ export function buildTrackMeshGroup(trackData, options = {}) {
       if (subGeo) {
         roadSubstructureMesh.geometry = subGeo;
         roadSubstructureMesh.visible = true;
+        roadSubstructureMesh.castShadow = currentTrackQualityId === 'high' || currentTrackQualityId === 'ultra';
       } else {
         roadSubstructureMesh.visible = false;
       }
@@ -2375,7 +2377,7 @@ export function buildTrackMeshGroup(trackData, options = {}) {
     if (subGeo) {
       roadSubstructureMesh = new THREE.Mesh(subGeo, substructureMat);
       roadSubstructureMesh.name = 'RoadSubstructure';
-      roadSubstructureMesh.castShadow = true;
+      roadSubstructureMesh.castShadow = currentTrackQualityId === 'high' || currentTrackQualityId === 'ultra';
       roadSubstructureMesh.receiveShadow = true;
       roadSubstructureMesh.matrixAutoUpdate = false;
       roadSubstructureMesh.updateMatrix();
@@ -2585,7 +2587,14 @@ export function buildTrackMeshGroup(trackData, options = {}) {
   const builtProps = buildTrackProps3D(group, trackSurface, biome, trackData, { maxAnisotropy });
   group.userData.updatePropsVisibility = builtProps?.updateVisibility || null;
 
+  const pitWallConcreteMesh = group.getObjectByName('PitWallConcrete');
   group.userData.setTrackPropsQuality = (qualityId, vegetationDensity, cullDistanceScale) => {
+    currentTrackQualityId = String(qualityId || 'high').toLowerCase();
+    const allowSecondaryShadows = currentTrackQualityId === 'high' || currentTrackQualityId === 'ultra';
+    leftBarrierMesh.castShadow = allowSecondaryShadows;
+    rightBarrierMesh.castShadow = allowSecondaryShadows;
+    if (roadSubstructureMesh) roadSubstructureMesh.castShadow = allowSecondaryShadows;
+    if (pitWallConcreteMesh) pitWallConcreteMesh.castShadow = allowSecondaryShadows;
     builtProps?.setQuality?.(qualityId, vegetationDensity, cullDistanceScale);
     builtPitLane?.setQuality?.(qualityId);
     waterCtrl?.setQuality?.(qualityId);
