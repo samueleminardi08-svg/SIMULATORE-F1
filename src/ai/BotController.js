@@ -286,28 +286,6 @@ export function computeBotInput(botCar, worldState) {
         targetZ = mergeSample.z;
       }
 
-      if (pitTargetSpeed > 2.0 && Math.abs(botCar.forwardSpeed) < 0.8) {
-        botCar.pitEntryStuckTimer = (botCar.pitEntryStuckTimer ?? 0) + DT;
-        if (botCar.pitEntryStuckTimer >= 2.5) {
-          botCar.pitEntryStuckTimer = 0;
-          const recS =
-            findPitSampleAtS(pit, Math.min(pit.exitEndM, pq.sMeters + 2.0)) || pq.sample;
-          botCar.x = recS.x;
-          botCar.z = recS.z;
-          botCar.y = recS.y ?? botCar.y ?? 0;
-          botCar.heading = Math.atan2(recS.tx, recS.tz);
-          const launch = Math.min(6.0, pitTargetSpeed);
-          botCar.vx = recS.tx * launch;
-          botCar.vz = recS.tz * launch;
-          botCar.forwardSpeed = launch;
-          botCar.lateralSpeed = 0;
-          botCar.speed = launch;
-          botCar.yawRate = 0;
-        }
-      } else {
-        botCar.pitEntryStuckTimer = Math.max(0, (botCar.pitEntryStuckTimer ?? 0) - DT * 2.0);
-      }
-
       const desiredH = Math.atan2(targetX - botCar.x, targetZ - botCar.z);
       const errH = normalizeAngle(desiredH - botCar.heading);
       const steer = clamp(errH * 1.9 - (botCar.yawRate ?? 0) * 0.18, -1, 1);

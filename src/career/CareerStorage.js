@@ -15,10 +15,10 @@ import { CALENDAR_2026_TRACKS } from '../tracks/calendar2026/index.js';
 import {
   F1_AWARDS,
   countCareerAwards,
-  createSimulatedCompletedCareer,
   evaluateGpAwards,
   evaluateSeasonAwards,
 } from './F1Awards.js';
+import { getActiveAccount, getScopedStorageKey } from './AccountStorage.js';
 
 export const CAREER_STORAGE_KEY = 'f1_game_career_v1';
 export const CAREER_SCHEMA_VERSION = 3;
@@ -27,7 +27,11 @@ export const F1_POINTS_BY_POSITION = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
 
 export { F1_AWARDS };
 
-let memoryFallbackJson = null;
+const memoryFallbackByKey = new Map();
+
+function resolveCareerKey(explicitStorage = null) {
+  return getScopedStorageKey(CAREER_STORAGE_KEY, explicitStorage);
+}
 
 function resolveStorage(explicitStorage = null) {
   if (explicitStorage) return explicitStorage;
@@ -200,7 +204,7 @@ function normalizeSeasonHistory(rawHistory = null) {
 
 function normalizeCompletedCareers(rawList = undefined) {
   if (!Array.isArray(rawList)) {
-    return [createSimulatedCompletedCareer()];
+    return [];
   }
   return rawList
     .filter((entry) => entry && typeof entry === 'object')
@@ -397,25 +401,37 @@ export function createDefaultCareerState(overrides = {}) {
 export function saveCareerState(state, explicitStorage = null) {
   const normalized = createDefaultCareerState(state);
   const serialized = JSON.stringify(normalized);
-  memoryFallbackJson = serialized;
+  const storageKey = resolveCareerKey(explicitStorage);
+  memoryFallbackByKey.set(storageKey, serialized);
   const storage = resolveStorage(explicitStorage);
   if (storage && typeof storage.setItem === 'function') {
-    storage.setItem(CAREER_STORAGE_KEY, serialized);
+    storage.setItem(storageKey, serialized);
   }
   return normalized;
 }
 
 export function loadCareerState(explicitStorage = null) {
   const storage = resolveStorage(explicitStorage);
+  const storageKey = resolveCareerKey(explicitStorage);
   let rawJson = null;
   if (storage && typeof storage.getItem === 'function') {
-    rawJson = storage.getItem(CAREER_STORAGE_KEY);
+    rawJson = storage.getItem(storageKey);
   } else {
-    rawJson = memoryFallbackJson;
+    rawJson = memoryFallbackByKey.get(storageKey) || null;
   }
 
   if (!rawJson) {
-    const initial = createDefaultCareerState();
+    const acc = !explicitStorage || storageKey !== CAREER_STORAGE_KEY
+      ? getActiveAccount(explicitStorage)
+      : null;
+    const initial = createDefaultCareerState(
+      acc
+        ? {
+            playerName: acc.name,
+            teamId: acc.preferredTeamId,
+          }
+        : {}
+    );
     saveCareerState(initial, explicitStorage);
     return initial;
   }

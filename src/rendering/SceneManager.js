@@ -701,22 +701,34 @@ export class SceneManager {
     if (this._screenAoPass) {
       const wantAo = isTrackPass && Boolean(effCfg.ao?.enabled);
       this._screenAoPass.setMode(wantAo, (effCfg.ao?.samples || 8) >= 12, false);
+      const vis = effCfg.visual || {};
+      this._screenAoPass.setQualityParams({
+        intensity: vis.aoIntensity ?? 2.4,
+        radius: vis.aoRadius ?? 1.12,
+        nearFloor: vis.aoNearFloor ?? 0.44,
+        fadeStart: vis.aoFadeStart ?? 45,
+        fadeEnd: vis.aoFadeEnd ?? 120,
+      });
     }
+
+    const vis = effCfg.visual || {};
+    const bloomScale = vis.bloomScale ?? 1.0;
+    const bloomThrOff = vis.bloomThresholdOffset ?? 0.0;
 
     if (this._bloomEffect) {
       if (mode === 'museum') {
-        this._bloomEffect.intensity = 0.14;
-        this._bloomEffect.luminanceMaterial.threshold = 1.14;
+        this._bloomEffect.intensity = effCfg.bloom?.enabled ? 0.14 * bloomScale : 0;
+        this._bloomEffect.luminanceMaterial.threshold = 1.14 + bloomThrOff * 0.5;
         this._bloomEffect.mipmapBlurPass.radius = 0.44;
       } else if (mode === 'garage') {
-        this._bloomEffect.intensity = 0.18;
-        this._bloomEffect.luminanceMaterial.threshold = 1.14;
-        this._bloomEffect.mipmapBlurPass.radius = 0.46;
+        this._bloomEffect.intensity = effCfg.bloom?.enabled ? 0.22 * bloomScale : 0;
+        this._bloomEffect.luminanceMaterial.threshold = 1.12 + bloomThrOff * 0.5;
+        this._bloomEffect.mipmapBlurPass.radius = 0.48;
       } else if (this._isNightActive) {
         const qCfg = getNightQualityConfig(this._getEffectiveNightQualityId());
         this._bloomEffect.intensity =
-          qCfg.bloomEnabled && effCfg.bloom?.enabled ? qCfg.bloomStrength : 0;
-        this._bloomEffect.luminanceMaterial.threshold = Math.max(1.14, qCfg.bloomThreshold);
+          qCfg.bloomEnabled && effCfg.bloom?.enabled ? qCfg.bloomStrength * bloomScale : 0;
+        this._bloomEffect.luminanceMaterial.threshold = Math.max(1.02, qCfg.bloomThreshold + bloomThrOff * 0.4);
         this._bloomEffect.mipmapBlurPass.radius = Math.max(
           0.25,
           Math.min(0.85, qCfg.bloomRadius * 1.45)
@@ -724,21 +736,21 @@ export class SceneManager {
       } else {
         const dayBloom = SCENE_VISUAL_CONFIG.postProcessing.dayBloom;
         const allowDayBloom =
-          SCENE_VISUAL_CONFIG.postProcessing.enabled && Boolean(effCfg.bloom?.enabled);
-        this._bloomEffect.intensity = allowDayBloom ? dayBloom.strength : 0;
-        this._bloomEffect.luminanceMaterial.threshold = dayBloom.threshold;
+          SCENE_VISUAL_CONFIG.postProcessing.enabled && Boolean(effCfg.bloom?.enabled) && bloomScale > 0.01;
+        this._bloomEffect.intensity = allowDayBloom ? dayBloom.strength * bloomScale : 0;
+        this._bloomEffect.luminanceMaterial.threshold = Math.max(0.95, dayBloom.threshold + bloomThrOff);
         this._bloomEffect.mipmapBlurPass.radius = Math.max(
           0.25,
-          Math.min(0.85, dayBloom.radius * 1.55)
+          Math.min(0.85, dayBloom.radius * (bloomScale > 1.3 ? 1.85 : 1.55))
         );
       }
     }
 
     if (this._vignetteEffect) {
       if (mode === 'museum') this._vignetteEffect.darkness = 0.06;
-      else if (mode === 'garage') this._vignetteEffect.darkness = 0.14;
-      else if (this._isNightActive) this._vignetteEffect.darkness = 0.18;
-      else this._vignetteEffect.darkness = SCENE_VISUAL_CONFIG.postProcessing.vignetteOpacity ?? 0.10;
+      else if (mode === 'garage') this._vignetteEffect.darkness = Math.max(0.08, (vis.vignetteDarkness ?? 0.11) + 0.03);
+      else if (this._isNightActive) this._vignetteEffect.darkness = Math.max(0.12, (vis.vignetteDarkness ?? 0.14) + 0.04);
+      else this._vignetteEffect.darkness = vis.vignetteDarkness ?? SCENE_VISUAL_CONFIG.postProcessing.vignetteOpacity ?? 0.10;
     }
   }
 
@@ -988,6 +1000,7 @@ export class SceneManager {
     const isTrackPreview = this.isGarageMode && this._garageViewMode === 'track';
     const isTrophiesMode = this.isGarageMode && this._garageViewMode === 'trophies';
     if (this.isGarageMode && !isTrackPreview && !isTrophiesMode) {
+      this._applyStudioEnvironment();
       this._syncSunShadowProfile({ isGarage: true });
     } else if (!this.isGarageMode || isTrackPreview) {
       this._currentWeather = null;
@@ -1099,20 +1112,23 @@ export class SceneManager {
     this.scene.environmentRotation.set(0, 0, 0);
     this.scene.fog.color.setHex(0x07090e);
     this.scene.fog.density = 0.013;
+    const studioEffCfg = this._getEffectiveQualityConfig();
+    const studioVis = studioEffCfg.visual || {};
     this.sunLight.position.set(80, 110, 60);
     this.sunLight.color.setHex(0xfffbeb);
-    this.sunLight.intensity = 0.55;
+    this.sunLight.intensity = 0.55 * (studioVis.sunScale ?? 1.0);
     this._lastShadowStateKey = '';
     this._syncSunShadowProfile({ isGarage: true });
     this.hemiLight.color.setHex(0xdbeafe);
     this.hemiLight.groundColor.setHex(0x1e293b);
-    this.hemiLight.intensity = 0.68;
-    this.renderer.toneMappingExposure = 1.08;
+    this.hemiLight.intensity = 0.68 * (0.85 + 0.15 * (studioVis.envScale ?? 1.0));
+    this.renderer.toneMappingExposure = 1.08 * (studioVis.exposureScale ?? 1.0);
 
     assetManager3D.loadHDRI('studio', this.renderer).then((envMap) => {
       if (reqId !== this._envRequestId || !envMap) return;
+      const liveVis = this._getEffectiveQualityConfig().visual || {};
       this.scene.environment = envMap;
-      this.scene.environmentIntensity = 0.78;
+      this.scene.environmentIntensity = 0.78 * (liveVis.envScale ?? 1.0);
       this._activeEnvKey = 'studio';
     });
   }
@@ -1440,21 +1456,27 @@ export class SceneManager {
       this.hemiLight.intensity = isRain
         ? profile.hemiIntensity * 0.85
         : profile.hemiIntensity;
+      const effNightCfg = this._getEffectiveQualityConfig();
+      const nightVis = effNightCfg.visual || {};
+      const nightEnvScale = nightVis.envScale ?? 1.0;
+      const dryNightEnvComp = 1.0 / Math.max(1.0, nightEnvScale);
       this._appliedTunnelExposureScale = 1.0;
-      this.renderer.toneMappingExposure = isRain
-        ? Math.max(0.96, Math.min(1.04, profile.exposure * 1.02))
-        : Math.max(1.00, Math.min(1.08, profile.exposure * 1.04));
+      this.renderer.toneMappingExposure =
+        (isRain
+          ? Math.max(0.96, Math.min(1.04, profile.exposure * 1.02))
+          : Math.max(1.00, Math.min(1.08, profile.exposure * 1.04))) *
+        (nightVis.exposureScale ?? 1.0);
 
       this._applyAsphaltSurfaceVisuals({
         roughness: effectiveWet ? 0.86 : (profile.asphaltNightRoughness ?? 0.88),
         metalness: 0.0,
-        envMapIntensity: effectiveWet ? 0.82 : (profile.asphaltNightEnvIntensity ?? 0.20),
-        specularIntensity: effectiveWet ? 0.74 : 0.20,
+        envMapIntensity: effectiveWet ? 0.82 : (profile.asphaltNightEnvIntensity ?? 0.20) * dryNightEnvComp,
+        specularIntensity: effectiveWet ? 0.74 : 0.20 * dryNightEnvComp,
         colorScale: effectiveWet ? 0.58 : 0.44,
       });
       if (this.kerbMaterial) {
         this.kerbMaterial.roughness = isRain ? 0.54 : 0.92;
-        this.kerbMaterial.envMapIntensity = isRain ? 0.30 : 0.18;
+        this.kerbMaterial.envMapIntensity = isRain ? 0.30 : 0.18 * dryNightEnvComp;
         this.kerbMaterial.needsUpdate = true;
       }
 
@@ -1466,7 +1488,6 @@ export class SceneManager {
         fogDensity: this.scene.fog?.density ?? 0.0005,
       });
 
-      const effNightCfg = this._getEffectiveQualityConfig();
       if (effNightCfg.postProcessing && SCENE_VISUAL_CONFIG.postProcessing.enabled) {
         this._ensurePostChain(this.camera, 'track');
       }
@@ -1476,19 +1497,24 @@ export class SceneManager {
       const reqId = ++this._envRequestId;
       assetManager3D.loadHDRIBundle(hdriKey, this.renderer).then((bundle) => {
         if (reqId !== this._envRequestId || !bundle?.envMap) return;
+        const liveVis = this._getEffectiveQualityConfig().visual || {};
         this._lastHdriEnvMap = bundle.envMap;
         this.scene.environment = bundle.envMap;
-        this.scene.environmentIntensity = isRain ? 0.72 : (preset.envMapIntensity ?? 0.68);
+        this.scene.environmentIntensity =
+          (isRain ? 0.72 : (preset.envMapIntensity ?? 0.68)) * (liveVis.envScale ?? 1.0);
         this._activeEnvKey = hdriKey;
       });
       return;
     }
 
     // Circuiti diurni / tramonto / alba / nuvoloso / pioggia: cupola HDRI 2K + cielo atmosferico nitido
+    const effDayCfg = this._getEffectiveQualityConfig();
+    const dayVis = effDayCfg.visual || {};
     if (this.nightSky) this.nightSky.group.visible = false;
     if (this.moonLight) this.moonLight.visible = false;
     if (this.floodlights) this.floodlights.group.visible = false;
-    this.sunLight.castShadow = !isRain;
+    this.sunLight.castShadow = Boolean(effDayCfg.shadows?.enabled) && !isRain;
+    this._lastShadowStateKey = '';
 
     this._updateSunAndHorizonAlignment(preset);
 
@@ -1505,42 +1531,48 @@ export class SceneManager {
         rotationY: this._skyRotationY,
         sunDir: this._sunDir,
         exposure: preset.skyExposure ?? (isRain ? 0.85 : 1.02),
-        saturation: preset.skySaturation ?? (isRain ? 0.98 : 1.14),
-        contrast: preset.skyContrast ?? 1.08,
+        saturation: (preset.skySaturation ?? (isRain ? 0.98 : 1.14)) * (dayVis.skySaturationBoost ?? 1.0),
+        contrast: (preset.skyContrast ?? 1.08) * (dayVis.skyContrastBoost ?? 1.0),
         warmTint: preset.skyWarmTint ?? 0xffffff,
         warmStrength: preset.skyWarmStrength ?? 0.0,
         zenithTint: preset.skyZenithTint ?? 0xdbeafe,
         zenithStrength: preset.skyZenithStrength ?? 0.14,
         sunGlowColor: preset.skySunGlowColor ?? 0xfff0d4,
-        sunGlowStrength: preset.skySunGlowStrength ?? 0.24,
+        sunGlowStrength: (preset.skySunGlowStrength ?? 0.24) * (dayVis.skyGlowScale ?? 1.0),
         fallbackColor: preset.skyFallbackColor ?? 0x87b8e8,
       });
       this.daySkyDome.group.visible = true;
     }
 
+    const envScale = dayVis.envScale ?? 1.0;
+    const sunScale = dayVis.sunScale ?? 1.0;
     this.sunLight.color.setHex(preset.sunColor ?? (isRain ? biome.sunRainColor : biome.sunDryColor));
-    this.sunLight.intensity = preset.sunIntensity ?? (isRain ? biome.sunRainIntensity : biome.sunDryIntensity);
+    this.sunLight.intensity = (preset.sunIntensity ?? (isRain ? biome.sunRainIntensity : biome.sunDryIntensity)) * sunScale;
     this.hemiLight.color.setHex(preset.hemiSkyColor ?? (isRain ? biome.hemiRainSky : biome.hemiDrySky));
     this.hemiLight.groundColor.setHex(preset.hemiGroundColor ?? (isRain ? biome.hemiRainGround : biome.hemiDryGround));
-    this.hemiLight.intensity = preset.hemiIntensity ?? (isRain ? biome.hemiRainIntensity : biome.hemiDryIntensity);
+    this.hemiLight.intensity = (preset.hemiIntensity ?? (isRain ? biome.hemiRainIntensity : biome.hemiDryIntensity)) * (0.90 + 0.10 * envScale);
     this._appliedTunnelExposureScale = 1.0;
     this.renderer.toneMappingExposure =
-      preset.toneMappingExposure ??
-      (isRain ? biome.toneMappingExposureRain : biome.toneMappingExposureDry);
+      (preset.toneMappingExposure ??
+        (isRain ? biome.toneMappingExposureRain : biome.toneMappingExposureDry)) *
+      (dayVis.exposureScale ?? 1.0);
 
+    // Mantiene l'asfalto asciutto opaco/satinato come su LibreCorsa su tutti i preset (senza aumentare glare su Ultra)
+    const dryEnvComp = 1.0 / Math.max(1.0, envScale);
+    const drySpecComp = 1.0 / Math.max(1.0, sunScale);
     this._applyAsphaltSurfaceVisuals({
       roughness: effectiveWet ? 0.86 : (preset.asphaltRoughness ?? 0.88),
       metalness: preset.asphaltMetalness ?? 0.0,
       envMapIntensity:
         effectiveWet
           ? 0.92
-          : (preset.asphaltEnvIntensity ?? 0.16),
-      specularIntensity: effectiveWet ? 0.76 : (preset.asphaltSpecularIntensity ?? 0.16),
+          : (preset.asphaltEnvIntensity ?? 0.16) * dryEnvComp,
+      specularIntensity: effectiveWet ? 0.76 : (preset.asphaltSpecularIntensity ?? 0.16) * drySpecComp,
       colorScale: effectiveWet ? 0.82 : (preset.asphaltColorScale ?? 0.90),
     });
     if (this.kerbMaterial) {
       this.kerbMaterial.roughness = isRain ? 0.56 : 0.92;
-      this.kerbMaterial.envMapIntensity = isRain ? 0.32 : 0.18;
+      this.kerbMaterial.envMapIntensity = isRain ? 0.32 : 0.18 * dryEnvComp;
       this.kerbMaterial.needsUpdate = true;
     }
 
@@ -1552,7 +1584,6 @@ export class SceneManager {
       fogDensity: this.scene.fog?.density ?? 0.0005,
     });
 
-    const effDayCfg = this._getEffectiveQualityConfig();
     if (effDayCfg.postProcessing && SCENE_VISUAL_CONFIG.postProcessing.enabled) {
       this._ensurePostChain(this.camera, 'track');
     }
@@ -1561,12 +1592,13 @@ export class SceneManager {
     const reqId = ++this._envRequestId;
     assetManager3D.loadHDRIBundle(hdriKey, this.renderer).then((bundle) => {
       if (reqId !== this._envRequestId || !bundle?.envMap) return;
+      const liveVis = this._getEffectiveQualityConfig().visual || {};
       this._lastHdriEnvMap = bundle.envMap;
       if (this.daySkyDome && bundle.backgroundMap) {
         this.daySkyDome.setTexture(bundle.backgroundMap);
       }
       this.scene.environment = bundle.envMap;
-      this.scene.environmentIntensity = preset.envMapIntensity ?? 0.90;
+      this.scene.environmentIntensity = (preset.envMapIntensity ?? 0.90) * (liveVis.envScale ?? 1.0);
       this.scene.environmentRotation.set(0, this._skyRotationY, 0);
       if (this.daySkyDome) {
         this.daySkyDome.setVisible(true);

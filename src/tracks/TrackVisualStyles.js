@@ -5,6 +5,8 @@
  * - Tinta folla tribune (Tifosi rossi a Monza, Orange Army a Spa/Zandvoort/Austria, ecc.)
  */
 
+import { F1_SPONSOR_PALETTE, TRACK_SCENERY_PROFILES } from './TrackSceneryProfiles.js';
+
 export const TRACK_VISUAL_STYLES = {
   spa_2026: {
     runoffMode: 'striped_asphalt',
@@ -203,18 +205,31 @@ export const TRACK_VISUAL_STYLES = {
   },
 };
 
+function enrichVisualStyle(id, baseStyle) {
+  const profile = TRACK_SCENERY_PROFILES[id];
+  const sponsorKeys = profile?.barrierSponsors || ['PIRELLI', 'ARAMCO', 'ROLEX', 'DHL'];
+  const barrierSponsors = sponsorKeys.map(
+    (k) => F1_SPONSOR_PALETTE[k] || F1_SPONSOR_PALETTE.PIRELLI
+  );
+  return {
+    ...baseStyle,
+    barrierSponsors,
+    bridgeSponsors: profile?.sponsorBridges || [],
+  };
+}
+
 export function getTrackVisualStyle(trackData, biome = null) {
   const id = trackData?.id || '';
   if (TRACK_VISUAL_STYLES[id]) {
-    return TRACK_VISUAL_STYLES[id];
+    return enrichVisualStyle(id, TRACK_VISUAL_STYLES[id]);
   }
   const isStreet = Boolean(trackData?.isStreet || biome?.biomeId === 'urban_street');
-  return {
+  return enrichVisualStyle(id, {
     runoffMode: isStreet ? 'street' : 'gravel',
     runoffBase: isStreet ? '#2e343e' : '#6f6c66',
     runoffStripes: ['#dc2626', '#f8fafc'],
     barrierBrand: 'FORMULA 1  •  2026',
     barrierAccent: '#111827',
     crowdTintHex: 0xf8fafc,
-  };
+  });
 }

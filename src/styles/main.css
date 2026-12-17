@@ -122,16 +122,18 @@ body {
 
 .hud-top-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 6px;
+  gap: 4px 6px;
   margin-bottom: 3px;
 }
 
 .overlay-title {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 5px;
   font-family: var(--f1-font-display);
   font-size: clamp(10px, 1.02vh, 13px);
   font-weight: 800;
@@ -140,6 +142,12 @@ body {
   color: #ffffff;
   margin-bottom: 0;
   white-space: nowrap;
+}
+
+#hud-room-badge {
+  font-size: 9px;
+  padding: 1px 5px;
+  line-height: 1.25;
 }
 
 .hud-f1-mark {
@@ -3627,13 +3635,18 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
 }
 
 #menu-finite-laps-input,
+#track-finite-laps-input,
 #career-player-name,
+#account-new-name-input,
+#account-switcher-select,
+#onboarding-player-name,
 #career-team-select,
 #menu-driver-select,
 #menu-track-select,
 #mp-track-select,
 #menu-sky-select,
 #quick-sky-select,
+#track-flyout-sky-select,
 #mp-sky-select {
   width: 100%;
   background: rgba(8, 12, 20, 0.92);
@@ -3649,13 +3662,18 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
 }
 
 #menu-finite-laps-input:focus,
+#track-finite-laps-input:focus,
 #career-player-name:focus,
+#account-new-name-input:focus,
+#account-switcher-select:focus,
+#onboarding-player-name:focus,
 #career-team-select:focus,
 #menu-driver-select:focus,
 #menu-track-select:focus,
 #mp-track-select:focus,
 #menu-sky-select:focus,
 #quick-sky-select:focus,
+#track-flyout-sky-select:focus,
 #mp-sky-select:focus,
 #mp-join-code-input:focus {
   outline: none;
@@ -3663,7 +3681,8 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
   box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
 }
 
-#menu-finite-laps-input {
+#menu-finite-laps-input,
+#track-finite-laps-input {
   width: 72px;
   font-family: var(--f1-font-mono);
 }
@@ -4172,16 +4191,16 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
 }
 
 .f1-team-hero-left {
-  max-width: min(620px, 54vw);
+  max-width: min(460px, 42vw);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: clamp(6px, 0.9vh, 10px);
   pointer-events: auto;
   background: transparent;
   border: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  padding: 4px 0;
+  padding: 2px 0;
   box-shadow: none;
 }
 
@@ -4238,36 +4257,116 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
 }
 
 .f1-drivers-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(136px, clamp(144px, 11.4vw, 186px)));
+  gap: clamp(10px, 1vw, 14px);
+  margin-top: 6px;
+}
+
+.f1-driver-card {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.f1-driver-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border-radius: 6px;
-  background: rgba(11, 14, 22, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  color: #e2e8f0;
-  font-family: var(--f1-font-display);
-  font-size: 13px;
-  font-weight: 700;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(11, 14, 22, 0.94);
+  background-image: var(--f1-carbon-pattern);
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  color: #f8fafc;
+  text-align: left;
   cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+  transition:
+    transform 0.16s var(--f1-ease-out),
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    background-color 0.16s ease;
 }
 
-.f1-driver-pill:hover {
-  border-color: rgba(255, 255, 255, 0.6);
+.f1-driver-card:hover {
+  transform: translate3d(0, -3px, 0);
+  border-color: rgba(255, 255, 255, 0.68);
 }
 
-.f1-driver-pill.is-selected {
+.f1-driver-card.is-selected {
   background: var(--f1-selected-bg);
+  background-image: none;
   color: var(--f1-selected-fg);
-  border-color: var(--f1-selected-bg);
+  border-color: #ffffff;
+  box-shadow: 0 12px 32px rgba(255, 255, 255, 0.24), 0 0 0 2px var(--f1-team-tint, #dc0000);
+}
+
+.f1-driver-photo-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 4.4;
+  max-height: clamp(136px, 21vh, 212px);
+  background: radial-gradient(circle at 50% 24%, color-mix(in srgb, var(--driver-accent, #dc0000) 26%, #161d2e) 0%, #090d16 92%);
+  overflow: hidden;
+}
+
+.f1-driver-photo-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 14%;
+  pointer-events: none;
+}
+
+.f1-driver-photo-num {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(8, 11, 18, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  font-family: var(--f1-font-mono);
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.25;
+}
+
+.f1-driver-card.is-selected .f1-driver-photo-num {
+  background: var(--f1-accent-red);
+  border-color: #fca5a5;
+}
+
+.f1-driver-card-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px 9px;
+  border-top: 2px solid var(--driver-accent, #dc0000);
+}
+
+.f1-driver-card-name {
+  font-family: var(--f1-font-display);
+  font-size: clamp(12.5px, 0.82vw, 15px);
+  font-weight: 700;
+  line-height: 1.15;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.f1-driver-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--f1-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.f1-driver-card.is-selected .f1-driver-card-meta {
+  color: #334155;
 }
 
 .f1-driver-num {
@@ -4419,8 +4518,210 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
   min-height: 0;
   display: flex;
   align-items: stretch;
-  justify-content: flex-start;
+  justify-content: space-between;
+  gap: 18px;
   pointer-events: none;
+}
+
+.f1-track-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.f1-flyout-trigger-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: rgba(12, 16, 26, 0.92);
+  background-image: var(--f1-carbon-pattern);
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  color: #f8fafc;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
+  transition: border-color 0.14s ease, transform 0.14s ease, background-color 0.14s ease;
+}
+
+.f1-flyout-trigger-btn:hover {
+  border-color: #ffffff;
+  transform: translate3d(0, -1px, 0);
+}
+
+.f1-flyout-trigger-btn.is-open {
+  background: #ffffff;
+  background-image: none;
+  color: #090b10;
+  border-color: #ffffff;
+}
+
+.f1-flyout-trigger-kicker {
+  font-family: var(--f1-font-display);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--f1-accent-blue);
+}
+
+.f1-flyout-trigger-btn.is-open .f1-flyout-trigger-kicker {
+  color: var(--f1-accent-red);
+}
+
+.f1-flyout-trigger-val {
+  font-family: var(--f1-font-display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.f1-track-session-flyout {
+  display: none;
+  width: clamp(390px, 31vw, 520px);
+  max-width: 100%;
+  height: 100%;
+  margin-left: auto;
+  pointer-events: auto;
+  padding: clamp(12px, 1.4vh, 20px) clamp(14px, 1.4vw, 22px);
+  gap: 10px;
+  overflow: hidden;
+  border-color: rgba(56, 189, 248, 0.35);
+  animation: f1FlyoutIn 0.2s var(--f1-ease-out) both;
+}
+
+.f1-track-session-flyout.is-open {
+  display: flex;
+}
+
+@keyframes f1FlyoutIn {
+  from {
+    opacity: 0;
+    transform: translate3d(20px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.f1-flyout-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.f1-flyout-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
+}
+
+.f1-practice-options-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: rgba(2, 132, 199, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.f1-finite-laps-wrap {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.f1-quick-adv-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.f1-adv-toggle-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 7px 11px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: #bae6fd;
+  font-family: var(--f1-font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.f1-adv-toggle-btn:hover {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.65);
+}
+
+.f1-adv-toggle-btn[aria-expanded="true"] .f1-adv-chevron {
+  transform: rotate(180deg);
+}
+
+.f1-adv-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: rgba(7, 11, 19, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 8px;
+}
+
+.f1-account-mgr-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(7, 10, 18, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+}
+
+.f1-account-switch-row,
+.f1-account-create-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.f1-account-switch-row select,
+.f1-account-create-row input {
+  flex: 1;
+}
+
+.f1-onboarding-code-pill {
+  padding: 8px 12px;
+  border-radius: 7px;
+  background: rgba(225, 6, 0, 0.18);
+  border: 1px solid rgba(225, 6, 0, 0.55);
+  font-family: var(--f1-font-mono);
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: 0.08em;
 }
 
 #f1-screen-track .f1-carousel-dock {

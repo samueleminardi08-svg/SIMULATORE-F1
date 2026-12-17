@@ -25,6 +25,7 @@ import {
   WEATHER_CONFIG,
 } from '../config/constants.js';
 import { getDifficultyConfig } from '../config/difficulty.js';
+import { getScopedStorageKey } from '../career/AccountStorage.js';
 
 export const DYNAMIC_RACING_LINE_STORAGE_KEY = 'f1_game_dynamic_racing_line_v1';
 export const DEFAULT_DYNAMIC_RACING_LINE_MODE = 'full';
@@ -124,7 +125,8 @@ export function loadDynamicRacingLineMode(explicitStorage = null) {
     return DEFAULT_DYNAMIC_RACING_LINE_MODE;
   }
   try {
-    return normalizeDynamicRacingLineMode(storage.getItem(DYNAMIC_RACING_LINE_STORAGE_KEY));
+    const key = getScopedStorageKey(DYNAMIC_RACING_LINE_STORAGE_KEY, explicitStorage);
+    return normalizeDynamicRacingLineMode(storage.getItem(key));
   } catch {
     return DEFAULT_DYNAMIC_RACING_LINE_MODE;
   }
@@ -135,7 +137,8 @@ export function saveDynamicRacingLineMode(modeId, explicitStorage = null) {
   const storage = resolveStorage(explicitStorage);
   if (storage && typeof storage.setItem === 'function') {
     try {
-      storage.setItem(DYNAMIC_RACING_LINE_STORAGE_KEY, normalized);
+      const key = getScopedStorageKey(DYNAMIC_RACING_LINE_STORAGE_KEY, explicitStorage);
+      storage.setItem(key, normalized);
     } catch {
       // ignore storage quota errors
     }

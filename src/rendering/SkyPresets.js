@@ -6,6 +6,8 @@
  * senza alterare alcuna costante o formula fisica.
  */
 
+import { getScopedStorageKey } from '../career/AccountStorage.js';
+
 const NIGHT_CIRCUIT_IDS = new Set([
   'bahrain_2026',
   'jeddah_2026',
@@ -522,7 +524,7 @@ export function getNextWeatherCyclePreset(currentId, trackOrBiome = null) {
 export function loadSavedSkyPresetOption() {
   try {
     if (typeof localStorage === 'undefined') return DEFAULT_SKY_PRESET_OPTION;
-    const saved = localStorage.getItem(SKY_PRESET_STORAGE_KEY);
+    const saved = localStorage.getItem(getScopedStorageKey(SKY_PRESET_STORAGE_KEY));
     if (!saved) return DEFAULT_SKY_PRESET_OPTION;
     if (saved === 'auto' || saved === 'random' || SKY_PRESETS[saved]) {
       return saved;
@@ -536,7 +538,10 @@ export function loadSavedSkyPresetOption() {
 export function saveSkyPresetOption(optionId) {
   try {
     if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(SKY_PRESET_STORAGE_KEY, optionId || DEFAULT_SKY_PRESET_OPTION);
+    localStorage.setItem(
+      getScopedStorageKey(SKY_PRESET_STORAGE_KEY),
+      optionId || DEFAULT_SKY_PRESET_OPTION
+    );
   } catch {
     // Ignore storage quota / private mode
   }

@@ -16,8 +16,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CALENDAR_2026_TRACKS } from '../src/tracks/calendar2026/index.js';
 import { getTrackBiomeConfig } from '../src/tracks/TrackBiomes.js';
+import {
+  getTrackSceneryProfile,
+  isFractionInRanges,
+  isOpenCorridorAt,
+  resolveTrackSideSign,
+} from '../src/tracks/TrackSceneryProfiles.js';
 import { createTrackSurface, queryTrackSurface } from '../src/tracks/TrackSurface.js';
 import { isInsidePitFootprint } from '../src/tracks/PitLaneGeometry.js';
+
+const USE_CACHE_ONLY = process.argv.includes('--cache-only');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -109,30 +117,32 @@ async function queryOverpassV4Cached(trackId, bboxStr) {
 );
 out geom;`;
 
-  for (const endpoint of OVERPASS_ENDPOINTS) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 14000);
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-          'User-Agent': 'GiocoF1-2026-TrackEnv/2.0',
-        },
-        body: `data=${encodeURIComponent(ql)}`,
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-      if (!res.ok) continue;
-      const text = await res.text();
-      if (!text.trim().startsWith('{')) continue;
-      const data = JSON.parse(text);
-      if (data?.error || !Array.isArray(data?.elements)) continue;
-      await fs.mkdir(path.dirname(v4CachePath), { recursive: true });
-      await fs.writeFile(v4CachePath, JSON.stringify(data), 'utf8');
-      return data;
-    } catch {
-      // try next endpoint
+  if (!USE_CACHE_ONLY) {
+    for (const endpoint of OVERPASS_ENDPOINTS) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 14000);
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+            'User-Agent': 'GiocoF1-2026-TrackEnv/2.0',
+          },
+          body: `data=${encodeURIComponent(ql)}`,
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (!res.ok) continue;
+        const text = await res.text();
+        if (!text.trim().startsWith('{')) continue;
+        const data = JSON.parse(text);
+        if (data?.error || !Array.isArray(data?.elements)) continue;
+        await fs.mkdir(path.dirname(v4CachePath), { recursive: true });
+        await fs.writeFile(v4CachePath, JSON.stringify(data), 'utf8');
+        return data;
+      } catch {
+        // try next endpoint
+      }
     }
   }
 
@@ -561,8 +571,11 @@ async function processTrack(track) {
   const elements = Array.isArray(osm?.elements) ? osm.elements : [];
 
   const biome = getTrackBiomeConfig(track);
+  const sceneryProfile = getTrackSceneryProfile(track);
   const vegProfile = biome?.vegetationProfile || 'park';
-  const archStyle = getArchitectureStyle(track, biome);
+  const archStyle = sceneryProfile.architectureStyle || getArchitectureStyle(track, biome);
+  const bldPolicy = sceneryProfile.buildingPolicy;
+  const vegPolicy = sceneryProfile.vegetationPolicy;
   const rand = mulberry32(hashString(track.id));
   const heightGrid = await buildAlignedDemGrid(track, trackSurface);
 
@@ -631,77 +644,72 @@ async function processTrack(track) {
     });
   }
 
-  const desiredMinStands = track.isStreet ? 9 : 14;
-  if (grandstands.length < desiredMinStands) {
+  // 1a. Integrazione tribune reali curate dalla scheda circuito (escludendo duplicati OSM)
+  if (Array.isArray(sceneryProfile.curatedGrandstands)) {
     const samples = trackSurface.samples;
     const N = trackSurface.sampleCount;
-    const pitSide = trackSurface.pitLane?.sideSign ?? 1;
-    const candidateFracs = [
-      { frac: 0.02, side: -pitSide, bays: 5, style: track.isStreet ? 'street' : 'main' },
-      { frac: 0.96, side: -pitSide, bays: 4, style: track.isStreet ? 'street' : 'main' },
-      { frac: 0.08, side: 1, bays: 4, style: track.isStreet ? 'street' : 'open' },
-      { frac: 0.14, side: -1, bays: 4, style: track.isStreet ? 'street' : 'open' },
-      { frac: 0.22, side: 1, bays: 4, style: track.isStreet ? 'street' : 'main' },
-      { frac: 0.30, side: -1, bays: 3, style: track.isStreet ? 'street' : 'open' },
-      { frac: 0.38, side: 1, bays: 4, style: track.isStreet ? 'street' : 'open' },
-      { frac: 0.48, side: -1, bays: 4, style: track.isStreet ? 'street' : 'main' },
-      { frac: 0.56, side: 1, bays: 3, style: track.isStreet ? 'street' : 'open' },
-      { frac: 0.65, side: -1, bays: 4, style: track.isStreet ? 'street' : 'open' },
-      { frac: 0.74, side: 1, bays: 4, style: track.isStreet ? 'street' : 'main' },
-      { frac: 0.82, side: -1, bays: 4, style: track.isStreet ? 'street' : 'open' },
-      { frac: 0.90, side: 1, bays: 3, style: track.isStreet ? 'street' : 'open' },
-    ];
-    for (const cand of candidateFracs) {
-      if (grandstands.length >= desiredMinStands) break;
-      const idx = Math.floor(cand.frac * N) % N;
+    for (const cand of sceneryProfile.curatedGrandstands) {
+      const idx = Math.floor((((cand.frac % 1) + 1) % 1) * N) % N;
       const s = samples[idx];
-      const depth = cand.style === 'street' ? 13.5 : (cand.style === 'open' ? 18.0 : 20.0);
+      if (!s) continue;
+      const sideSign = resolveTrackSideSign(trackSurface, s, cand.side);
+      const depth = cand.style === 'street' ? 13.5 : cand.style === 'open' ? 18.0 : 20.0;
       const spanLen = cand.bays * BAY_SPAN_M;
       const halfW = spanLen * 0.5;
       const halfD = depth * 0.5;
-      const localBar = cand.side > 0 ? (s.leftBarrierOffset ?? trackSurface.barrierHalfWidth) : (s.rightBarrierOffset ?? trackSurface.barrierHalfWidth);
-      const centerOut = localBar + 5.5 + halfD;
-      const cx = s.x + s.nx * cand.side * centerOut;
-      const cz = s.z + s.nz * cand.side * centerOut;
-      const yaw = Math.atan2(-cand.side * s.nx, -cand.side * s.nz);
-      if (
-        isSafeBox(trackSurface, cx, cz, halfW, halfD, yaw, 2.8, 16.0) &&
-        !isInsideAnyBox(cx, cz, grandstands, 4.0)
-      ) {
-        grandstands.push({
-          x: Number(cx.toFixed(2)),
-          y: Number((s.y ?? 0).toFixed(2)),
-          z: Number(cz.toFixed(2)),
-          yaw: Number(yaw.toFixed(4)),
-          spanLen: Number(spanLen.toFixed(2)),
-          depth,
-          halfW: Number(halfW.toFixed(2)),
-          halfD: Number(halfD.toFixed(2)),
-          bayCount: cand.bays,
-          style: cand.style,
-          name: 'Grandstand',
-        });
+      const localBar =
+        sideSign > 0
+          ? (s.leftBarrierOffset ?? trackSurface.barrierHalfWidth)
+          : (s.rightBarrierOffset ?? trackSurface.barrierHalfWidth);
+      const yaw = Math.atan2(-sideSign * s.nx, -sideSign * s.nz);
+      for (let push = 6.0; push <= 24.0; push += 3.0) {
+        const centerOut = localBar + push + halfD;
+        const cx = s.x + s.nx * sideSign * centerOut;
+        const cz = s.z + s.nz * sideSign * centerOut;
+        if (
+          isSafeBox(trackSurface, cx, cz, halfW, halfD, yaw, 3.0, 16.0) &&
+          !isInsideAnyBox(cx, cz, grandstands, 4.5)
+        ) {
+          grandstands.push({
+            x: Number(cx.toFixed(2)),
+            y: Number((s.y ?? 0).toFixed(2)),
+            z: Number(cz.toFixed(2)),
+            yaw: Number(yaw.toFixed(4)),
+            spanLen: Number(spanLen.toFixed(2)),
+            depth,
+            halfW: Number(halfW.toFixed(2)),
+            halfD: Number(halfD.toFixed(2)),
+            bayCount: cand.bays,
+            style: cand.style,
+            name: cand.name || 'Curated Grandstand',
+          });
+          break;
+        }
       }
     }
   }
 
-  // 1b. Ponti Sponsor sopra la pista
+  // 1b. Ponti Sponsor F1 2026 sopra la pista (da TrackSceneryProfiles)
   const sponsorBridges = [];
-  for (const frac of [0.115, 0.52, 0.85]) {
-    const idx = Math.floor(frac * trackSurface.sampleCount) % trackSurface.sampleCount;
+  for (const brSpec of sceneryProfile.sponsorBridges || []) {
+    const idx = Math.floor((((brSpec.frac % 1) + 1) % 1) * trackSurface.sampleCount) % trackSurface.sampleCount;
     const s = trackSurface.samples[idx];
-    if (!s || s.hasKerb) continue;
-    if ((frac < 0.08 || frac > 0.92) && isInsidePitFootprint(trackSurface.pitLane, s.x, s.z, 6.0)) continue;
+    if (!s) continue;
     const leftBar = s.leftBarrierOffset ?? trackSurface.barrierHalfWidth;
     const rightBar = s.rightBarrierOffset ?? trackSurface.barrierHalfWidth;
-    const span = leftBar + rightBar + 2.4;
-    if (span > 44) continue;
+    const span = leftBar + rightBar + 3.2;
+    if (span > 54) continue;
     sponsorBridges.push({
       x: Number(s.x.toFixed(2)),
       y: Number((s.y ?? 0).toFixed(2)),
       z: Number(s.z.toFixed(2)),
       yaw: Number(Math.atan2(s.tx, s.tz).toFixed(4)),
       span: Number(span.toFixed(2)),
+      brand: brSpec.brand,
+      sponsorKey: brSpec.sponsorKey,
+      bgHex: brSpec.bgHex,
+      textHex: brSpec.textHex,
+      accentHex: brSpec.accentHex,
     });
   }
 
@@ -737,9 +745,10 @@ async function processTrack(track) {
     if (waterPolygons.length >= 12) break;
   }
 
-  // 3. Edifici reali da OpenStreetMap (`building=*`) con stile architettonico regionale + fallback curato
+  // 3. Edifici reali da OpenStreetMap (`building=*`) filtrati secondo buildingPolicy del circuito
   const cityBuildings = [];
   const rawOsmBuildings = [];
+  const minBldDist = bldPolicy?.minTrackClearanceM ?? (track.isStreet ? 18 : 54);
   for (const el of elements) {
     const tags = el.tags || {};
     if (!tags.building || tags.building === 'grandstand' || tags.building === 'stadium') continue;
@@ -754,7 +763,12 @@ async function processTrack(track) {
     avgX /= pts.length;
     avgZ /= pts.length;
     const near = queryTrackSurface(trackSurface, avgX, avgZ);
-    if (near.absOffset > 290 || near.absOffset < 10) continue;
+    if (near.absOffset > 290 || near.absOffset < minBldDist) continue;
+    const nearFrac = near.sampleIndex / Math.max(1, trackSurface.sampleCount);
+    if (bldPolicy?.allowedBuildingZones && !isFractionInRanges(nearFrac, bldPolicy.allowedBuildingZones)) {
+      // Fuori dalle zone edifici ammesse (es. paddock/pit/villaggio): consenti solo grandi complessi molto distanti (> 120m)
+      if (near.absOffset < 120) continue;
+    }
     const nearSample = trackSurface.samples[near.sampleIndex] || { x: 0, z: 0 };
     const box = computeOrientedBox(pts, nearSample, 48, 34);
     if (box.spanLen < 7 || box.depth < 6) continue;
@@ -764,12 +778,12 @@ async function processTrack(track) {
     if (!Number.isFinite(heightM) || heightM <= 2) {
       if (Number.isFinite(levels) && levels >= 1) {
         heightM = levels * 3.4;
-      } else if (archStyle === 'modern_glass' || archStyle === 'vegas_resort') {
+      } else if (archStyle === 'modern_glass' || archStyle === 'vegas_resort' || archStyle === 'skyline_campus') {
         heightM = 18 + rand() * 34;
       } else if (archStyle === 'riviera') {
         heightM = 15 + rand() * 20;
       } else {
-        heightM = 8 + rand() * 10;
+        heightM = 9 + rand() * 10;
       }
     }
     heightM = Math.max(7, Math.min(72, heightM));
@@ -777,15 +791,15 @@ async function processTrack(track) {
   }
   rawOsmBuildings.sort((a, b) => a.dist - b.dist);
 
-  const maxBld = track.isStreet ? 170 : 68;
+  const maxBld = bldPolicy?.maxOsmBuildings ?? (track.isStreet ? 150 : 28);
   for (const b of rawOsmBuildings) {
     if (cityBuildings.length >= maxBld) break;
-    // Evita di costruire edifici dentro l'area portuale/acqua a Monaco o Yas Marina
     if (waterPolygons.some((wp) => wp.kind === 'harbor' && pointInPolygon(b.box.cx, b.box.cz, wp.points.map(([x, z]) => ({ x, z }))))) {
       continue;
     }
+    const edgeClearance = Math.max(5.0, minBldDist - 16.0);
     if (
-      isSafeBox(trackSurface, b.box.cx, b.box.cz, b.box.spanLen * 0.5, b.box.depth * 0.5, b.box.yaw, 4.5, 16.0) &&
+      isSafeBox(trackSurface, b.box.cx, b.box.cz, b.box.spanLen * 0.5, b.box.depth * 0.5, b.box.yaw, edgeClearance, 18.0) &&
       !isInsideAnyBox(b.box.cx, b.box.cz, grandstands, 4.5) &&
       !isInsideAnyBox(b.box.cx, b.box.cz, cityBuildings, 2.5)
     ) {
@@ -805,38 +819,40 @@ async function processTrack(track) {
     }
   }
 
-  // Riempimento architettonico coerente per piste con pochi building OSM (es. Monaco/Vegas/Melbourne/circuiti collinari)
-  const desiredBuildings = track.isStreet
-    ? 110
-    : (archStyle === 'modern_glass' ? 42 : 24);
+  // Riempimento urbano continuo SOLO per circuiti cittadini / orizzonti urbani espliciti (zero casette nei boschi/deserto)
+  const desiredBuildings = bldPolicy?.allowProceduralPerimeter
+    ? track.isStreet
+      ? 110
+      : Math.min(maxBld, 46)
+    : 0;
   if (cityBuildings.length < desiredBuildings) {
     const N = trackSurface.sampleCount;
-    const stepB = Math.max(6, Math.floor(N / (track.isStreet ? 95 : 55)));
+    const stepB = Math.max(6, Math.floor(N / (track.isStreet ? 95 : 42)));
+    const urbanDistBase = bldPolicy?.urbanMinDistM ?? (track.isStreet ? 22 : 95);
     for (let i = 0; i < N && cityBuildings.length < desiredBuildings; i += stepB) {
       const s = trackSurface.samples[i];
       for (const side of [1, -1]) {
         if (cityBuildings.length >= desiredBuildings) break;
-        if (!track.isStreet && rand() > 0.5) continue;
+        if (!track.isStreet && rand() > 0.45) continue;
         const localBar = side > 0 ? (s.leftBarrierOffset ?? trackSurface.barrierHalfWidth) : (s.rightBarrierOffset ?? trackSurface.barrierHalfWidth);
-        const w = track.isStreet ? 15 + rand() * 14 : 12 + rand() * 12;
-        const d = track.isStreet ? 13 + rand() * 11 : 10 + rand() * 10;
+        const w = track.isStreet ? 15 + rand() * 14 : 18 + rand() * 14;
+        const d = track.isStreet ? 13 + rand() * 11 : 14 + rand() * 10;
         const h = archStyle === 'vegas_resort'
           ? 24 + rand() * 44
-          : archStyle === 'modern_glass'
+          : archStyle === 'modern_glass' || archStyle === 'skyline_campus'
             ? 20 + rand() * 38
             : archStyle === 'riviera'
               ? 16 + rand() * 22
-              : 8 + rand() * 9;
-        const distOut = localBar + (track.isStreet ? 22 : 52) + rand() * 44;
+              : 10 + rand() * 10;
+        const distOut = localBar + urbanDistBase + rand() * (track.isStreet ? 44 : 60);
         const bx = s.x + s.nx * side * distOut + s.tx * (rand() - 0.5) * 6;
         const bz = s.z + s.nz * side * distOut + s.tz * (rand() - 0.5) * 6;
-        // A Monaco non piazzare edifici artificiali nel mare/porto (z > 40 lato acqua)
         if (track.id === 'monaco_2026' && waterPolygons.some((wp) => pointInPolygon(bx, bz, wp.points.map(([x, z]) => ({ x, z }))))) {
           continue;
         }
         const yaw = Math.atan2(-side * s.nx, -side * s.nz);
         if (
-          isSafeBox(trackSurface, bx, bz, w * 0.5, d * 0.5, yaw, 5.0, 18.0) &&
+          isSafeBox(trackSurface, bx, bz, w * 0.5, d * 0.5, yaw, track.isStreet ? 5.0 : 28.0, 20.0) &&
           !isInsideAnyBox(bx, bz, grandstands, 5.5) &&
           !isInsideAnyBox(bx, bz, cityBuildings, 4.0)
         ) {
@@ -858,18 +874,10 @@ async function processTrack(track) {
     }
   }
 
-  // 4. Alberi reali + boschi reali OSM + macchie boschive naturali (0 griglie artificiali, 0 collisioni pit lane!)
+  // 4. Alberi reali + boschi reali OSM + macchie boschive fitte guidate da vegetationPolicy
   const isStreetTrack = Boolean(track.isStreet);
-  const treeCap = isStreetTrack
-    ? 145
-    : vegProfile === 'park'
-      ? 1650
-      : vegProfile === 'tropical'
-        ? 540
-        : vegProfile === 'urban'
-          ? 175
-          : 65;
-  const treeClearance = vegProfile === 'urban' || vegProfile === 'desert' ? 10.5 : 8.2;
+  const treeCap = vegPolicy?.targetTreeCount ?? (isStreetTrack ? 180 : 1800);
+  const treeClearance = vegProfile === 'urban' || vegProfile === 'desert' ? 9.5 : 7.6;
   const candidateTrees = [];
 
   for (const el of elements) {
@@ -909,7 +917,7 @@ async function processTrack(track) {
   }
 
   for (const gp of greenPolys) {
-    const step = gp.isForest ? 12 : 16;
+    const step = gp.isForest ? 8.5 : 12;
     for (let gx = gp.minX; gx <= gp.maxX; gx += step) {
       for (let gz = gp.minZ; gz <= gp.maxZ; gz += step) {
         const jx = gx + (rand() - 0.5) * step * 0.85;
@@ -920,24 +928,26 @@ async function processTrack(track) {
     }
   }
 
-  // Macchie boschive naturali lungo il perimetro verde (clustered organic groves, non anelli rigidi)
-  if (vegProfile !== 'desert') {
+  // Macchie boschive fitte lungo il perimetro verde rispettando zone aperte reali
+  if (vegProfile !== 'desert' && vegProfile !== 'coastal_dunes') {
     const samples = trackSurface.samples;
     const N = trackSurface.sampleCount;
-    const nearBands = vegProfile === 'urban' ? [14, 30] : [13, 28, 48];
-    const farBands = vegProfile === 'park' ? [72, 108, 152, 205, 265] : vegProfile === 'tropical' ? [76, 118] : [];
-    const stepIdx = Math.max(4, Math.floor(N / 135));
+    const nearBands = vegProfile === 'urban' ? [14, 30] : [10, 22, 38];
+    const farBands = vegProfile === 'park' ? [60, 95, 138, 188, 240] : vegProfile === 'tropical' ? [68, 112] : [];
+    const stepIdx = Math.max(3, Math.floor(N / 220));
 
     for (let i = 0; i < N; i += stepIdx) {
       const s = samples[i];
+      const frac = i / N;
       for (const side of [1, -1]) {
+        if (isOpenCorridorAt(sceneryProfile, frac, side)) continue;
         const localBar = side > 0 ? (s.leftBarrierOffset ?? trackSurface.barrierHalfWidth) : (s.rightBarrierOffset ?? trackSurface.barrierHalfWidth);
         for (const bandDist of nearBands) {
           if (vegProfile === 'urban' && rand() > 0.55) continue;
-          const distOut = localBar + bandDist + (rand() - 0.5) * 9.0;
-          const tx = s.x + s.nx * side * distOut + s.tx * (rand() - 0.5) * 10.0;
-          const tz = s.z + s.nz * side * distOut + s.tz * (rand() - 0.5) * 10.0;
-          candidateTrees.push({ x: tx, z: tz, priority: 4 });
+          const distOut = localBar + bandDist + (rand() - 0.5) * 6.5;
+          const tx = s.x + s.nx * side * distOut + s.tx * (rand() - 0.5) * 7.5;
+          const tz = s.z + s.nz * side * distOut + s.tz * (rand() - 0.5) * 7.5;
+          candidateTrees.push({ x: tx, z: tz, priority: 3 });
         }
         for (const bandDist of farBands) {
           // Raggruppa 2-3 alberi in boschetto naturale invece di punti isolati
@@ -1007,22 +1017,21 @@ async function processTrack(track) {
 
   const paddockUnits = [];
   if (trackSurface.pitLane?.garages?.length) {
-    const pitSide = trackSurface.pitLane.sideSign ?? 1;
     const garages = trackSurface.pitLane.garages;
     for (let gIdx = 0; gIdx < garages.length; gIdx++) {
       const g = garages[gIdx];
-      const pos = g.pitStopPos;
-      if (!pos) continue;
-      const px = pos.x + pos.nx * pitSide * 26;
-      const pz = pos.z + pos.nz * pitSide * 26;
-      const yaw = Math.atan2(pos.tx, pos.tz);
+      const base = g.backPos || g.pitStopPos;
+      if (!base || !Number.isFinite(g.outX) || !Number.isFinite(g.outZ)) continue;
+      const px = base.x + g.outX * 22.0;
+      const pz = base.z + g.outZ * 22.0;
+      const yaw = Math.atan2(-g.outX, -g.outZ);
       if (
-        isSafeBox(trackSurface, px, pz, 7.0, 4.5, yaw, 3.0, 12.0) &&
+        isSafeBox(trackSurface, px, pz, 7.0, 4.5, yaw, 3.0, 6.0) &&
         !isInsideAnyBox(px, pz, grandstands, 3.0)
       ) {
         paddockUnits.push({
           x: Number(px.toFixed(2)),
-          y: Number((pos.y ?? 0).toFixed(2)),
+          y: Number((base.y ?? 0).toFixed(2)),
           z: Number(pz.toFixed(2)),
           yaw: Number(yaw.toFixed(4)),
           w: 13.5,

@@ -301,6 +301,7 @@ export class GarageScene3D {
 
     const rimLight = new THREE.DirectionalLight(0xe2e8f0, 0.65);
     rimLight.position.set(-4.8, 4.8, 4.6);
+    this._rimLight = rimLight;
     this._studioBaseGroup.add(rimLight);
   }
 
@@ -605,8 +606,8 @@ export class GarageScene3D {
       this.autoRotate = false;
       if (isTeamMode) {
         this._orbitAngle = 0.56;
-        this._orbitPitch = 0.22;
-        this._orbitRadius = 5.75;
+        this._orbitPitch = 0.23;
+        this._orbitRadius = 6.25;
       } else if (nextMode === 'vehicle') {
         this._orbitAngle = 0.54;
         this._orbitPitch = 0.21;
@@ -638,8 +639,8 @@ export class GarageScene3D {
       this._orbitRadius = 6.35;
     } else if (this.viewMode === 'team') {
       this._orbitAngle = 0.56;
-      this._orbitPitch = 0.22;
-      this._orbitRadius = 5.75;
+      this._orbitPitch = 0.23;
+      this._orbitRadius = 6.25;
     } else {
       this._orbitAngle = 0.64;
       this._orbitPitch = 0.24;
@@ -685,6 +686,23 @@ export class GarageScene3D {
       const heroShift = -Math.min(1.05, this._orbitRadius * 0.165);
       targetPos.copy(_GS_BASE_POS).addScaledVector(_GS_RIGHT, heroShift);
       targetLook.copy(_GS_BASE_LOOK).addScaledVector(_GS_RIGHT, heroShift);
+    } else if (this.viewMode === 'team') {
+      if (this.autoRotate) {
+        this._orbitAngle += dt * 0.42;
+      }
+      const cosPitch = Math.cos(this._orbitPitch);
+      _GS_BASE_POS.set(
+        Math.sin(this._orbitAngle) * cosPitch * this._orbitRadius,
+        Math.sin(this._orbitPitch) * this._orbitRadius + 0.34,
+        Math.cos(this._orbitAngle) * cosPitch * this._orbitRadius
+      );
+      _GS_BASE_LOOK.set(0, 0.30, 0.04);
+      _GS_FWD.subVectors(_GS_BASE_LOOK, _GS_BASE_POS).normalize();
+      _GS_RIGHT.crossVectors(_GS_FWD, _GS_UP).normalize();
+      // Sposta la camera a sinistra (-_GS_RIGHT) così la monoposto è centrata nello spazio aperto a destra accanto alle foto piloti
+      const teamRightShift = -Math.min(1.62, this._orbitRadius * 0.235);
+      targetPos.copy(_GS_BASE_POS).addScaledVector(_GS_RIGHT, teamRightShift);
+      targetLook.copy(_GS_BASE_LOOK).addScaledVector(_GS_RIGHT, teamRightShift);
     } else if (this.autoRotate) {
       this._orbitAngle += dt * 0.45;
       const cosPitch = Math.cos(this._orbitPitch);
@@ -694,14 +712,14 @@ export class GarageScene3D {
         Math.cos(this._orbitAngle) * cosPitch * this._orbitRadius
       );
       targetLook.set(0, 0.42, 0);
-    } else if (this._userOrbitActive || this.viewMode === 'team') {
+    } else if (this._userOrbitActive) {
       const cosPitch = Math.cos(this._orbitPitch);
       targetPos.set(
         Math.sin(this._orbitAngle) * cosPitch * this._orbitRadius,
         Math.sin(this._orbitPitch) * this._orbitRadius + 0.32,
         Math.cos(this._orbitAngle) * cosPitch * this._orbitRadius
       );
-      targetLook.set(0, this.viewMode === 'team' ? 0.34 : 0.25, 0);
+      targetLook.set(0, 0.25, 0);
     } else {
       targetPos.set(4.95, 1.98, 5.1);
       targetLook.set(-0.18, 0.5, 0.02);
@@ -717,21 +735,41 @@ export class GarageScene3D {
 
   setQuality(qualityCfg) {
     const wantReflector = Boolean(qualityCfg?.garageReflector ?? true);
+    const vis = qualityCfg?.visual || {};
     if (this._mirror) {
       this._mirror.visible = wantReflector;
+      const mirrorSize = Math.max(256, Math.min(1024, Math.round(qualityCfg?.garageReflectorSize || 384)));
+      const rt = this._mirror.getRenderTarget?.();
+      if (rt && (rt.width !== mirrorSize || rt.height !== mirrorSize)) {
+        rt.setSize(mirrorSize, mirrorSize);
+      }
     }
     if (this._floorMat) {
-      this._floorMat.opacity = wantReflector ? 0.82 : 0.96;
+      const qid = qualityCfg?.id || 'high';
+      this._floorMat.opacity = wantReflector ? (qid === 'ultra' ? 0.74 : 0.84) : 0.97;
+      this._floorMat.roughness = qid === 'ultra' ? 0.09 : qid === 'high' ? 0.14 : 0.42;
+      this._floorMat.needsUpdate = true;
     }
-    if (this._keySpot?.shadow) {
-      const shadowSize = Math.max(512, Math.min(2048, qualityCfg?.garageShadowMapSize || 1024));
-      if (this._keySpot.shadow.mapSize.x !== shadowSize || this._keySpot.shadow.mapSize.y !== shadowSize) {
-        this._keySpot.shadow.mapSize.set(shadowSize, shadowSize);
-        if (this._keySpot.shadow.map) {
-          this._keySpot.shadow.map.dispose();
-          this._keySpot.shadow.map = null;
+    if (this._keySpot) {
+      const sunScale = vis.sunScale ?? 1.0;
+      this._keySpot.intensity = 42 * sunScale;
+      if (this._keySpot.shadow) {
+        const shadowSize = Math.max(512, Math.min(2048, qualityCfg?.garageShadowMapSize || 1024));
+        if (this._keySpot.shadow.mapSize.x !== shadowSize || this._keySpot.shadow.mapSize.y !== shadowSize) {
+          this._keySpot.shadow.mapSize.set(shadowSize, shadowSize);
+          if (this._keySpot.shadow.map) {
+            this._keySpot.shadow.map.dispose();
+            this._keySpot.shadow.map = null;
+          }
         }
       }
+    }
+    if (this._rimLight) {
+      this._rimLight.intensity = 0.65 * (vis.envScale ?? 1.0);
+    }
+    if (this.padBorderMat) {
+      const glowMul = (vis.bloomScale ?? 1.0) > 1.3 ? 1.55 : (vis.bloomScale ?? 1.0) > 0.5 ? 1.0 : 0.65;
+      this.padBorderMat.emissiveIntensity = 0.58 * glowMul;
     }
     this.requestShadowRefresh(4);
   }

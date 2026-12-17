@@ -115,12 +115,14 @@ function formatTimerMMSS(seconds) {
 export class HudOverlay {
   constructor(options = {}) {
     this.onCareerRaceFinished = options.onCareerRaceFinished || null;
+    this.onSessionRaceFinished = options.onSessionRaceFinished || null;
     this.onFinishModalClose = options.onFinishModalClose || null;
     this.onQualiModalClose = options.onQualiModalClose || null;
     this.onTrackRecordUpdated = options.onTrackRecordUpdated || null;
     this.modalManager = options.modalManager || new ModalManager();
     this._roomCode = '';
     this._roomRole = 'offline';
+    this._sessionStatGrantedKey = '';
 
     this.trackNameEl = document.getElementById('track-name');
     this.cameraLabelEl = document.getElementById('camera-label');
@@ -1138,26 +1140,37 @@ export class HudOverlay {
 
     if (race.status !== 'finished') {
       this._finishDismissed = false;
+      this._sessionStatGrantedKey = '';
       if (this._finishShown) {
         this.hideRaceFinish();
       }
     }
 
-    // Salva il risultato Carriera indipendentemente dalla visibilità/chiusura della modale
-    if (
-      race.status === 'finished' &&
-      Boolean(worldState.sessionConfig?.isCareer && race.mode === 'race') &&
-      !worldState.careerRewardGranted &&
-      this.onCareerRaceFinished
-    ) {
+    // Salva il risultato Carriera o Statistiche Sessione Personale (1 volta per sessione finita)
+    if (race.status === 'finished') {
       const finishPlayerCar = worldState.getCar(localPlayerId);
-      if (finishPlayerCar) {
+      if (
+        Boolean(worldState.sessionConfig?.isCareer && race.mode === 'race') &&
+        !worldState.careerRewardGranted &&
+        this.onCareerRaceFinished &&
+        finishPlayerCar
+      ) {
         const res = this.onCareerRaceFinished(worldState, finishPlayerCar);
         if (res?.reward) {
           worldState.careerRewardGranted = true;
           worldState.lastCareerReward = res.reward;
         }
         worldState._lastCareerFinishMeta = res || null;
+      } else if (
+        !worldState.sessionConfig?.isCareer &&
+        finishPlayerCar &&
+        this.onSessionRaceFinished
+      ) {
+        const finishKey = `${worldState.sessionConfig?.trackId || ''}:${race.mode}:${race.totalLaps ?? 0}:${this._roomCode}`;
+        if (this._sessionStatGrantedKey !== finishKey) {
+          this._sessionStatGrantedKey = finishKey;
+          this.onSessionRaceFinished(worldState, finishPlayerCar);
+        }
       }
     }
 

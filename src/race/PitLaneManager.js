@@ -932,7 +932,7 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
     }
   }
 
-  // 7. Semaforo di Uscita Pit Lane (Qualifiche): coda automatica a ~2m + rilascio 1 vettura ogni 10.0s
+  // 7. Semaforo di Uscita Pit Lane (Qualifiche): coda automatica a ~2m + rilascio 1 vettura ogni 3.0s
   const gateS = pitLane.speedEndM - 2.0;
   let exitWaitS = 0;
   if (isQualiRunning) {
@@ -941,19 +941,33 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
     exitWaitS = Math.max(0, PIT_EXIT_GATE_INTERVAL_S - elapsedSinceExit);
 
     const queue = [];
+    const activeExitCars = [];
     for (const car of Object.values(worldState.cars)) {
-      if (car.pitState !== 'PIT_EXIT_LANE' || car.pitExitCleared) continue;
+      if (car.pitState !== 'PIT_EXIT_LANE') continue;
       const pq = queryPitLane(pitLane, car.x, car.z, car.teamId, car.y ?? null);
-      if (pq.inPitLane && pq.sMeters <= pitLane.speedEndM + 4.0) {
-        queue.push({ car, sMeters: pq.sMeters });
+      if (pq.inPitLane && pq.sMeters <= pitLane.speedEndM + 14.0) {
+        activeExitCars.push({ car, sMeters: pq.sMeters });
+        if (!car.pitExitCleared && pq.sMeters <= pitLane.speedEndM + 4.0) {
+          queue.push({ car, sMeters: pq.sMeters });
+        }
       }
     }
     queue.sort((a, b) => b.sMeters - a.sMeters);
+    activeExitCars.sort((a, b) => a.sMeters - b.sMeters);
 
     // Rilascia la vettura di testa al semaforo di uscita pit lane se sono passati >= 3.0s dall'ultima uscita
+    // e nessuna vettura appena rilasciata sta ancora occupando la soglia davanti al semaforo
     if (queue.length > 0) {
       const lead = queue[0];
-      if (lead.sMeters >= gateS - 9.5 && exitWaitS <= 1e-4) {
+      const clearedCarBlockingGate = activeExitCars.some(
+        (other) =>
+          other.car.id !== lead.car.id &&
+          other.car.pitExitCleared &&
+          other.sMeters >= lead.sMeters &&
+          other.sMeters - lead.sMeters < PIT_QUEUE_CENTER_SPACING_M + 1.5 &&
+          Math.abs(other.car.forwardSpeed ?? 0) < 4.5
+      );
+      if (lead.sMeters >= gateS - 9.5 && exitWaitS <= 1e-4 && !clearedCarBlockingGate) {
         lead.car.pitExitQueueStallTimer = 0;
         const wasAutoQueued = Boolean(lead.car.pitQueueAutoActive);
         lead.car.pitExitCleared = true;
@@ -973,11 +987,12 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
         exitWaitS = PIT_EXIT_GATE_INTERVAL_S;
       } else if (
         exitWaitS <= 1e-4 &&
+        !clearedCarBlockingGate &&
         lead.sMeters < gateS - 9.5 &&
         Math.abs(lead.car.forwardSpeed ?? 0) < 0.8
       ) {
         lead.car.pitExitQueueStallTimer = (lead.car.pitExitQueueStallTimer ?? 0) + dt;
-        if (lead.car.pitExitQueueStallTimer >= 5.0) {
+        if (lead.car.pitExitQueueStallTimer >= 3.0) {
           lead.car.pitExitQueueStallTimer = 0;
           lead.car.pitExitCleared = true;
           lead.car.pitExitGateHold = false;
@@ -985,24 +1000,29 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
           lead.car.pitQueuePosition = 0;
           lead.car.pitQueueAutoActive = false;
           lead.car.pitControlsLocked = false;
-          if (lead.car.isBot) {
+          if (!lead.car.isBot) {
+            lead.car.pitExitAutoLaunch = true;
+          } else {
             const nudgeSample = findPitSampleAtS(
               pitLane,
-              Math.min(pitLane.exitEndM, lead.sMeters + 2.0)
+              Math.min(pitLane.exitEndM, Math.max(lead.sMeters + 3.0, gateS - 1.5))
             );
             if (nudgeSample) {
               lead.car.x = nudgeSample.x;
               lead.car.z = nudgeSample.z;
               lead.car.y = nudgeSample.y ?? lead.car.y ?? 0;
               lead.car.heading = Math.atan2(nudgeSample.tx, nudgeSample.tz);
-              lead.car.vx = nudgeSample.tx * 6.0;
-              lead.car.vz = nudgeSample.tz * 6.0;
-              lead.car.forwardSpeed = 6.0;
+              lead.car.vx = nudgeSample.tx * 8.0;
+              lead.car.vz = nudgeSample.tz * 8.0;
+              lead.car.forwardSpeed = 8.0;
               lead.car.lateralSpeed = 0;
-              lead.car.speed = 6.0;
+              lead.car.speed = 8.0;
             }
           }
+          worldState.pitLaneState.lastPitExitTime = worldState.elapsedTime ?? 0;
+          worldState.pitLaneState.lastExitedCarId = lead.car.id;
           queue.shift();
+          exitWaitS = PIT_EXIT_GATE_INTERVAL_S;
         }
       } else {
         lead.car.pitExitQueueStallTimer = 0;
@@ -1017,8 +1037,21 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
       car.pitQueuePosition = i + 1;
       const distToGate = gateS - entry.sMeters;
 
-      if (i === 0) {
-        // Prima vettura in coda davanti al semaforo rosso (attesa 10s)
+      // Verifica eventuale vettura fisica appena davanti (anche già rilasciata ma lenta davanti al semaforo)
+      let physicalAhead = null;
+      for (let a = 0; a < activeExitCars.length; a++) {
+        const cand = activeExitCars[a];
+        if (cand.car.id !== car.id && cand.sMeters > entry.sMeters + 0.5) {
+          physicalAhead = cand;
+          break;
+        }
+      }
+      if (i > 0 && (!physicalAhead || queue[i - 1].sMeters < physicalAhead.sMeters)) {
+        physicalAhead = queue[i - 1];
+      }
+
+      if (i === 0 && !physicalAhead) {
+        // Prima vettura in coda davanti al semaforo rosso (attesa 3s)
         if (!car.isBot) {
           const shouldAutoGate =
             car.pitQueueAutoActive || (exitWaitS > 0.05 && distToGate <= PIT_QUEUE_AUTO_ENGAGE_DIST_M);
@@ -1038,7 +1071,7 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
         }
       } else {
         // Vettura accodata dietro a un'altra auto: stop automatico a ~2.0 m muso-alettone (7.32 m centro-centro)
-        const aheadS = queue[i - 1].sMeters;
+        const aheadS = physicalAhead ? physicalAhead.sMeters : queue[i - 1].sMeters;
         const stopS = Math.min(gateS, aheadS - PIT_QUEUE_CENTER_SPACING_M);
         const distToStop = stopS - entry.sMeters;
 

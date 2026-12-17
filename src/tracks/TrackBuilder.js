@@ -147,34 +147,70 @@ function createGrassTexture(repeatX, repeatY, baseColor = '#2d5a27', altColor = 
 
 function createBarrierTexture(repeatX, maxAnisotropy = 16, visualStyle = null) {
   if (typeof document === 'undefined') return null;
+  const sponsors =
+    Array.isArray(visualStyle?.barrierSponsors) && visualStyle.barrierSponsors.length > 0
+      ? visualStyle.barrierSponsors
+      : null;
+  const panelCount = sponsors ? 4 : 1;
+  const panelW = 512;
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
+  canvas.width = panelCount * panelW;
   canvas.height = 192;
   const ctx = canvas.getContext('2d');
 
-  // Guardrail / barriera New Jersey FIA con fascia branding circuito nitida
-  ctx.fillStyle = visualStyle?.barrierAccent || '#1e293b';
-  ctx.fillRect(0, 0, 1024, 192);
+  if (!sponsors) {
+    ctx.fillStyle = visualStyle?.barrierAccent || '#1e293b';
+    ctx.fillRect(0, 0, canvas.width, 192);
+    ctx.fillStyle = '#7b8491';
+    ctx.fillRect(0, 132, canvas.width, 60);
+    ctx.fillStyle = '#5f6773';
+    ctx.fillRect(0, 126, canvas.width, 8);
+    ctx.fillStyle = '#b91c1c';
+    ctx.fillRect(0, 0, canvas.width * 0.5, 34);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(canvas.width * 0.5, 0, canvas.width * 0.5, 34);
+    const brand = String(visualStyle?.barrierBrand || 'FORMULA 1  •  2026').toUpperCase();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.90)';
+    ctx.font = '900 34px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(brand, canvas.width * 0.5, 82, canvas.width - 40);
+  } else {
+    for (let p = 0; p < panelCount; p++) {
+      const sp = sponsors[p % sponsors.length];
+      const x0 = p * panelW;
+      ctx.fillStyle = sp.bg || visualStyle?.barrierAccent || '#1e293b';
+      ctx.fillRect(x0, 34, panelW, 92);
 
-  // Fascia inferiore in cemento sagomato
-  ctx.fillStyle = '#7b8491';
-  ctx.fillRect(0, 132, 1024, 60);
-  ctx.fillStyle = '#5f6773';
-  ctx.fillRect(0, 126, 1024, 8);
+      // Banda accento verticale sponsor
+      ctx.fillStyle = sp.accent || '#dc2626';
+      ctx.fillRect(x0, 34, 16, 92);
+      ctx.fillRect(x0 + panelW - 10, 34, 6, 92);
 
-  // Fascia superiore bianco-rossa FIA
-  ctx.fillStyle = '#b91c1c';
-  ctx.fillRect(0, 0, 512, 34);
-  ctx.fillStyle = '#e2e8f0';
-  ctx.fillRect(512, 0, 512, 34);
+      // Separatore netto tra pannelli
+      ctx.fillStyle = '#090d16';
+      ctx.fillRect(x0 + panelW - 4, 34, 4, 92);
 
-  // Pannello sponsor circuito al centro
-  const brand = String(visualStyle?.barrierBrand || 'FORMULA 1  •  2026').toUpperCase();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.90)';
-  ctx.font = '900 34px Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(brand, 512, 82, 940);
+      // Fascia superiore bianco-rossa FIA
+      ctx.fillStyle = p % 2 === 0 ? '#b91c1c' : '#e2e8f0';
+      ctx.fillRect(x0, 0, panelW * 0.5, 32);
+      ctx.fillStyle = p % 2 === 0 ? '#e2e8f0' : '#b91c1c';
+      ctx.fillRect(x0 + panelW * 0.5, 0, panelW * 0.5, 32);
+
+      // Fascia inferiore in cemento sagomato
+      ctx.fillStyle = '#7b8491';
+      ctx.fillRect(x0, 132, panelW, 60);
+      ctx.fillStyle = '#5f6773';
+      ctx.fillRect(x0, 126, panelW, 8);
+
+      // Testo sponsor ad alto contrasto
+      ctx.fillStyle = sp.fg || '#f8fafc';
+      ctx.font = '900 40px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(sp.label || 'FORMULA 1').toUpperCase(), x0 + panelW * 0.5, 81, panelW - 54);
+    }
+  }
 
   const texture = new THREE.CanvasTexture(canvas);
   return configureTrackTexture(texture, maxAnisotropy, {
@@ -979,7 +1015,8 @@ function buildBarrierGeometry(
   const indices = [];
 
   const totalSamples = count;
-  // 5 vertici per sezione: innerBase(0), innerShoulder(1), innerTop(2), outerTop(3), outerBase(4)
+  // 7 vertici per sezione: innerSkirt(0), innerFoot(1), innerShoulder(2), innerTop(3), outerTop(4), outerBase(5), outerSkirt(6)
+  // Le gonne verticali scendono fino a baseY - 0.90 per evitare fessure visive dove il terreno è scavato sotto la strada
   for (let i = 0; i <= count; i++) {
     const s = samples[i % count];
     const u = sideSign > 0 ? i / totalSamples : 1 - (i / totalSamples);
@@ -991,6 +1028,7 @@ function buildBarrierGeometry(
     const innerOffset = sideSign * baseOffset;
     const outerOffset = sideSign * (baseOffset + thickness);
     const baseY = s.y ?? 0;
+    const skirtY = baseY - 0.90;
 
     const fx = s.x + s.nx * footOffset;
     const fz = s.z + s.nz * footOffset;
@@ -999,22 +1037,26 @@ function buildBarrierGeometry(
     const ox = s.x + s.nx * outerOffset;
     const oz = s.z + s.nz * outerOffset;
 
-    positions.push(fx, baseY, fz);                   // 0: inner foot (New Jersey flare)
-    positions.push(ix, baseY + 0.34, iz);            // 1: inner shoulder
-    positions.push(ix, baseY + height, iz);          // 2: inner top
-    positions.push(ox, baseY + height, oz);          // 3: outer top
-    positions.push(ox, baseY, oz);                   // 4: outer bottom
+    positions.push(fx, skirtY, fz);                 // 0: inner foundation skirt
+    positions.push(fx, baseY, fz);                  // 1: inner foot (New Jersey flare)
+    positions.push(ix, baseY + 0.34, iz);           // 2: inner shoulder
+    positions.push(ix, baseY + height, iz);         // 3: inner top
+    positions.push(ox, baseY + height, oz);         // 4: outer top
+    positions.push(ox, baseY, oz);                  // 5: outer bottom
+    positions.push(ox, skirtY, oz);                 // 6: outer foundation skirt
 
+    uvs.push(u, 0.0);
     uvs.push(u, 0.0);
     uvs.push(u, 0.29);
     uvs.push(u, 1.0);
     uvs.push(u, 1.0);
     uvs.push(u, 0.0);
+    uvs.push(u, 0.0);
 
     if (i < count && (!skipSegmentFn || !skipSegmentFn(i))) {
-      const b = i * 5;
-      const n = b + 5;
-      for (let k = 0; k < 4; k++) {
+      const b = i * 7;
+      const n = b + 7;
+      for (let k = 0; k < 6; k++) {
         indices.push(b + k, b + k + 1, n + k);
         indices.push(b + k + 1, n + k + 1, n + k);
       }
@@ -1050,7 +1092,12 @@ function addDistantHorizonHills(group, biome, centerX, centerZ, bounds, groundMa
   const maxHeight = isMonaco ? 145 : isDesert ? 28 : 68;
   const positions = [];
   const uvs = [];
+  const colors = [];
   const indices = [];
+  const isWoodlandHills = !isMonaco && !isDesert && biome?.vegetationProfile !== 'coastal_dunes';
+  const hillBaseR = isWoodlandHills ? 0.56 : biome?.vegetationProfile === 'coastal_dunes' ? 0.88 : 0.92;
+  const hillBaseG = isWoodlandHills ? 0.62 : biome?.vegetationProfile === 'coastal_dunes' ? 0.85 : 0.90;
+  const hillBaseB = isWoodlandHills ? 0.50 : biome?.vegetationProfile === 'coastal_dunes' ? 0.78 : 0.86;
 
   for (let r = 0; r <= segRad; r++) {
     const tRad = r / segRad;
@@ -1081,6 +1128,8 @@ function addDistantHorizonHills(group, biome, centerX, centerZ, bounds, groundMa
 
       positions.push(x, y, z);
       uvs.push((a / segAz) * 18, tRad * 3);
+      const ridgeShade = isWoodlandHills ? 1.0 - 0.14 * radEnvelope : 1.0 - 0.06 * radEnvelope;
+      colors.push(hillBaseR * ridgeShade, hillBaseG * ridgeShade, hillBaseB * ridgeShade);
     }
   }
 
@@ -1099,6 +1148,7 @@ function addDistantHorizonHills(group, biome, centerX, centerZ, bounds, groundMa
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
 
@@ -1185,30 +1235,33 @@ function buildOpenPitWallGeometry(
     const inOff = innerFn(s, i);
     const outOff = outerFn(s, i);
     const baseY = s.y ?? 0;
+    const skirtY = baseY - 0.85;
     const u = (sideSign > 0 ? 1 : -1) * (s.pitArcDist / Math.max(1e-3, uDivisor));
 
     const [ix, iz] = getPitSampleWorldXZ(s, sideSign, inOff);
     const [ox, oz] = getPitSampleWorldXZ(s, sideSign, outOff);
 
-    positions.push(ix, baseY, iz);          // 0: inner bottom
-    positions.push(ix, baseY + height, iz); // 1: inner top
-    positions.push(ox, baseY + height, oz); // 2: outer top
-    positions.push(ox, baseY, oz);          // 3: outer bottom
+    positions.push(ix, skirtY, iz);         // 0: inner foundation skirt
+    positions.push(ix, baseY, iz);          // 1: inner bottom
+    positions.push(ix, baseY + height, iz); // 2: inner top
+    positions.push(ox, baseY + height, oz); // 3: outer top
+    positions.push(ox, baseY, oz);          // 4: outer bottom
+    positions.push(ox, skirtY, oz);         // 5: outer foundation skirt
 
+    uvs.push(u, 0);
     uvs.push(u, 0);
     uvs.push(u, 1);
     uvs.push(u, 1);
+    uvs.push(u, 0);
     uvs.push(u, 0);
 
     if (i < count - 1 && (!filterSegFn || filterSegFn(s, pitSamples[i + 1], i))) {
-      const b = i * 4;
-      const n = b + 4;
-      indices.push(b + 0, b + 1, n + 0);
-      indices.push(b + 1, n + 1, n + 0);
-      indices.push(b + 1, b + 2, n + 1);
-      indices.push(b + 2, n + 2, n + 1);
-      indices.push(b + 2, b + 3, n + 2);
-      indices.push(b + 3, n + 3, n + 2);
+      const b = i * 6;
+      const n = b + 6;
+      for (let k = 0; k < 5; k++) {
+        indices.push(b + k, b + k + 1, n + k);
+        indices.push(b + k + 1, n + k + 1, n + k);
+      }
     }
   }
 
@@ -1246,6 +1299,7 @@ function buildPitLaneMeshGroup(trackSurface, biome, sharedBarrierMat, maxAnisotr
     specularIntensity: 0.18,
     diffuseRoughness: 0.5,
     envMapIntensity: 0.14,
+    side: THREE.DoubleSide,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
@@ -1260,9 +1314,9 @@ function buildPitLaneMeshGroup(trackSurface, biome, sharedBarrierMat, maxAnisotr
       s.zone === 'speed_zone'
         ? s.pitWallOuter - 0.1
         : s.isCustomExitSpline
-          ? s.innerEdge - (s.inTunnel ? 0.12 : 0.05)
-          : Math.max(s.trackHalfWidth - 0.25, s.innerEdge),
-    (s) => (s.zone === 'speed_zone' ? s.garageFront + 0.35 : s.outerEdge + 0.2),
+          ? s.innerEdge - (s.inTunnel ? 0.12 : 0.25)
+          : Math.max(s.trackHalfWidth - 0.35, s.innerEdge - 0.25),
+    (s) => (s.zone === 'speed_zone' ? s.garageFront + 0.45 : s.outerEdge + 0.45),
     0.022,
     { uTileMeters: 6.0, vTileMeters: 8.0 }
   );
@@ -1844,7 +1898,8 @@ function sculptGrassGeometry(
   planeWidth,
   planeHeight,
   segs = 280,
-  waterEnv = null
+  waterEnv = null,
+  biome = null
 ) {
   const posAttr = grassGeo.getAttribute('position');
   if (!posAttr) return;
@@ -1854,6 +1909,12 @@ function sculptGrassGeometry(
   const isOverpass = computeOverpassMask(samples);
   const step = Math.max(1, Math.floor(sampleCount / 1200));
   const cols = segs + 1;
+  const vertColors = new Float32Array(posAttr.count * 3);
+  const vegProfile = biome?.vegetationProfile || 'park';
+  const isWoodlandGround =
+    biome?.biomeId === 'european_park' || vegProfile === 'park' || vegProfile === 'texas_scrub';
+  const isCoastalDunes = vegProfile === 'coastal_dunes';
+  const isDesertGround = biome?.biomeId === 'desert_night';
 
   const validWaterPolys = filterValidWaterPolygons(waterEnv, trackSurface).map((poly) => {
     const pts = poly.points;
@@ -1940,6 +2001,32 @@ function sculptGrassGeometry(
     }
 
     posAttr.setY(i, y);
+
+    // Shading naturale sottobosco / colline / dune tramite vertex color (senza modificare alcuna quota Y)
+    let cr = 1.0;
+    let cg = 1.0;
+    let cb = 1.0;
+    if (isWoodlandGround) {
+      const forestMix = Math.max(0, Math.min(1, (dist - 24) / 48));
+      const slopeBoost = Math.max(0, Math.min(0.14, Math.max(0, y - roadY) * 0.012));
+      const shade = Math.min(1, forestMix + slopeBoost);
+      cr = 1.0 - shade * 0.36;
+      cg = 1.0 - shade * 0.28;
+      cb = 1.0 - shade * 0.42;
+    } else if (isCoastalDunes) {
+      const duneMix = Math.max(0, Math.min(1, (dist - 20) / 55));
+      cr = 1.0 - duneMix * 0.08;
+      cg = 1.0 - duneMix * 0.11;
+      cb = 1.0 - duneMix * 0.18;
+    } else if (isDesertGround) {
+      const sandMix = Math.max(0, Math.min(1, (dist - 28) / 80));
+      cr = 1.0 - sandMix * 0.12;
+      cg = 1.0 - sandMix * 0.14;
+      cb = 1.0 - sandMix * 0.18;
+    }
+    vertColors[i * 3] = cr;
+    vertColors[i * 3 + 1] = cg;
+    vertColors[i * 3 + 2] = cb;
   }
 
   // Passaggio matematico anti-sovrapposizione: ogni cella della griglia attraversata da asfalto/cordoli/runoff/pit
@@ -2045,6 +2132,7 @@ function sculptGrassGeometry(
   };
 
   posAttr.needsUpdate = true;
+  grassGeo.setAttribute('color', new THREE.BufferAttribute(vertColors, 3));
   grassGeo.computeVertexNormals();
 }
 
@@ -2182,7 +2270,8 @@ export function buildTrackMeshGroup(trackData, options = {}) {
     planeWidth,
     planeHeight,
     TERRAIN_SEGS,
-    cachedEnv?.water || null
+    cachedEnv?.water || null,
+    biome
   );
 
   const grassMat = new THREE.MeshStandardMaterial({
@@ -2193,6 +2282,7 @@ export function buildTrackMeshGroup(trackData, options = {}) {
       biome.groundFallbackAlt,
       maxAnisotropy
     ),
+    vertexColors: true,
     roughness: 0.96,
     metalness: 0.0,
     envMapIntensity: 0.22,
@@ -2211,14 +2301,7 @@ export function buildTrackMeshGroup(trackData, options = {}) {
 
   const isPitCorridorAt = (sideSign, i) => {
     if (!pitLane || sideSign !== pitSideSign) return false;
-    const n = samples.length;
-    for (let k = -2; k <= 2; k++) {
-      const idx = (i + k + n) % n;
-      if (pitLane.pitOpeningSkipMask?.[idx] || pitLane.mainBarrierSkipMask?.[idx]) {
-        return true;
-      }
-    }
-    return false;
+    return Boolean(pitLane.pitOpeningSkipMask?.[i] || pitLane.mainBarrierSkipMask?.[i]);
   };
 
   const computeRunoffSpan = (s, i, sideSign, barOffset) => {
@@ -2226,10 +2309,8 @@ export function buildTrackMeshGroup(trackData, options = {}) {
       return 0.04;
     }
     const hw = s.halfWidth ?? halfTrackWidth;
-    const room = Math.max(0.18, barOffset - hw);
-    if (isStreet) return room;
-    const sideHasKerb = sideSign > 0 ? (s.leftHasKerb ?? s.hasKerb) : (s.rightHasKerb ?? s.hasKerb);
-    return sideHasKerb ? room : Math.min(room, kerbWidth + 3.2);
+    // Copre sempre fino oltre il piede della barriera (zero fessure o fossati tra banchina e muretto su tutte le 24 piste)
+    return Math.max(0.24, barOffset - hw + 0.50);
   };
   const customRunoffTex = createRunoffTexture(visualStyle, maxAnisotropy);
   const runoffMat = new THREE.MeshStandardMaterial({
@@ -2238,6 +2319,7 @@ export function buildTrackMeshGroup(trackData, options = {}) {
     roughness: isStreet ? 0.90 : 0.95,
     metalness: 0.0,
     envMapIntensity: isStreet ? 0.26 : 0.22,
+    side: THREE.DoubleSide,
   });
   runoffMat.userData.hasCustomRunoffMap = Boolean(customRunoffTex);
   const runoffUvOptions = { uTileMeters: 5.0, vTileMeters: 8.0, totalLength };
@@ -2282,6 +2364,7 @@ export function buildTrackMeshGroup(trackData, options = {}) {
     specularIntensity: 0.16,
     diffuseRoughness: 0.52,
     envMapIntensity: 0.16,
+    side: THREE.DoubleSide,
   });
   asphaltMat.userData.baseTintHex = biome.asphaltTint ?? 0x9298a2;
   asphaltMat.userData.colorScale = 0.90;
@@ -2298,6 +2381,7 @@ export function buildTrackMeshGroup(trackData, options = {}) {
     roughness: 0.84,
     metalness: 0.0,
     envMapIntensity: 0.24,
+    side: THREE.DoubleSide,
   });
   const leftEdgeLineGeo = buildRibbonFromSamples(
     samples,
@@ -2417,7 +2501,9 @@ export function buildTrackMeshGroup(trackData, options = {}) {
   group.add(leftKerbMesh, rightKerbMesh);
 
   // 4. Barriere di sicurezza sagomate FIA / muretti 3D continui ai due lati con sponsor GP
-  const barrierRepeatX = Math.max(120, Math.round(totalLength / 10));
+  const barrierRepeatX = visualStyle?.barrierSponsors?.length
+    ? Math.max(36, Math.round(totalLength / 44))
+    : Math.max(120, Math.round(totalLength / 10));
   const barrierMat = new THREE.MeshPhysicalMaterial({
     map: createBarrierTexture(barrierRepeatX, maxAnisotropy, visualStyle),
     roughness: 0.82,
@@ -2623,7 +2709,8 @@ export function buildTrackMeshGroup(trackData, options = {}) {
       planeWidth,
       planeHeight,
       TERRAIN_SEGS,
-      waterEnv
+      waterEnv,
+      biome
     );
     rebuildRoadSubstructure();
     rebuildHorizonHills();

@@ -3,6 +3,8 @@
  * Node.js headless safe: accessi DOM / localStorage protetti da guard.
  */
 
+import { getScopedStorageKey } from '../career/AccountStorage.js';
+
 export const HUD_LAYOUT_STORAGE_KEY = 'f1_game_hud_layout_v1';
 export const DEFAULT_HUD_LAYOUT_ID = 'broadcast';
 
@@ -60,7 +62,9 @@ export function loadSavedHudLayout() {
     return DEFAULT_HUD_LAYOUT_ID;
   }
   try {
-    return normalizeHudLayoutId(window.localStorage.getItem(HUD_LAYOUT_STORAGE_KEY));
+    return normalizeHudLayoutId(
+      window.localStorage.getItem(getScopedStorageKey(HUD_LAYOUT_STORAGE_KEY))
+    );
   } catch {
     return DEFAULT_HUD_LAYOUT_ID;
   }
@@ -70,7 +74,7 @@ export function saveHudLayout(layoutId) {
   const normalized = normalizeHudLayoutId(layoutId);
   if (typeof window !== 'undefined' && window.localStorage) {
     try {
-      window.localStorage.setItem(HUD_LAYOUT_STORAGE_KEY, normalized);
+      window.localStorage.setItem(getScopedStorageKey(HUD_LAYOUT_STORAGE_KEY), normalized);
     } catch {
       // ignore quota / storage errors
     }

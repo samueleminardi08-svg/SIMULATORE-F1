@@ -47,6 +47,14 @@ function getBrokerPeerId(roomCode) {
   return `gioco-f1-2026-room-${clean}`;
 }
 
+const PEER_ICE_CONFIG = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+  ],
+};
+
 export class RoomManager {
   constructor(callbacks = {}) {
     this.onRosterChange = callbacks.onRosterChange || null;
@@ -54,6 +62,7 @@ export class RoomManager {
     this.onSessionStart = callbacks.onSessionStart || null;
     this.onSnapshot = callbacks.onSnapshot || null;
     this.onRemoteSkipVote = callbacks.onRemoteSkipVote || null;
+    this.onRemotePlayerAction = callbacks.onRemotePlayerAction || null;
     this.onClientLeft = callbacks.onClientLeft || null;
 
     this.role = 'offline'; // 'offline' | 'host' | 'client'
@@ -78,6 +87,19 @@ export class RoomManager {
     this._lastReceivedSnapshotSeq = -1;
     this._inputSeq = 0;
     this._lastReceivedInputSeqByCar = new Map();
+    this._hostCreateRetryCount = 0;
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      this._onBeforeUnload = () => {
+        if (this.isActive()) {
+          this.leaveRoom(false);
+        }
+      };
+      window.addEventListener('pagehide', this._onBeforeUnload);
+      window.addEventListener('beforeunload', this._onBeforeUnload);
+    } else {
+      this._onBeforeUnload = null;
+    }
   }
 
   isActive() {
@@ -212,9 +234,15 @@ export class RoomManager {
             this._clientUnreliableConns.set(carId, pendingUnreliable);
             this._pendingUnreliableConns.delete(senderTag);
           }
-          peerConn.on('close', () => {
-            this._removeClient(carId);
-          });
+          if (!peerConn._gf1BoundClose) {
+            peerConn._gf1BoundClose = true;
+            peerConn.on('close', () => {
+              this._removeClient(carId);
+            });
+            peerConn.on('error', () => {
+              this._removeClient(carId);
+            });
+          }
         }
 
         const acceptPayload = {
@@ -225,8 +253,22 @@ export class RoomManager {
           players: this.players,
           senderTag: this._localPeerTag,
         };
-        if (peerConn && peerConn.open) {
-          peerConn.send(acceptPayload);
+        if (peerConn) {
+          if (peerConn.open) {
+            try {
+              peerConn.send(acceptPayload);
+            } catch {
+              // Fallback handled by BroadcastChannel or reconnect
+            }
+          } else if (typeof peerConn.once === 'function') {
+            peerConn.once('open', () => {
+              try {
+                peerConn.send(acceptPayload);
+              } catch {
+                // Ignore
+              }
+            });
+          }
         }
         if (this._channel) {
           this._channel.postMessage(acceptPayload);
@@ -265,6 +307,13 @@ export class RoomManager {
       if (msg.type === 'skip_vote' && msg.carId) {
         if (this.onRemoteSkipVote) {
           this.onRemoteSkipVote(msg.carId, msg.action || 'stage');
+        }
+        return;
+      }
+
+      if (msg.type === 'player_action' && msg.carId && msg.action) {
+        if (this.onRemotePlayerAction) {
+          this.onRemotePlayerAction(msg.carId, msg.action, msg.payload || {});
         }
         return;
       }
@@ -347,6 +396,7 @@ export class RoomManager {
     this._nextCarIndex = 2;
     this.remoteInputs = {};
     this._clientTagToCarId.clear();
+    this._hostCreateRetryCount = 0;
 
     this.players = [
       {
@@ -366,31 +416,57 @@ export class RoomManager {
     this._emitStatus(`Creazione stanza ${this.roomCode}...`);
 
     if (typeof window !== 'undefined') {
-      const targetCode = this.roomCode;
-      loadPeerClass().then((Peer) => {
-        if (this.role !== 'host' || this.roomCode !== targetCode) return;
-        if (typeof Peer !== 'function') {
-          this._emitStatus(`Stanza ${targetCode} pronta (locale/Broadcast)`);
-          return;
-        }
-        try {
-          const peerId = getBrokerPeerId(targetCode);
-          this._peer = new Peer(peerId);
-          this._peer.on('open', () => {
-            this._emitStatus(`Stanza ${targetCode} online (condividi il codice)`);
-          });
-          this._peer.on('connection', (conn) => {
-            conn.on('data', (data) => {
-              this._handleIncomingMessage(data, conn);
+      const bindHostPeer = (targetCode) => {
+        loadPeerClass().then((Peer) => {
+          if (this.role !== 'host' || this.roomCode !== targetCode) return;
+          if (typeof Peer !== 'function') {
+            this._emitStatus(`Stanza ${targetCode} pronta (locale/Broadcast)`);
+            return;
+          }
+          try {
+            if (this._peer) {
+              try {
+                this._peer.destroy();
+              } catch {
+                // Ignore
+              }
+              this._peer = null;
+            }
+            const peerId = getBrokerPeerId(targetCode);
+            const peer = new Peer(peerId, { config: PEER_ICE_CONFIG });
+            this._peer = peer;
+            peer.on('open', () => {
+              if (this.role !== 'host' || this._peer !== peer) return;
+              this._emitStatus(`Stanza ${targetCode} online (condividi il codice)`);
             });
-          });
-          this._peer.on('error', () => {
-            this._emitStatus(`Stanza ${targetCode} pronta (locale/P2P)`);
-          });
-        } catch {
-          this._emitStatus(`Stanza ${targetCode} pronta (locale/Broadcast)`);
-        }
-      });
+            peer.on('connection', (conn) => {
+              conn.on('data', (data) => {
+                this._handleIncomingMessage(data, conn);
+              });
+              conn.on('error', () => {
+                // Channel closed cleanly via close handler if mapped
+              });
+            });
+            peer.on('error', (err) => {
+              if (this.role !== 'host' || this._peer !== peer) return;
+              if (err?.type === 'unavailable-id' && this._hostCreateRetryCount < 3) {
+                this._hostCreateRetryCount += 1;
+                const retryCode = generateRoomCode();
+                this.roomCode = retryCode;
+                this._openBroadcastChannel(retryCode);
+                this._emitRoster();
+                this._emitStatus(`Rigenerazione codice stanza (${retryCode})...`);
+                bindHostPeer(retryCode);
+                return;
+              }
+              this._emitStatus(`Stanza ${targetCode} pronta (locale/Broadcast — PeerJS: ${err?.type || 'offline'})`);
+            });
+          } catch {
+            this._emitStatus(`Stanza ${targetCode} pronta (locale/Broadcast)`);
+          }
+        });
+      };
+      bindHostPeer(this.roomCode);
     } else {
       this._emitStatus(`Stanza ${this.roomCode} pronta`);
     }
@@ -430,7 +506,7 @@ export class RoomManager {
           return;
         }
         try {
-          this._peer = new Peer();
+          this._peer = new Peer({ config: PEER_ICE_CONFIG });
           this._peer.on('open', () => {
             const hostPeerId = getBrokerPeerId(code);
             const conn = this._peer.connect(hostPeerId, {
@@ -443,6 +519,11 @@ export class RoomManager {
             });
             conn.on('data', (data) => {
               this._handleIncomingMessage(data, conn);
+            });
+            conn.on('error', () => {
+              if (this.role === 'client' && this.players.length === 0) {
+                this._emitStatus(`Ricerca stanza ${code} (locale/Broadcast)...`);
+              }
             });
             conn.on('close', () => {
               if (this.role === 'client') {
@@ -467,6 +548,11 @@ export class RoomManager {
               fastConn.on('data', (data) => {
                 this._handleIncomingMessage(data, fastConn);
               });
+              fastConn.on('error', () => {
+                if (this._hostUnreliableConn === fastConn) {
+                  this._hostUnreliableConn = null;
+                }
+              });
               fastConn.on('close', () => {
                 if (this._hostUnreliableConn === fastConn) {
                   this._hostUnreliableConn = null;
@@ -476,8 +562,15 @@ export class RoomManager {
               // Fallback trasparente sul canale reliable principale
             }
           });
-          this._peer.on('error', () => {
-            this._emitStatus(`Ricerca stanza ${code} (P2P / locale)...`);
+          this._peer.on('error', (err) => {
+            if (this.role !== 'client') return;
+            if (err?.type === 'peer-unavailable' && this.players.length === 0) {
+              this._emitStatus(`Stanza ${code} non trovata online — verifica il codice`);
+              return;
+            }
+            if (this.players.length === 0) {
+              this._emitStatus(`Ricerca stanza ${code} (P2P / locale)...`);
+            }
           });
         } catch {
           // Fallback BroadcastChannel attivo
@@ -508,6 +601,16 @@ export class RoomManager {
       type: 'skip_vote',
       carId: this.localCarId,
       action,
+    });
+  }
+
+  sendPlayerAction(action, payload = {}) {
+    if (this.role !== 'client' || !action) return;
+    this._sendToHost({
+      type: 'player_action',
+      carId: this.localCarId,
+      action,
+      payload,
     });
   }
 

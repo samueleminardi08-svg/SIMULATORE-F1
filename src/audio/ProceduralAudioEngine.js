@@ -7,6 +7,7 @@
  */
 
 import { CAR_PHYSICS_CONFIG } from '../config/constants.js';
+import { getScopedStorageKey } from '../career/AccountStorage.js';
 import { clamp } from '../utils/math.js';
 
 const AUDIO_MUTE_STORAGE_KEY = 'f1_game_audio_muted_v1';
@@ -51,7 +52,7 @@ export class ProceduralAudioEngine {
   _loadSavedMute() {
     try {
       if (typeof localStorage !== 'undefined') {
-        return localStorage.getItem(AUDIO_MUTE_STORAGE_KEY) === '1';
+        return localStorage.getItem(getScopedStorageKey(AUDIO_MUTE_STORAGE_KEY)) === '1';
       }
     } catch {
       // Ignore storage errors
@@ -67,7 +68,10 @@ export class ProceduralAudioEngine {
     this._muted = Boolean(muted);
     try {
       if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(AUDIO_MUTE_STORAGE_KEY, this._muted ? '1' : '0');
+        localStorage.setItem(
+          getScopedStorageKey(AUDIO_MUTE_STORAGE_KEY),
+          this._muted ? '1' : '0'
+        );
       }
     } catch {
       // Ignore

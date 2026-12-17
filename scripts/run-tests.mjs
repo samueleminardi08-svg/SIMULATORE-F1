@@ -8,16 +8,32 @@ import { InputManager } from '../src/input/InputManager.js';
 import { stepVirtualInput } from '../src/input/VirtualInputFilter.js';
 import { LoadingScreenManager } from '../src/ui/LoadingScreenManager.js';
 import { WorldState } from '../src/core/WorldState.js';
+import { computeBotInput } from '../src/ai/BotController.js';
 import { getTrackById, CALENDAR_2026_TRACKS } from '../src/tracks/calendar2026/index.js';
 import { getTrackBiomeConfig } from '../src/tracks/TrackBiomes.js';
+import { TRACK_SCENERY_PROFILES, getTrackSceneryProfile } from '../src/tracks/TrackSceneryProfiles.js';
 import { createTrackSurface, normalizeSectorSplits, queryTrackSurface, queryTrackSurfaceInto } from '../src/tracks/TrackSurface.js';
 import { resolveTrackBarrierCollision } from '../src/physics/Collisions.js';
 import {
   TRACK_RECORDS_S2_FIX_KEY,
   TRACK_RECORDS_STORAGE_KEY,
+  evaluateLapRecord,
   evaluateSectorRecord,
   loadAllTrackRecords,
 } from '../src/career/TrackRecordsStorage.js';
+import {
+  ACCOUNTS_REGISTRY_KEY,
+  GLOBAL_WIPE_FLAG_KEY,
+  LEGACY_GLOBAL_STORAGE_KEYS,
+  createPersonalAccount,
+  getActiveAccount,
+  initAccountSystem,
+  resetActiveAccountAllData,
+  switchPersonalAccount,
+} from '../src/career/AccountStorage.js';
+import { loadCareerState, saveCareerState } from '../src/career/CareerStorage.js';
+import { RoomManager } from '../src/network/RoomManager.js';
+import { F1_2026_DRIVERS } from '../src/config/f1_2026_data.js';
 import {
   createCarTimingState,
   createSessionTimingState,
@@ -507,6 +523,10 @@ async function runAllTests() {
     Array.isArray(monzaPropsLayout.grass) ? monzaPropsLayout.grass.length : 0,
     0,
     'TrackProps3D must emit 0 grass_medium_01 tufts'
+  );
+  assert.ok(
+    monzaPropsLayout.trees.length >= 250,
+    `Monza must keep rich trackside forest density (>= 250 trees, got ${monzaPropsLayout.trees.length})`
   );
 
   // 6d. TrackWater3D: custom 3-tier wave/glitter uniforms + quality & time progression
@@ -1348,6 +1368,39 @@ async function runAllTests() {
     assert.equal(mpWs.qualifyingState.playerEliminated, false, 'P1 Leclerc qualified so playerEliminated=false');
     assert.equal(isDriverEliminatedInQualifying(mpWs.qualifyingState, 'leclerc'), false);
     assert.equal(isDriverEliminatedInQualifying(mpWs.qualifyingState, 'verstappen'), true, 'P2 Verstappen eliminated independently');
+
+    // Regression: bot in PIT_EXIT_LANE during qualifying must never throw ReferenceError and must clear the exit queue cleanly
+    const qExitWs = new WorldState(getTrackById('jeddah_2026'));
+    qExitWs.startQualifying({ mode: 'qualifying', trackId: 'jeddah_2026', playerDriverId: 'leclerc' }, 'player_1');
+    const qPit = qExitWs.trackSurface.pitLane;
+    const pCar = qExitWs.getCar('player_1');
+    const botLead = Object.values(qExitWs.cars).find((c) => c.isBot);
+    const gateS = qPit.speedEndM - 2.0;
+    const botSample = qPit.samples.find((s) => s.sMeters >= gateS - 5.0) || qPit.samples[Math.floor(qPit.samples.length * 0.5)];
+    const pSample = qPit.samples.find((s) => s.sMeters >= (botSample.sMeters - 9.0)) || qPit.samples[Math.floor(qPit.samples.length * 0.45)];
+    botLead.pitState = 'PIT_EXIT_LANE';
+    botLead.pitExitCleared = false;
+    botLead.x = botSample.x;
+    botLead.z = botSample.z;
+    botLead.y = botSample.y ?? 0;
+    botLead.heading = Math.atan2(botSample.tx, botSample.tz);
+    pCar.pitState = 'PIT_EXIT_LANE';
+    pCar.pitExitCleared = false;
+    pCar.x = pSample.x;
+    pCar.z = pSample.z;
+    pCar.y = pSample.y ?? 0;
+    pCar.heading = Math.atan2(pSample.tx, pSample.tz);
+
+    const botCmd = computeBotInput(botLead, qExitWs);
+    assert.ok(botCmd && typeof botCmd.forward === 'boolean', 'computeBotInput in PIT_EXIT_LANE must execute without ReferenceError');
+
+    for (let stepIdx = 0; stepIdx < 360; stepIdx++) {
+      qExitWs.step({ player_1: { forward: true } }, 1 / 60, 'player_1');
+    }
+    assert.ok(
+      botLead.pitExitCleared || botLead.pitState === 'ON_TRACK',
+      'Lead AI car at qualifying pit exit must be released cleanly onto track'
+    );
   }
 
   console.log('  PASS Step 5 24-Track Integrity, TrackRecords, Timing, Practice, Pit & Qualifying Checks');
@@ -1428,6 +1481,263 @@ async function runAllTests() {
   }
 
   console.log('  PASS Step 6 24-Track Terrain Clearance, Water Safety, Barrier Offsets & Garage No-Helmet');
+
+  console.log('\n--- Test Step 7: 24-Track Real Scenery, Zero-Artifact & Preset Scaling ---');
+  {
+    assert.equal(Object.keys(TRACK_SCENERY_PROFILES).length, 24, 'TRACK_SCENERY_PROFILES must cover all 24 circuits');
+    assert.equal(GRAPHICS_QUALITY_PRESETS.low.vegetationDensity, 0.35);
+    assert.equal(GRAPHICS_QUALITY_PRESETS.medium.vegetationDensity, 0.65);
+    assert.equal(GRAPHICS_QUALITY_PRESETS.high.vegetationDensity, 0.95);
+    assert.equal(GRAPHICS_QUALITY_PRESETS.ultra.vegetationDensity, 1.0);
+
+    const noHistoricEuroTracks = new Set([
+      'bahrain_2026',
+      'qatar_2026',
+      'yas_marina_2026',
+      'jeddah_2026',
+      'shanghai_2026',
+      'austin_2026',
+      'suzuka_2026',
+      'interlagos_2026',
+      'mexico_2026',
+    ]);
+    const noPalmTracks = new Set([
+      'zandvoort_2026',
+      'austin_2026',
+      'spa_2026',
+      'red_bull_ring_2026',
+      'monza_2026',
+      'silverstone_2026',
+      'suzuka_2026',
+      'hungaroring_2026',
+      'barcelona_2026',
+      'montreal_2026',
+      'albert_park_2026',
+      'interlagos_2026',
+      'shanghai_2026',
+      'mexico_2026',
+    ]);
+    const denseForestTracks = new Set([
+      'spa_2026',
+      'monza_2026',
+      'red_bull_ring_2026',
+      'suzuka_2026',
+      'interlagos_2026',
+      'hungaroring_2026',
+    ]);
+
+    for (const trackData of CALENDAR_2026_TRACKS) {
+      const profile = getTrackSceneryProfile(trackData);
+      assert.equal(profile.trackId, trackData.id, `Missing explicit scenery profile for ${trackData.id}`);
+      const biome = getTrackBiomeConfig(trackData);
+      const envPath = path.join(ROOT, 'public/assets/environment', `${trackData.id}.json`);
+      const envData = JSON.parse(fs.readFileSync(envPath, 'utf8'));
+
+      const built = buildTrackMeshGroup(trackData, { maxAnisotropy: 4 });
+      if (envData) {
+        built.applyDemHeightGrid?.(envData.heightGrid || null, envData.water || null);
+      }
+      const ts = built.trackSurface;
+      const layout = computeTrackPropsLayout(ts, biome, trackData, envData);
+
+      assert.ok(built.group.getObjectByName('PitRaceControlTower'), `${trackData.id} must have PitRaceControlTower`);
+      assert.ok(layout.sponsorBridges.length >= 2, `${trackData.id} must have >= 2 sponsor bridges (got ${layout.sponsorBridges.length})`);
+      assert.equal(
+        layout.trees.some((t) => t.species === 'grass_medium_01'),
+        false,
+        `${trackData.id} must never emit grass_medium_01`
+      );
+
+      if (noHistoricEuroTracks.has(trackData.id)) {
+        const histCount = layout.cityBuildings.filter((b) => b.style === 'historic_euro').length;
+        assert.equal(histCount, 0, `${trackData.id} must have 0 historic_euro buildings (got ${histCount})`);
+      }
+
+      if (noPalmTracks.has(trackData.id)) {
+        const palmCount = layout.trees.filter((t) => t.species.includes('palm')).length;
+        assert.equal(palmCount, 0, `${trackData.id} must have 0 palm trees (got ${palmCount})`);
+      }
+
+      if (denseForestTracks.has(trackData.id)) {
+        assert.ok(layout.trees.length >= 1800, `${trackData.id} forest circuit must have >= 1800 trees (got ${layout.trees.length})`);
+      }
+
+      if (trackData.id === 'zandvoort_2026') {
+        assert.equal(biome.vegetationProfile, 'coastal_dunes');
+      }
+
+      if (!trackData.isStreet) {
+        for (const b of layout.cityBuildings) {
+          const q = queryTrackSurface(ts, b.x, b.z);
+          assert.ok(
+            q.absOffset >= 36.0,
+            `${trackData.id} non-street building (${b.style}) too close to track (${q.absOffset.toFixed(1)}m)`
+          );
+        }
+      }
+
+      const lmGroup = buildTrackLandmarks3D(ts, biome, trackData);
+      let hasOldGenericTower = false;
+      lmGroup.traverse((o) => {
+        if (String(o.name || '').endsWith('_RaceControl')) {
+          hasOldGenericTower = true;
+        }
+      });
+      assert.equal(hasOldGenericTower, false, `${trackData.id} must not spawn standalone _RaceControl cylinder tower`);
+
+      built.disposePbr();
+    }
+  }
+  console.log('  PASS Step 7 24-Track Real Scenery, Zero-Artifact & Preset Scaling');
+
+  console.log('\n--- Test Step 8: Personal Accounts, Data Wipe, Multiplayer E2E & 22 Driver Portraits ---');
+  {
+    const mem = new Map();
+    const mockStorage = {
+      getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+      setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: (k) => mem.delete(k),
+      key: (i) => Array.from(mem.keys())[i] ?? null,
+      get length() {
+        return mem.size;
+      },
+    };
+    for (const oldKey of LEGACY_GLOBAL_STORAGE_KEYS) {
+      mockStorage.setItem(oldKey, JSON.stringify({ legacy: true }));
+    }
+    const reg = initAccountSystem(mockStorage);
+    assert.equal(mockStorage.getItem(GLOBAL_WIPE_FLAG_KEY), '1', 'Global legacy wipe flag must be set');
+    for (const oldKey of LEGACY_GLOBAL_STORAGE_KEYS) {
+      assert.equal(mockStorage.getItem(oldKey), null, `Legacy key ${oldKey} must be wiped`);
+    }
+    assert.equal(reg.accounts.length, 1);
+
+    const { account: accA } = createPersonalAccount({ name: 'Luca Bianchi' }, mockStorage);
+    const { account: accB } = createPersonalAccount({ name: 'Sara Verdi' }, mockStorage);
+    assert.notEqual(accA.id, accB.id);
+
+    switchPersonalAccount(accA.id, mockStorage);
+    assert.equal(getActiveAccount(mockStorage).id, accA.id);
+    const careerA = loadCareerState(mockStorage);
+    assert.equal(careerA.completedCareers.length, 0, 'Fresh personal account must have 0 simulated completedCareers');
+    assert.equal(careerA.stats.racesCompleted, 0);
+    evaluateLapRecord('monza_2026', 'practice', 79.456, {
+      driverName: accA.name,
+      driverCode: accA.code,
+      teamId: 'ferrari',
+      teamName: 'Scuderia Ferrari',
+    }, mockStorage);
+
+    switchPersonalAccount(accB.id, mockStorage);
+    const careerB = loadCareerState(mockStorage);
+    careerB.stats.racesCompleted = 3;
+    saveCareerState(careerB, mockStorage);
+    const recB = loadAllTrackRecords(mockStorage);
+    assert.equal(recB.monza_2026, undefined, 'Account B must not inherit Account A track records');
+
+    switchPersonalAccount(accA.id, mockStorage);
+    const recA = loadAllTrackRecords(mockStorage);
+    assert.equal(recA.monza_2026?.practiceBestLap?.time, 79.456, 'Account A must keep own Monza record');
+    assert.equal(loadCareerState(mockStorage).stats.racesCompleted, 0, 'Account A career stats stay isolated');
+
+    resetActiveAccountAllData(mockStorage);
+    const recAAfterWipe = loadAllTrackRecords(mockStorage);
+    assert.equal(recAAfterWipe.monza_2026, undefined, 'resetActiveAccountAllData must clear Account A records');
+
+    switchPersonalAccount(accB.id, mockStorage);
+    assert.equal(loadCareerState(mockStorage).stats.racesCompleted, 3, 'Account B career must remain untouched after resetting Account A');
+
+    // Multiplayer E2E loopback between Host and Client RoomManager instances + WorldState
+    const monzaData = getTrackById('monza_2026');
+    const hostWs = new WorldState(monzaData);
+    const clientWs = new WorldState(monzaData);
+    const receivedActions = [];
+    let hostStartedCfg = null;
+    let clientStarted = false;
+    let clientSnapshots = 0;
+
+    const hostRm = new RoomManager({
+      onRemoteSkipVote: (carId, action) => {
+        hostWs.registerQualifyingSkipVote(carId, action);
+      },
+      onRemotePlayerAction: (carId, action, payload) => {
+        receivedActions.push({ carId, action, payload });
+        if (action === 'request_pit_exit') hostWs.requestPlayerPitExit(carId);
+        if (action === 'set_pit_compound') hostWs.setPlayerNextPitCompound(carId, payload.compound);
+      },
+    });
+    const clientRm = new RoomManager({
+      onSessionStart: (cfg, snap) => {
+        clientStarted = true;
+        hostStartedCfg = cfg;
+        clientWs.applySnapshot(snap);
+      },
+      onSnapshot: (snap) => {
+        clientSnapshots += 1;
+        clientWs.applySnapshot(snap);
+      },
+    });
+
+    // Bridge RoomManager messages cleanly in Node test without BroadcastChannel
+    const code = hostRm.createRoom({ playerName: 'Host Luca', playerCode: 'LUC', teamId: 'ferrari' });
+    clientRm.joinRoom(code, { playerName: 'Client Sara', playerCode: 'SAR', teamId: 'mclaren' });
+    // Connect mocked transport
+    hostRm._sendToClients = (payload) => {
+      clientRm._handleIncomingMessage({ ...payload, senderTag: hostRm._localPeerTag }, null);
+    };
+    clientRm._sendToHost = (payload) => {
+      hostRm._handleIncomingMessage({ ...payload, senderTag: clientRm._localPeerTag }, null);
+    };
+    // Trigger join_request through mocked reliable channel
+    hostRm._handleIncomingMessage({
+      type: 'join_request',
+      profile: { playerName: 'Client Sara', playerCode: 'SAR', teamId: 'mclaren' },
+      senderTag: clientRm._localPeerTag,
+    }, {
+      open: true,
+      on: () => {},
+      once: () => {},
+      send: (msg) => clientRm._handleIncomingMessage(msg, null),
+    });
+
+    assert.equal(hostRm.getPlayers().length, 2, 'Host roster must contain Host + Client');
+    assert.equal(clientRm.getLocalCarId(), 'player_2', 'Client must be assigned player_2');
+    assert.equal(clientRm.getPlayers().length, 2, 'Client roster must mirror Host roster');
+
+    hostWs.startSession({
+      mode: 'qualifying',
+      trackId: monzaData.id,
+      humanPlayers: hostRm.getPlayers(),
+    }, 'player_1');
+    hostRm.broadcastSessionStart(hostWs.sessionConfig, hostWs.getSnapshot());
+    assert.equal(clientStarted, true, 'Client must receive session_start');
+    assert.equal(Object.keys(clientWs.cars).length, 22, 'Client WorldState must mirror 22 cars');
+
+    clientRm.sendInput({ forward: true, backward: false, left: false, right: false });
+    assert.equal(hostRm.getRemoteInputs().player_2?.forward, true, 'Host must receive Client driving input');
+
+    clientRm.sendPlayerAction('set_pit_compound', { compound: 'M' });
+    clientRm.sendPlayerAction('request_pit_exit');
+    assert.equal(receivedActions.length, 2, 'Host must receive Client player_action messages');
+    assert.equal(hostWs.getCar('player_2').pitExitRequested, true, 'Host must apply Client pit exit request');
+
+    hostWs.step({ player_1: { forward: false }, ...hostRm.getRemoteInputs() }, 1 / 60, 'player_1');
+    hostRm.broadcastSnapshot(hostWs.getSnapshot(), true);
+    assert.ok(clientSnapshots >= 1, 'Client must receive Host world snapshots');
+    assert.ok(Number.isFinite(clientWs.getCar('player_2')?.x), 'Client local car position synced from Host');
+
+    clientRm.leaveRoom();
+    assert.equal(hostRm.getPlayers().length, 1, 'Client leave_room must update Host roster cleanly');
+    hostRm.leaveRoom();
+
+    // Verify all 22 driver portraits exist on disk
+    for (const driver of F1_2026_DRIVERS) {
+      const imgPath = path.join(ROOT, 'public', 'assets', 'drivers', `${driver.id}.webp`);
+      assert.ok(fs.existsSync(imgPath), `Missing driver photo portrait for ${driver.id}`);
+      assert.ok(fs.statSync(imgPath).size > 2048, `Driver photo too small for ${driver.id}`);
+    }
+  }
+  console.log('  PASS Step 8 Personal Accounts, Data Wipe, Multiplayer E2E & 22 Driver Portraits');
   console.log('\nALL TESTS PASSED!');
 }
 

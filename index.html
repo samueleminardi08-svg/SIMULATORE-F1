@@ -986,6 +986,43 @@
               <select id="quick-sky-select" aria-label="Cielo e Meteo Sessione Rapida"></select>
             </div>
 
+            <div class="f1-quick-adv-wrap">
+              <button id="home-quick-advanced-toggle" class="f1-adv-toggle-btn" type="button" aria-expanded="false">
+                <span>Svolgimento Avanzato (Griglia • Gomme • IA)</span>
+                <span class="f1-adv-chevron">▾</span>
+              </button>
+              <div id="home-quick-advanced-panel" class="f1-adv-panel" style="display: none;">
+                <div id="home-grid-pos-section" class="menu-section">
+                  <div class="menu-section-label">Posizione Partenza in Griglia (Gara)</div>
+                  <div class="menu-btn-group">
+                    <button type="button" class="menu-choice-btn" data-menu-gridpos="0">P1 Pole</button>
+                    <button type="button" class="menu-choice-btn is-selected" data-menu-gridpos="7">P8 Std</button>
+                    <button type="button" class="menu-choice-btn" data-menu-gridpos="14">P15 Rimonta</button>
+                    <button type="button" class="menu-choice-btn" data-menu-gridpos="21">P22 Fondo</button>
+                  </div>
+                </div>
+                <div class="menu-section">
+                  <div class="menu-section-label">Mescola Gomme Iniziale</div>
+                  <div class="menu-btn-group">
+                    <button type="button" class="menu-choice-btn is-selected" data-menu-compound="auto">Auto</button>
+                    <button type="button" class="menu-choice-btn" data-menu-compound="S">Soft (S)</button>
+                    <button type="button" class="menu-choice-btn" data-menu-compound="M">Medium (M)</button>
+                    <button type="button" class="menu-choice-btn" data-menu-compound="H">Hard (H)</button>
+                    <button type="button" class="menu-choice-btn" data-menu-compound="W">Wet (W)</button>
+                  </div>
+                </div>
+                <div class="menu-section">
+                  <div class="menu-section-label">Difficoltà Bot IA</div>
+                  <div class="menu-btn-group">
+                    <button type="button" class="menu-choice-btn" data-menu-ailevel="82">82% Facile</button>
+                    <button type="button" class="menu-choice-btn is-selected" data-menu-ailevel="94">94% Medio</button>
+                    <button type="button" class="menu-choice-btn" data-menu-ailevel="98">98% Pro</button>
+                    <button type="button" class="menu-choice-btn" data-menu-ailevel="103">103% Alien</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div class="f1-quick-session-footer">
               <button id="menu-start-btn" type="button">SCENDI IN PISTA ▶</button>
               <span class="f1-card-badge-bottom-right" aria-hidden="true">
@@ -1042,7 +1079,7 @@
             </span>
             <span class="f1-quick-card-tag">ALBO D'ORO • PREMI F1</span>
             <span class="f1-quick-card-title">TROFEI &amp; STORICO</span>
-            <span id="quick-trophies-val" class="f1-quick-card-sub">1 Carriera in Storico • 0 Premi</span>
+            <span id="quick-trophies-val" class="f1-quick-card-sub">0 Premi • 0 in Storico</span>
           </button>
         </div>
       </section>
@@ -1090,10 +1127,16 @@
 
         <div class="f1-track-layout">
           <div class="f1-track-header-overlay">
-            <div class="f1-weather-tabs" role="group" aria-label="Condizioni Meteo Circuito">
-              <button type="button" class="f1-weather-tab is-selected" data-menu-weather="dry">ASCIUTTO</button>
-              <button type="button" class="f1-weather-tab" data-menu-weather="rain">PIOGGIA</button>
-              <select id="track-sky-select" title="Cielo e Atmosfera 2K Pure Skies" aria-label="Cielo e Atmosfera" style="margin-left: 8px; background: rgba(8,12,20,0.9); border: 1px solid rgba(255,255,255,0.22); border-radius: 6px; color: #f8fafc; padding: 5px 10px; font-family: var(--f1-font-display); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; cursor: pointer;"></select>
+            <div class="f1-track-header-top">
+              <div class="f1-weather-tabs" role="group" aria-label="Condizioni Meteo Circuito">
+                <button type="button" class="f1-weather-tab is-selected" data-menu-weather="dry">ASCIUTTO</button>
+                <button type="button" class="f1-weather-tab" data-menu-weather="rain">PIOGGIA</button>
+                <select id="track-sky-select" title="Cielo e Atmosfera 2K Pure Skies" aria-label="Cielo e Atmosfera" style="margin-left: 8px; background: rgba(8,12,20,0.9); border: 1px solid rgba(255,255,255,0.22); border-radius: 6px; color: #f8fafc; padding: 5px 10px; font-family: var(--f1-font-display); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; cursor: pointer;"></select>
+              </div>
+              <button id="track-session-flyout-toggle" class="f1-flyout-trigger-btn" type="button" aria-expanded="false" aria-controls="track-session-flyout">
+                <span class="f1-flyout-trigger-kicker">SVOLGIMENTO SESSIONE</span>
+                <span id="track-flyout-summary" class="f1-flyout-trigger-val">Qualifiche Q1–Q3 • 10 Giri ▾</span>
+              </button>
             </div>
 
             <div class="f1-track-rule"></div>
@@ -1193,6 +1236,98 @@
                 <button id="track-screen-start-btn" class="f1-primary-cta" type="button">SCENDI IN PISTA QUI ▶</button>
               </div>
             </aside>
+
+            <!-- Menù a comparsa Svolgimento Sessione (identico alla card destra nella Home) -->
+            <aside id="track-session-flyout" class="f1-glass-panel f1-home-quick-session-card f1-track-session-flyout" aria-label="Svolgimento Sessione" aria-hidden="true">
+              <div class="f1-flyout-head-row">
+                <div>
+                  <div class="f1-eyebrow">GARA SINGOLA • PROVE • WEEKEND</div>
+                  <div class="f1-screen-heading" style="font-size: clamp(18px, 1.45vw, 26px);">SVOLGIMENTO SESSIONE</div>
+                  <div class="f1-title-rule"></div>
+                </div>
+                <button id="track-session-flyout-close" class="f1-modal-close-btn" type="button" title="Chiudi menù" aria-label="Chiudi menù">✕</button>
+              </div>
+
+              <div class="f1-flyout-scroll-body">
+                <div class="menu-section">
+                  <div class="menu-section-label">Modalità Sessione</div>
+                  <div class="menu-btn-group">
+                    <button type="button" class="menu-choice-btn is-selected" data-menu-mode="qualifying">Qualifiche Q1–Q3</button>
+                    <button type="button" class="menu-choice-btn" data-menu-mode="practice">Prove Libere</button>
+                    <button type="button" class="menu-choice-btn" data-menu-mode="race">Gara</button>
+                  </div>
+                </div>
+
+                <div id="track-race-laps-section" class="menu-section">
+                  <div class="menu-section-label">Numero Giri Gara</div>
+                  <div class="f1-laps-picker-row">
+                    <button type="button" class="menu-choice-btn" data-menu-racelaps="3">3 Giri</button>
+                    <button type="button" class="menu-choice-btn" data-menu-racelaps="5">5 Giri</button>
+                    <button type="button" class="menu-choice-btn is-selected" data-menu-racelaps="10">10 Giri</button>
+                    <button type="button" class="menu-choice-btn" data-menu-racelaps="20">20 Giri</button>
+                    <span class="f1-laps-custom-wrap">
+                      <label for="track-race-laps-input">Altro:</label>
+                      <input id="track-race-laps-input" type="number" min="1" max="99" value="10" />
+                    </span>
+                  </div>
+                </div>
+
+                <div id="track-practice-options" class="f1-practice-options-box" style="display: none;">
+                  <div class="menu-btn-group">
+                    <button type="button" class="menu-choice-btn is-selected" data-menu-bots="false">Da Solo</button>
+                    <button type="button" class="menu-choice-btn" data-menu-bots="true">Con Bot (22)</button>
+                  </div>
+                  <div class="menu-btn-group">
+                    <button type="button" class="menu-choice-btn is-selected" data-menu-laptype="infinite">Giri Infiniti (∞)</button>
+                    <button type="button" class="menu-choice-btn" data-menu-laptype="finite">Giri Finiti</button>
+                  </div>
+                  <div id="track-finite-laps-wrap" class="f1-finite-laps-wrap">
+                    <label for="track-finite-laps-input">Giri:</label>
+                    <input id="track-finite-laps-input" type="number" min="1" max="99" value="5" />
+                  </div>
+                </div>
+
+                <div id="track-grid-pos-section" class="menu-section">
+                  <div class="menu-section-label">Posizione Partenza (Gara Diretta)</div>
+                  <div class="menu-btn-group">
+                    <button type="button" class="menu-choice-btn" data-menu-gridpos="0">P1 Pole</button>
+                    <button type="button" class="menu-choice-btn is-selected" data-menu-gridpos="7">P8 Std</button>
+                    <button type="button" class="menu-choice-btn" data-menu-gridpos="14">P15 Rimonta</button>
+                    <button type="button" class="menu-choice-btn" data-menu-gridpos="21">P22 Fondo</button>
+                  </div>
+                </div>
+
+                <div class="menu-section">
+                  <div class="menu-section-label">Mescola Gomme Iniziale</div>
+                  <div class="menu-btn-group">
+                    <button type="button" class="menu-choice-btn is-selected" data-menu-compound="auto">Auto</button>
+                    <button type="button" class="menu-choice-btn" data-menu-compound="S">Soft</button>
+                    <button type="button" class="menu-choice-btn" data-menu-compound="M">Medium</button>
+                    <button type="button" class="menu-choice-btn" data-menu-compound="H">Hard</button>
+                    <button type="button" class="menu-choice-btn" data-menu-compound="W">Wet</button>
+                  </div>
+                </div>
+
+                <div class="menu-section">
+                  <div class="menu-section-label">Difficoltà Bot IA</div>
+                  <div class="menu-btn-group">
+                    <button type="button" class="menu-choice-btn" data-menu-ailevel="82">82%</button>
+                    <button type="button" class="menu-choice-btn is-selected" data-menu-ailevel="94">94%</button>
+                    <button type="button" class="menu-choice-btn" data-menu-ailevel="98">98%</button>
+                    <button type="button" class="menu-choice-btn" data-menu-ailevel="103">103%</button>
+                  </div>
+                </div>
+
+                <div class="menu-section">
+                  <div class="menu-section-label">Cielo &amp; Meteo (2K Pure Skies)</div>
+                  <select id="track-flyout-sky-select" aria-label="Cielo e Meteo Track Select"></select>
+                </div>
+              </div>
+
+              <div class="f1-quick-session-footer">
+                <button id="track-flyout-start-btn" class="f1-primary-cta" type="button">SCENDI IN PISTA ▶</button>
+              </div>
+            </aside>
           </div>
 
           <div class="f1-carousel-dock" aria-label="Carosello Circuiti F1 2026">
@@ -1218,7 +1353,7 @@
               <span id="museum-room-badge" class="f1-museum-room-pill">STANZA 1 • CORRIDOIO DEL MUSEO</span>
               <span id="museum-career-win-badge" class="f1-museum-win-pill">🏆 Carriera vinta con Scuderia Ferrari</span>
             </div>
-            <div id="museum-career-headline" class="f1-museum-top-title">Scuderia Ferrari • Marco Rossi</div>
+            <div id="museum-career-headline" class="f1-museum-top-title">Scuderia Ferrari • Pilota F1</div>
             <div id="museum-career-subline" class="f1-museum-top-sub">Clicca sulla Coppa del Mondo FIA per entrare nella Sala Trofei dei 24 Gran Premi</div>
           </div>
 
@@ -1321,16 +1456,28 @@
         </div>
 
         <div id="gp-sub-profile" class="menu-section">
-          <div class="menu-section-label">Nome Pilota (Profilo Carriera)</div>
+          <div class="menu-section-label">Account Personale Attivo</div>
           <input id="career-player-name" type="text" maxlength="24" placeholder="Inserisci il tuo nome..." value="Pilota F1" />
           <div id="career-stats-summary" class="career-stats-line">
             Gare: 0 • Vittorie: 0 • Podi: 0 • Pole: 0 • Punti: 0
+          </div>
+          <div class="f1-account-mgr-box">
+            <div class="menu-section-label" style="margin-top: 4px;">Cambia o Crea Account Personale (Tempi &amp; Carriera Isolati)</div>
+            <div class="f1-account-switch-row">
+              <select id="account-switcher-select" aria-label="Seleziona account personale"></select>
+              <button id="account-delete-btn" class="career-sec-btn is-danger" type="button" title="Elimina questo account">Elimina</button>
+            </div>
+            <div class="f1-account-create-row">
+              <input id="account-new-name-input" type="text" maxlength="24" placeholder="Nome nuovo account..." />
+              <button id="account-create-btn" class="career-sec-btn" type="button">+ Crea Account</button>
+            </div>
           </div>
           <div class="career-save-bar">
             <button id="career-export-btn" class="career-sec-btn" type="button">Esporta .json</button>
             <button id="career-import-btn" class="career-sec-btn" type="button">Importa .json</button>
             <input id="career-import-input" type="file" accept="application/json,.json" style="display: none;" />
             <button id="career-reset-btn" class="career-sec-btn is-danger" type="button">Nuova Carriera</button>
+            <button id="account-reset-all-btn" class="career-sec-btn is-danger" type="button" title="Azzera tutti i record pista, trofei, carriera e statistiche di questo account">Azzera Tutti i Dati</button>
           </div>
         </div>
       </div>
@@ -1591,6 +1738,7 @@
           <div class="menu-btn-group">
             <button type="button" class="menu-choice-btn is-selected" data-mp-format="qualifying">Qualifiche Q1–Q3 + Gara</button>
             <button type="button" class="menu-choice-btn" data-mp-format="race">Gara Diretta</button>
+            <button type="button" class="menu-choice-btn" data-mp-format="practice">Prove Libere</button>
           </div>
           <div class="menu-section-label">Numero Giri Gara Online</div>
           <div id="mp-race-laps-wrap" class="f1-laps-picker-row">
@@ -1743,6 +1891,31 @@
           <span><kbd data-key-role="primary">Invio</kbd>Monta &amp; Inizia</span>
         </div>
         <button id="pit-comp-confirm-btn" type="button" data-modal-primary>MONTA GOMME &amp; INIZIA ▶</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modale Primo Accesso: Creazione Account Personale Isolato -->
+  <div id="account-onboarding-modal" class="f1-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="onboarding-modal-title" aria-hidden="true">
+    <div class="f1-modal-dialog f1-modal-dialog--compact">
+      <div class="f1-modal-header">
+        <span id="onboarding-modal-title" class="f1-modal-title">Account Personale F1 2026</span>
+      </div>
+      <div class="f1-modal-body" style="gap: 12px;">
+        <div class="menu-desc-box">
+          Benvenuto! Crea il tuo <strong>profilo pilota personale</strong>: tutti i miglior tempi sul giro, record pista, trofei, carriera e statistiche saranno salvati esclusivamente per te su questo dispositivo.
+        </div>
+        <div class="menu-section">
+          <div class="menu-section-label">Il tuo Nome Pilota</div>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <input id="onboarding-player-name" type="text" maxlength="24" placeholder="Es. Matteo Rossi" value="" style="flex: 1;" />
+            <span id="onboarding-code-preview" class="f1-onboarding-code-pill">PIL</span>
+          </div>
+        </div>
+      </div>
+      <div class="f1-modal-footer">
+        <button id="onboarding-skip-btn" type="button" class="career-sec-btn">Continua come Pilota F1</button>
+        <button id="onboarding-submit-btn" type="button" class="f1-primary-cta" style="width: auto; padding: 9px 18px; font-size: 14px;" data-modal-primary>CREA IL MIO ACCOUNT ▶</button>
       </div>
     </div>
   </div>

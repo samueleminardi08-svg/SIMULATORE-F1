@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { CAMERA_MODES } from '../config/constants.js';
 import { DEFAULT_CAMERA_ANCHORS } from '../cars/CarModel3D.js';
+import { getScopedStorageKey } from '../career/AccountStorage.js';
 
 export const DEFAULT_CAMERA_MODE_ID = 'tcam';
 export const CAMERA_STORAGE_KEY = 'f1_game_default_camera_v1';
@@ -60,7 +61,7 @@ export function loadDefaultCameraMode() {
     return DEFAULT_CAMERA_MODE_ID;
   }
   try {
-    const raw = window.localStorage.getItem(CAMERA_STORAGE_KEY);
+    const raw = window.localStorage.getItem(getScopedStorageKey(CAMERA_STORAGE_KEY));
     return normalizeCameraModeId(raw);
   } catch {
     return DEFAULT_CAMERA_MODE_ID;
@@ -71,7 +72,7 @@ export function saveDefaultCameraMode(modeId) {
   const normalized = normalizeCameraModeId(modeId);
   if (typeof window !== 'undefined' && window.localStorage) {
     try {
-      window.localStorage.setItem(CAMERA_STORAGE_KEY, normalized);
+      window.localStorage.setItem(getScopedStorageKey(CAMERA_STORAGE_KEY), normalized);
     } catch {
       // ignore storage quota errors
     }
@@ -101,6 +102,11 @@ export class CameraController {
     this._lastVib = { dx: 0, dy: 0, pitch: 0, roll: 0 };
     this._vibOut = { dx: 0, dy: 0, pitch: 0, roll: 0 };
     this._zeroVib = { dx: 0, dy: 0, pitch: 0, roll: 0 };
+    this._carEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+    this._carQuat = new THREE.Quaternion();
+    this._tmpLocalPos = new THREE.Vector3();
+    this._tmpLocalLook = new THREE.Vector3();
+    this._tmpLocalUp = new THREE.Vector3();
   }
 
   getCurrentMode() {
@@ -291,6 +297,11 @@ export class CameraController {
         ? { min: modeAnchor.fovMin, max: modeAnchor.fovMax }
         : CAMERA_FEEL_CONFIG.fov[mode.id] || CAMERA_FEEL_CONFIG.fov.tcam;
 
+    const rawSlopePitch = carModel?.root?.rotation?.x;
+    const slopePitch = Number.isFinite(rawSlopePitch) ? rawSlopePitch : 0;
+    this._carEuler.set(slopePitch, carHeading, 0, 'YXZ');
+    this._carQuat.setFromEuler(this._carEuler);
+
     if (recBlend > 0.02) {
       const targetFov = modeFovRange.min + 5.5 * recBlend;
       this._currentFov = targetFov;
@@ -308,11 +319,11 @@ export class CameraController {
       const vib = this._computeMicroVibration(carState, mode.id, speedMs, safeDt);
 
       if (Math.abs(vib.roll) > 1e-6) {
-        const sinR = Math.sin(vib.roll);
-        this.camera.up.set(leftX * sinR, Math.cos(vib.roll), leftZ * sinR);
+        this._tmpLocalUp.set(Math.sin(vib.roll), Math.cos(vib.roll), 0).applyQuaternion(this._carQuat);
       } else {
-        this.camera.up.set(0, 1, 0);
+        this._tmpLocalUp.set(0, 1, 0).applyQuaternion(this._carQuat);
       }
+      this.camera.up.copy(this._tmpLocalUp);
       this._lastVib = vib;
     }
 
@@ -341,19 +352,28 @@ export class CameraController {
       carModel.setCockpitView(mode.id === 'cockpit' ? recBlend <= 0.14 : false);
     }
 
-    const onX = carX + sinH * anchorZ + leftX * (anchorX + vib.dx);
-    const onY = carY + anchorY + this._onboardHeave + vib.dy;
-    const onZ = carZ + cosH * anchorZ + leftZ * (anchorX + vib.dx);
+    // Ancoraggio rigido al telaio inclinato (slopePitch) in salite/discese (es. Spa Eau Rouge/Raidillon)
+    this._tmpLocalPos
+      .set(anchorX + vib.dx, anchorY + this._onboardHeave + vib.dy, anchorZ)
+      .applyQuaternion(this._carQuat);
+    const onX = carX + this._tmpLocalPos.x;
+    const onY = carY + this._tmpLocalPos.y;
+    const onZ = carZ + this._tmpLocalPos.z;
 
     const pitchLever = Math.max(1.0, lookDist - anchorZ);
-    const lookOnX = carX + sinH * lookDist + leftX * (anchorX + vib.dx * 0.4);
-    const lookOnY =
-      carY +
-      lookBaseY +
-      this._onboardHeave +
-      vib.dy * 0.4 -
-      Math.tan(this._onboardPitch + vib.pitch) * pitchLever;
-    const lookOnZ = carZ + cosH * lookDist + leftZ * (anchorX + vib.dx * 0.4);
+    this._tmpLocalLook
+      .set(
+        anchorX + vib.dx * 0.4,
+        lookBaseY +
+          this._onboardHeave +
+          vib.dy * 0.4 -
+          Math.tan(this._onboardPitch + vib.pitch) * pitchLever,
+        lookDist
+      )
+      .applyQuaternion(this._carQuat);
+    const lookOnX = carX + this._tmpLocalLook.x;
+    const lookOnY = carY + this._tmpLocalLook.y;
+    const lookOnZ = carZ + this._tmpLocalLook.z;
 
     if (recBlend > 0.001) {
       // Camera cinematica 3/4 rialzata che accompagna la monoposto fino al ritorno in pista

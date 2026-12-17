@@ -349,6 +349,31 @@ export function getTeamLogoUrl(teamId) {
   return TEAM_LOGO_URLS[key] || null;
 }
 
+export function getDriverPhotoUrl(driverId) {
+  const clean = String(driverId || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+  return clean ? `./assets/drivers/${clean}.webp` : null;
+}
+
+export function generateDriverPortraitFallbackDataUri(driver = {}, team = {}) {
+  const code = String(driver?.code || 'F1').toUpperCase().slice(0, 3);
+  const num = driver?.number ?? '';
+  const accent = String(team?.primaryColor || '#e10600');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 300">
+    <defs>
+      <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#172033"/>
+        <stop offset="100%" stop-color="#090d16"/>
+      </linearGradient>
+    </defs>
+    <rect width="240" height="300" fill="url(#bg)"/>
+    <circle cx="120" cy="108" r="46" fill="#334155" stroke="${accent}" stroke-width="4"/>
+    <path d="M46 290c0-54 32-92 74-92s74 38 74 92Z" fill="#1e293b" stroke="${accent}" stroke-width="4"/>
+    <text x="20" y="42" fill="#ffffff" font-family="sans-serif" font-weight="800" font-size="26">#${num}</text>
+    <text x="120" y="266" text-anchor="middle" fill="#cbd5e1" font-family="sans-serif" font-weight="800" font-size="22">${code}</text>
+  </svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 function escapeAttr(val) {
   return String(val ?? '')
     .replace(/&/g, '&amp;')

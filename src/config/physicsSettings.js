@@ -9,6 +9,8 @@
  * Modulo puro JavaScript (Node.js headless safe, persistito in localStorage).
  */
 
+import { getScopedStorageKey } from '../career/AccountStorage.js';
+
 export const PHYSICS_SETTINGS_STORAGE_KEY = 'f1_game_physics_settings_v1';
 export const BOT_AI_MIN_LEVEL = 75;
 export const BOT_AI_MAX_LEVEL = 105;
@@ -146,10 +148,11 @@ export function normalizePhysicsSettings(raw = null) {
 
 export function loadPhysicsSettings(explicitStorage = null) {
   const storage = resolveStorage(explicitStorage);
+  const key = getScopedStorageKey(PHYSICS_SETTINGS_STORAGE_KEY, explicitStorage);
   let rawJson = null;
   if (storage && typeof storage.getItem === 'function') {
-    rawJson = storage.getItem(PHYSICS_SETTINGS_STORAGE_KEY);
-  } else if (memoryFallbackSettings) {
+    rawJson = storage.getItem(key);
+  } else if (memoryFallbackSettings && !explicitStorage) {
     return { ...memoryFallbackSettings };
   }
 
@@ -167,8 +170,9 @@ export function savePhysicsSettings(settings, explicitStorage = null) {
   const normalized = normalizePhysicsSettings(settings);
   memoryFallbackSettings = { ...normalized };
   const storage = resolveStorage(explicitStorage);
+  const key = getScopedStorageKey(PHYSICS_SETTINGS_STORAGE_KEY, explicitStorage);
   if (storage && typeof storage.setItem === 'function') {
-    storage.setItem(PHYSICS_SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
+    storage.setItem(key, JSON.stringify(normalized));
   }
   return normalized;
 }

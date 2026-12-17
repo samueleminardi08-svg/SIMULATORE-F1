@@ -654,6 +654,7 @@ export function buildTrackLandmarks3D(trackSurface, biome, trackData) {
   const group = new THREE.Group();
   group.name = 'TrackLandmarks3D';
   const id = trackData?.id || '';
+  const pitSide = trackSurface?.pitLane?.sideSign ?? 1;
 
   if (id === 'monaco_2026') {
     buildMonacoTunnel(group, trackSurface, biome);
@@ -1185,69 +1186,271 @@ export function buildTrackLandmarks3D(trackSurface, biome, trackData) {
       ig.add(plinth, hall, canopy);
       group.add(ig);
     }
-  } else if (
-    id === 'spa_2026' ||
-    id === 'red_bull_ring_2026' ||
-    id === 'barcelona_2026' ||
-    id === 'hungaroring_2026' ||
-    id === 'zandvoort_2026' ||
-    id === 'interlagos_2026' ||
-    id === 'qatar_2026'
-  ) {
-    // Complesso Architettonico / Ospitalita Signature calibrato sul tracciato
-    const fracMap = {
-      spa_2026: [0.14, -1, 30.0, 'Landmark_SpaRaidillonPavilion', 0x7a5c3d],
-      red_bull_ring_2026: [0.42, 1, 32.0, 'Landmark_SpielbergBullWing', 0xdc2626],
-      barcelona_2026: [0.95, -1, 34.0, 'Landmark_BarcelonaControlWing', 0x0284c7],
-      hungaroring_2026: [0.92, -1, 34.0, 'Landmark_HungaroringBowlPavilion', 0xe11d48],
-      zandvoort_2026: [0.30, 1, 36.0, 'Landmark_ZandvoortDuneClub', 0xf97316],
-      interlagos_2026: [0.24, -1, 46.0, 'Landmark_InterlagosSennaPlaza', 0x16a34a],
-      qatar_2026: [0.94, -1, 36.0, 'Landmark_LusailLatticeGate', 0xd4af37],
-    };
-    const [frac, side, extraDist, lName, accentHex] = fracMap[id];
-    const spot = findSafeSpotNearFrac(trackSurface, frac, side, extraDist, 22.0, 15.0);
-    if (spot) {
-      const pg = new THREE.Group();
-      pg.name = lName;
-      pg.position.set(spot.x, spot.y, spot.z);
-      pg.rotation.y = spot.yaw;
-      const isNight = Boolean(biome?.isNight);
+  } else if (id === 'spa_2026') {
+    // 1. Endurance Pit Building lungo il tratto La Source -> Eau Rouge
+    const endSpot = findSafeSpotNearFrac(trackSurface, 0.072, pitSide, 28.0, 22.0, 12.0);
+    if (endSpot) {
+      const eg = new THREE.Group();
+      eg.name = 'Landmark_SpaEndurancePit';
+      eg.position.set(endSpot.x, endSpot.y, endSpot.z);
+      eg.rotation.y = endSpot.yaw;
+      const concMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.78 });
       const glassMat = new THREE.MeshStandardMaterial({
-        map: createCurtainWallTexture('#2b415a', '#bae6fd', isNight, 3, 2),
+        map: createCurtainWallTexture('#1e293b', '#93c5fd', Boolean(biome?.isNight), 5, 2),
         color: 0xe2e8f0,
-        roughness: 0.24,
+        roughness: 0.25,
         metalness: 0.45,
-        emissive: accentHex,
-        emissiveIntensity: isNight ? 0.28 : 0.06,
       });
-      const frameMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.4, metalness: 0.35 });
-      const accentMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.45, metalness: 0.2 });
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(44, 12, 20), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 }));
-      plinth.position.set(0, -4, 0);
-      const mainWing = new THREE.Mesh(new THREE.BoxGeometry(40, 14, 16), glassMat);
-      mainWing.position.set(0, 7, 0);
-      const band = new THREE.Mesh(new THREE.BoxGeometry(42, 1.4, 17), accentMat);
-      band.position.set(0, 13.5, 0);
-      const canopy = new THREE.Mesh(new THREE.BoxGeometry(44, 1.8, 20), frameMat);
-      canopy.position.set(0, 15.2, 0);
-      pg.add(plinth, mainWing, band, canopy);
-      group.add(pg);
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.3 });
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(74, 14, 18), concMat);
+      plinth.position.set(0, -6.5, 0);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(72, 10.5, 14), glassMat);
+      body.position.set(0, 5.2, 0);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(76, 1.4, 17), roofMat);
+      roof.position.set(0, 10.8, 0);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(74, 1.0, 14.5), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 }));
+      stripe.position.set(0, 9.8, 0);
+      eg.add(plinth, body, stripe, roof);
+      group.add(eg);
     }
-  }
 
-  // Torre Direzione Gara FIA (presente su TUTTI i 24 circuiti vicino a Pit/Start o Settore 1)
-  const pitSide = trackSurface.pitLane?.sideSign ?? 1;
-  const rcSpot = findSafeSpotNearFrac(trackSurface, 0.03, pitSide, 40.0, 20.0) ||
-    findSafeSpotNearFrac(trackSurface, 0.96, -pitSide, 34.0, 20.0);
-  if (rcSpot) {
-    const accent = id === 'bahrain_2026' ? 0xf59e0b : id === 'monza_2026' || id === 'silverstone_2026' ? 0xdc2626 : 0x38bdf8;
-    buildTower(group, rcSpot.x, rcSpot.y, rcSpot.z, rcSpot.yaw, {
-      height: id === 'bahrain_2026' ? 54 : 34,
-      radius: 4.0,
-      bodyColor: 0xe2e8f0,
-      accentColor: accent,
-      label: `${id}_RaceControl`,
-    });
+    // 2. Grande Tribuna Gold 3 sul pendio che domina Eau Rouge / Raidillon
+    const goldSpot = findSafeSpotNearFrac(trackSurface, 0.112, -pitSide, 34.0, 24.0, 14.0);
+    if (goldSpot) {
+      const gg = new THREE.Group();
+      gg.name = 'Landmark_SpaGold3Grandstand';
+      gg.position.set(goldSpot.x, goldSpot.y, goldSpot.z);
+      gg.rotation.y = goldSpot.yaw;
+      const baseMat = new THREE.MeshStandardMaterial({ color: 0x3f4756, roughness: 0.8 });
+      const tierMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.65 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.35 });
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(68, 16, 24), baseMat);
+      plinth.position.set(0, -7.5, 0);
+      gg.add(plinth);
+      for (let tier = 0; tier < 5; tier++) {
+        const step = new THREE.Mesh(new THREE.BoxGeometry(66, 2.2, 4.2), tierMat);
+        step.position.set(0, 1.2 + tier * 2.1, 8.0 - tier * 3.8);
+        gg.add(step);
+      }
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(68, 1.2, 24), roofMat);
+      canopy.position.set(0, 15.2, -1.0);
+      canopy.rotation.x = 0.08;
+      const accent = new THREE.Mesh(new THREE.BoxGeometry(68, 0.9, 1.2), new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.4 }));
+      accent.position.set(0, 14.2, 10.6);
+      gg.add(canopy, accent);
+      group.add(gg);
+    }
+
+    // 3. Autentico Chalet del Raidillon in legno e pietra in cima alla salita
+    const chSpot = findSafeSpotNearFrac(trackSurface, 0.138, pitSide, 28.0, 18.0, 14.0);
+    if (chSpot) {
+      const cg = new THREE.Group();
+      cg.name = 'Landmark_SpaRaidillonChalet';
+      cg.position.set(chSpot.x, chSpot.y, chSpot.z);
+      cg.rotation.y = chSpot.yaw;
+      const stoneMat = new THREE.MeshStandardMaterial({ map: createStoneMasonryTexture(3, 2), color: 0x948979, roughness: 0.85 });
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3d28, roughness: 0.78 });
+      const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2, metalness: 0.7 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0x3f2c1e, roughness: 0.72 });
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(30, 14, 16), stoneMat);
+      plinth.position.set(0, -6.5, 0);
+      const floor1 = new THREE.Mesh(new THREE.BoxGeometry(28, 4.8, 13), stoneMat);
+      floor1.position.set(0, 2.4, 0);
+      const floor2 = new THREE.Mesh(new THREE.BoxGeometry(27, 4.2, 12.5), woodMat);
+      floor2.position.set(0, 6.9, 0);
+      const winBand = new THREE.Mesh(new THREE.BoxGeometry(26, 2.4, 12.8), glassMat);
+      winBand.position.set(0, 7.0, 0);
+      const pitchL = new THREE.Mesh(new THREE.BoxGeometry(29.5, 0.65, 8.2), roofMat);
+      pitchL.position.set(0, 10.4, 3.4);
+      pitchL.rotation.x = -0.34;
+      const pitchR = new THREE.Mesh(new THREE.BoxGeometry(29.5, 0.65, 8.2), roofMat);
+      pitchR.position.set(0, 10.4, -3.4);
+      pitchR.rotation.x = 0.34;
+      cg.add(plinth, floor1, floor2, winBand, pitchL, pitchR);
+      group.add(cg);
+    }
+  } else if (id === 'red_bull_ring_2026') {
+    const wingSpot = findSafeSpotNearFrac(trackSurface, 0.96, pitSide, 34.0, 24.0, 14.0);
+    if (wingSpot) {
+      const wg = new THREE.Group();
+      wg.name = 'Landmark_SpielbergWing';
+      wg.position.set(wingSpot.x, wingSpot.y, wingSpot.z);
+      wg.rotation.y = wingSpot.yaw;
+      const steelMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.28, metalness: 0.78 });
+      const glassMat = new THREE.MeshStandardMaterial({
+        map: createCurtainWallTexture('#1e293b', '#bae6fd', false, 4, 2),
+        color: 0xf1f5f9,
+        roughness: 0.22,
+        metalness: 0.45,
+      });
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(58, 12, 22), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 }));
+      plinth.position.set(0, -5.5, 0);
+      const hall = new THREE.Mesh(new THREE.BoxGeometry(54, 10, 16), glassMat);
+      hall.position.set(0, 5.0, 0);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(62, 1.8, 22), steelMat);
+      roof.position.set(0, 11.4, 1.5);
+      roof.rotation.z = -0.05;
+      const redRib = new THREE.Mesh(new THREE.BoxGeometry(60, 0.9, 1.1), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35 }));
+      redRib.position.set(0, 10.4, 11.8);
+      wg.add(plinth, hall, roof, redRib);
+      group.add(wg);
+    }
+    const bullSpot = findSafeSpotNearFrac(trackSurface, 0.40, pitSide, 48.0, 26.0, 16.0);
+    if (bullSpot) {
+      const bg = new THREE.Group();
+      bg.name = 'Landmark_SpielbergBull';
+      bg.position.set(bullSpot.x, bullSpot.y, bullSpot.z);
+      bg.rotation.y = bullSpot.yaw;
+      const stoneMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 });
+      const bullMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.32, metalness: 0.75 });
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3, metalness: 0.8 });
+      const base = new THREE.Mesh(new THREE.BoxGeometry(22, 14, 12), stoneMat);
+      base.position.set(0, -4.5, 0);
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(9.5, 1.1, 8, 24, Math.PI), goldMat);
+      arch.position.set(0, 3.0, 0);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(10.5, 5.2, 4.2), bullMat);
+      body.position.set(0, 6.2, 0);
+      const shoulder = new THREE.Mesh(new THREE.BoxGeometry(4.8, 6.2, 4.8), bullMat);
+      shoulder.position.set(3.2, 6.8, 0);
+      const horns = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.42, 6, 16, Math.PI), bullMat);
+      horns.position.set(6.2, 9.6, 0);
+      horns.rotation.z = -Math.PI * 0.4;
+      bg.add(base, arch, body, shoulder, horns);
+      group.add(bg);
+    }
+  } else if (id === 'barcelona_2026') {
+    const bcnSpot = findSafeSpotNearFrac(trackSurface, 0.96, pitSide, 34.0, 22.0, 14.0);
+    if (bcnSpot) {
+      const bg = new THREE.Group();
+      bg.name = 'Landmark_BarcelonaMainComplex';
+      bg.position.set(bcnSpot.x, bcnSpot.y, bcnSpot.z);
+      bg.rotation.y = bcnSpot.yaw;
+      const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.72 });
+      const ledBand = new THREE.MeshBasicMaterial({ color: 0x38bdf8, toneMapped: false });
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.42 });
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(46, 12, 18), darkMetal);
+      plinth.position.set(0, -5.5, 0);
+      const hall = new THREE.Mesh(new THREE.BoxGeometry(42, 11, 14), wallMat);
+      hall.position.set(-4, 5.5, 0);
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 26, 16), darkMetal);
+      tower.name = 'Landmark_BarcelonaScoringTower';
+      tower.position.set(16, 13, 0);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.35, 6, 20), ledBand);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(16, 22, 0);
+      bg.add(plinth, hall, tower, ring);
+      group.add(bg);
+    }
+  } else if (id === 'hungaroring_2026') {
+    const huSpot = findSafeSpotNearFrac(trackSurface, 0.95, pitSide, 34.0, 22.0, 14.0);
+    if (huSpot) {
+      const hg = new THREE.Group();
+      hg.name = 'Landmark_HungaroringNewPaddock';
+      hg.position.set(huSpot.x, huSpot.y, huSpot.z);
+      hg.rotation.y = huSpot.yaw;
+      const glassMat = new THREE.MeshStandardMaterial({
+        map: createCurtainWallTexture('#1e293b', '#bae6fd', false, 4, 2),
+        color: 0xf8fafc,
+        roughness: 0.25,
+        metalness: 0.45,
+      });
+      const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.4 });
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(52, 12, 20), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 }));
+      plinth.position.set(0, -5.5, 0);
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(48, 11.5, 15), glassMat);
+      wing.position.set(0, 5.8, 0);
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(52, 1.6, 19), whiteMat);
+      canopy.position.set(0, 12.4, 0);
+      const redBar = new THREE.Mesh(new THREE.BoxGeometry(52, 0.45, 0.6), new THREE.MeshStandardMaterial({ color: 0xdc2626 }));
+      redBar.position.set(0, 12.8, 9.5);
+      const greenBar = new THREE.Mesh(new THREE.BoxGeometry(52, 0.45, 0.6), new THREE.MeshStandardMaterial({ color: 0x16a34a }));
+      greenBar.position.set(0, 12.0, 9.5);
+      hg.add(plinth, wing, canopy, redBar, greenBar);
+      group.add(hg);
+    }
+  } else if (id === 'zandvoort_2026') {
+    const zvSpot = findSafeSpotNearFrac(trackSurface, 0.30, pitSide, 36.0, 22.0, 14.0);
+    if (zvSpot) {
+      const zg = new THREE.Group();
+      zg.name = 'Landmark_ZandvoortDuneClub';
+      zg.position.set(zvSpot.x, zvSpot.y, zvSpot.z);
+      zg.rotation.y = zvSpot.yaw;
+      const sandMat = new THREE.MeshStandardMaterial({ color: 0xa89772, roughness: 0.88 });
+      const timberMat = new THREE.MeshStandardMaterial({ color: 0x7c5838, roughness: 0.72 });
+      const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2, metalness: 0.7 });
+      const orangeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.45 });
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(44, 14, 20), sandMat);
+      plinth.position.set(0, -6.5, 0);
+      const pavilion = new THREE.Mesh(new THREE.BoxGeometry(38, 9.5, 14), timberMat);
+      pavilion.position.set(0, 4.8, 0);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(36, 4.2, 14.4), glassMat);
+      win.position.set(0, 5.2, 0);
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(42, 1.4, 17), orangeMat);
+      canopy.position.set(0, 10.2, 0);
+      zg.add(plinth, pavilion, win, canopy);
+      group.add(zg);
+    }
+  } else if (id === 'interlagos_2026') {
+    const spSpot = findSafeSpotNearFrac(trackSurface, 0.24, -pitSide, 46.0, 22.0, 14.0);
+    if (spSpot) {
+      const ig = new THREE.Group();
+      ig.name = 'Landmark_InterlagosSennaComplex';
+      ig.position.set(spSpot.x, spSpot.y, spSpot.z);
+      ig.rotation.y = spSpot.yaw;
+      const concMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78 });
+      const glassMat = new THREE.MeshStandardMaterial({
+        map: createCurtainWallTexture('#1e293b', '#e2e8f0', false, 3, 4),
+        color: 0xf1f5f9,
+        roughness: 0.26,
+        metalness: 0.48,
+      });
+      const canopyMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.42 });
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(50, 14, 22), concMat);
+      plinth.position.set(0, -6.5, 0);
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(46, 10, 16), glassMat);
+      deck.position.set(0, 5.0, 0);
+      const greenRoof = new THREE.Mesh(new THREE.BoxGeometry(48, 1.5, 18), canopyMat);
+      greenRoof.position.set(0, 10.8, 0);
+      ig.add(plinth, deck, greenRoof);
+      // Piccoli grattacieli di San Paolo sullo sfondo lontano dietro il complesso
+      for (let t = 0; t < 4; t++) {
+        const th = 26 + t * 7;
+        const tw = new THREE.Mesh(new THREE.BoxGeometry(10, th, 10), glassMat);
+        tw.position.set(-18 + t * 12, th * 0.5, -24);
+        ig.add(tw);
+      }
+      group.add(ig);
+    }
+  } else if (id === 'qatar_2026') {
+    const qtSpot = findSafeSpotNearFrac(trackSurface, 0.94, pitSide, 36.0, 22.0, 14.0);
+    if (qtSpot) {
+      const qg = new THREE.Group();
+      qg.name = 'Landmark_LusailLatticeGate';
+      qg.position.set(qtSpot.x, qtSpot.y, qtSpot.z);
+      qg.rotation.y = qtSpot.yaw;
+      const sandStone = new THREE.MeshStandardMaterial({ color: 0xc2ab84, roughness: 0.75 });
+      const goldLed = new THREE.MeshStandardMaterial({
+        color: 0xd4af37,
+        roughness: 0.3,
+        metalness: 0.75,
+        emissive: 0xd4af37,
+        emissiveIntensity: biome?.isNight ? 0.45 : 0.12,
+      });
+      const maroonMat = new THREE.MeshStandardMaterial({ color: 0x5c0632, roughness: 0.45 });
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(48, 12, 20), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 }));
+      plinth.position.set(0, -5.5, 0);
+      const pavilion = new THREE.Mesh(new THREE.BoxGeometry(42, 12, 16), sandStone);
+      pavilion.position.set(0, 6, 0);
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(46, 1.8, 19), maroonMat);
+      canopy.position.set(0, 13.0, 0);
+      qg.add(plinth, pavilion, canopy);
+      for (let k = -3; k <= 3; k++) {
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.9, 13.5, 16.8), goldLed);
+        rib.position.set(k * 5.8, 6.8, 0);
+        qg.add(rib);
+      }
+      group.add(qg);
+    }
   }
 
   // Cartello di benvenuto / branding circuito sul rettilineo box per ogni pista
@@ -1350,6 +1553,40 @@ export function computeTrackLandmarkExclusionZones(trackSurface) {
         });
       }
     }
+  } else if (id === 'spa_2026') {
+    const pSide = trackSurface.pitLane?.sideSign ?? -1;
+    const endSpot = findSafeSpotNearFrac(trackSurface, 0.072, pSide, 28.0, 22.0, 12.0);
+    if (endSpot) zones.push({ x: endSpot.x, z: endSpot.z, radius: 42.0 });
+    const goldSpot = findSafeSpotNearFrac(trackSurface, 0.112, -pSide, 34.0, 24.0, 14.0);
+    if (goldSpot) zones.push({ x: goldSpot.x, z: goldSpot.z, radius: 40.0 });
+    const chSpot = findSafeSpotNearFrac(trackSurface, 0.138, pSide, 28.0, 18.0, 14.0);
+    if (chSpot) zones.push({ x: chSpot.x, z: chSpot.z, radius: 26.0 });
+  } else if (id === 'red_bull_ring_2026') {
+    const pSide = trackSurface.pitLane?.sideSign ?? -1;
+    const wingSpot = findSafeSpotNearFrac(trackSurface, 0.96, pSide, 34.0, 24.0, 14.0);
+    if (wingSpot) zones.push({ x: wingSpot.x, z: wingSpot.z, radius: 38.0 });
+    const bullSpot = findSafeSpotNearFrac(trackSurface, 0.40, pSide, 48.0, 26.0, 16.0);
+    if (bullSpot) zones.push({ x: bullSpot.x, z: bullSpot.z, radius: 26.0 });
+  } else if (id === 'barcelona_2026') {
+    const pSide = trackSurface.pitLane?.sideSign ?? -1;
+    const bcnSpot = findSafeSpotNearFrac(trackSurface, 0.96, pSide, 34.0, 22.0, 14.0);
+    if (bcnSpot) zones.push({ x: bcnSpot.x, z: bcnSpot.z, radius: 34.0 });
+  } else if (id === 'hungaroring_2026') {
+    const pSide = trackSurface.pitLane?.sideSign ?? -1;
+    const huSpot = findSafeSpotNearFrac(trackSurface, 0.95, pSide, 34.0, 22.0, 14.0);
+    if (huSpot) zones.push({ x: huSpot.x, z: huSpot.z, radius: 34.0 });
+  } else if (id === 'zandvoort_2026') {
+    const pSide = trackSurface.pitLane?.sideSign ?? -1;
+    const zvSpot = findSafeSpotNearFrac(trackSurface, 0.30, pSide, 36.0, 22.0, 14.0);
+    if (zvSpot) zones.push({ x: zvSpot.x, z: zvSpot.z, radius: 30.0 });
+  } else if (id === 'interlagos_2026') {
+    const pSide = trackSurface.pitLane?.sideSign ?? 1;
+    const spSpot = findSafeSpotNearFrac(trackSurface, 0.24, -pSide, 46.0, 22.0, 14.0);
+    if (spSpot) zones.push({ x: spSpot.x, z: spSpot.z, radius: 36.0 });
+  } else if (id === 'qatar_2026') {
+    const pSide = trackSurface.pitLane?.sideSign ?? -1;
+    const qtSpot = findSafeSpotNearFrac(trackSurface, 0.94, pSide, 36.0, 22.0, 14.0);
+    if (qtSpot) zones.push({ x: qtSpot.x, z: qtSpot.z, radius: 34.0 });
   } else if (id === 'yas_marina_2026' && trackSurface.pitLane?.samples?.length) {
     const pSide = trackSurface.pitLane.sideSign ?? 1;
     const pitSamples = trackSurface.pitLane.samples;

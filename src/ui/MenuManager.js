@@ -32,12 +32,27 @@ import {
 import { CALENDAR_2026_TRACKS, getTrackById } from '../tracks/calendar2026/index.js';
 import { ModalManager } from './ModalManager.js';
 import {
+  generateDriverPortraitFallbackDataUri,
   generateTeamEmblemSvg,
   generateTrackOutlineSvg,
+  getDriverPhotoUrl,
   getTrackCornersCount,
   renderKeyHints,
   setThemeTeamTint,
 } from './UiTheme.js';
+import {
+  completeAccountOnboarding,
+  createPersonalAccount,
+  deletePersonalAccount,
+  deriveAccountCode,
+  getActiveAccount,
+  initAccountSystem,
+  listPersonalAccounts,
+  needsAccountOnboarding,
+  resetActiveAccountAllData,
+  switchPersonalAccount,
+  updateActiveAccountProfile,
+} from '../career/AccountStorage.js';
 import {
   exportCareerJson,
   getCareerConstructorStandings,
@@ -233,7 +248,9 @@ export class MenuManager {
     onKeybindCaptureChange = null,
     onGetMuseumState = null,
     onMuseumAction = null,
+    onAccountChanged = null,
   }) {
+    initAccountSystem();
     this.onStartSession = onStartSession;
     this.onResume = onResume;
     this.onCareerChange = onCareerChange;
@@ -260,7 +277,10 @@ export class MenuManager {
     this.onKeybindCaptureChange = onKeybindCaptureChange;
     this.onGetMuseumState = onGetMuseumState;
     this.onMuseumAction = onMuseumAction;
+    this.onAccountChanged = onAccountChanged;
     this.museumHistoryOpen = false;
+    this.trackFlyoutOpen = false;
+    this.homeQuickAdvOpen = false;
     this.activeSettingsTab = 'physics';
     this.activeSeasonTab = 'calendar';
     this._capturingActionId = null;
@@ -346,7 +366,14 @@ export class MenuManager {
     this.teamCarouselPrevBtn = document.getElementById('team-carousel-prev');
     this.teamCarouselNextBtn = document.getElementById('team-carousel-next');
 
-    // Screen 3: TRACK SELECT
+    // Screen 3: TRACK SELECT + Menù a comparsa Svolgimento Sessione
+    this.trackFlyoutToggleBtn = document.getElementById('track-session-flyout-toggle');
+    this.trackFlyoutSummaryEl = document.getElementById('track-flyout-summary');
+    this.trackFlyoutEl = document.getElementById('track-session-flyout');
+    this.trackFlyoutCloseBtn = document.getElementById('track-session-flyout-close');
+    this.trackFlyoutStartBtn = document.getElementById('track-flyout-start-btn');
+    this.homeQuickAdvToggleBtn = document.getElementById('home-quick-advanced-toggle');
+    this.homeQuickAdvPanelEl = document.getElementById('home-quick-advanced-panel');
     this.trackHeroNameEl = document.getElementById('track-hero-name');
     this.trackHeroSubEl = document.getElementById('track-hero-sub');
     this.trackDetailSvgEl = document.getElementById('track-detail-svg');
@@ -450,6 +477,18 @@ export class MenuManager {
     this.mpStartSessionBtn = document.getElementById('mp-start-session-btn');
     this.mpLeaveRoomBtn = document.getElementById('mp-leave-room-btn');
 
+    // Account & Onboarding Controls
+    this.accountSwitcherEl = document.getElementById('account-switcher-select');
+    this.accountNewNameInputEl = document.getElementById('account-new-name-input');
+    this.accountCreateBtn = document.getElementById('account-create-btn');
+    this.accountDeleteBtn = document.getElementById('account-delete-btn');
+    this.accountResetAllBtn = document.getElementById('account-reset-all-btn');
+    this.onboardingModalEl = document.getElementById('account-onboarding-modal');
+    this.onboardingNameInputEl = document.getElementById('onboarding-player-name');
+    this.onboardingCodePreviewEl = document.getElementById('onboarding-code-preview');
+    this.onboardingSubmitBtn = document.getElementById('onboarding-submit-btn');
+    this.onboardingSkipBtn = document.getElementById('onboarding-skip-btn');
+
     // Profile, Team, Driver & Race/Settings controls
     this.careerStatsSummaryEl = document.getElementById('career-stats-summary');
     this.careerNameInputEl = document.getElementById('career-player-name');
@@ -464,9 +503,17 @@ export class MenuManager {
     this.careerResetConfirmBtn = document.getElementById('career-reset-confirm-btn');
 
     this.modeButtons = [...document.querySelectorAll('[data-menu-mode]')];
-    this.raceLapsSectionEl = document.getElementById('menu-race-laps-section');
+    this.raceLapsSections = [
+      document.getElementById('menu-race-laps-section'),
+      document.getElementById('track-race-laps-section'),
+    ].filter(Boolean);
+    this.raceLapsSectionEl = this.raceLapsSections[0] || null;
     this.raceLapsButtons = [...document.querySelectorAll('[data-menu-racelaps]')];
-    this.raceLapsInput = document.getElementById('menu-race-laps-input');
+    this.raceLapsInputs = [
+      document.getElementById('menu-race-laps-input'),
+      document.getElementById('track-race-laps-input'),
+    ].filter(Boolean);
+    this.raceLapsInput = this.raceLapsInputs[0] || null;
     this.careerPresetWrapEl = document.getElementById('gp-career-preset-wrap');
     this.careerPresetButtons = [...document.querySelectorAll('[data-career-preset]')];
     this.careerSeasonModalEl = document.getElementById('career-season-modal');
@@ -476,11 +523,30 @@ export class MenuManager {
     this.careerCalendarListEl = document.getElementById('career-calendar-list');
     this.careerStandingsDriversEl = document.getElementById('career-standings-drivers');
     this.careerStandingsTeamsEl = document.getElementById('career-standings-teams');
-    this.practiceOptionsSection = document.getElementById('menu-practice-options');
+    this.practiceOptionsSections = [
+      document.getElementById('menu-practice-options'),
+      document.getElementById('track-practice-options'),
+    ].filter(Boolean);
+    this.practiceOptionsSection = this.practiceOptionsSections[0] || null;
     this.botsButtons = [...document.querySelectorAll('[data-menu-bots]')];
     this.lapTypeButtons = [...document.querySelectorAll('[data-menu-laptype]')];
-    this.finiteLapsWrap = document.getElementById('menu-finite-laps-wrap');
-    this.finiteLapsInput = document.getElementById('menu-finite-laps-input');
+    this.finiteLapsWraps = [
+      document.getElementById('menu-finite-laps-wrap'),
+      document.getElementById('track-finite-laps-wrap'),
+    ].filter(Boolean);
+    this.finiteLapsWrap = this.finiteLapsWraps[0] || null;
+    this.finiteLapsInputs = [
+      document.getElementById('menu-finite-laps-input'),
+      document.getElementById('track-finite-laps-input'),
+    ].filter(Boolean);
+    this.finiteLapsInput = this.finiteLapsInputs[0] || null;
+    this.gridPosSections = [
+      document.getElementById('home-grid-pos-section'),
+      document.getElementById('track-grid-pos-section'),
+    ].filter(Boolean);
+    this.gridPosButtons = [...document.querySelectorAll('[data-menu-gridpos]')];
+    this.compoundButtons = [...document.querySelectorAll('[data-menu-compound]')];
+    this.aiLevelButtons = [...document.querySelectorAll('[data-menu-ailevel]')];
     this.physicsToggleEls = [...document.querySelectorAll('[data-physics-toggle]')];
     this.botAiSliderEl = document.getElementById('menu-bot-ai-slider');
     this.botAiValEl = document.getElementById('menu-bot-ai-val');
@@ -502,6 +568,7 @@ export class MenuManager {
       document.getElementById('menu-sky-select'),
       document.getElementById('quick-sky-select'),
       document.getElementById('track-sky-select'),
+      document.getElementById('track-flyout-sky-select'),
       document.getElementById('mp-sky-select'),
     ].filter(Boolean);
     this.nightQualityButtons = [
@@ -536,6 +603,7 @@ export class MenuManager {
     );
     const resolvedKeybindings = normalizeKeybindings(keybindings || loadKeybindings());
 
+    const activeAcc = getActiveAccount();
     this.state = {
       mode: 'career',
       difficultyId: 'custom',
@@ -548,6 +616,8 @@ export class MenuManager {
       lapType: 'infinite',
       finiteLaps: 5,
       raceLaps: RACE_TOTAL_LAPS,
+      playerGridIndex: 7,
+      startingCompound: 'auto',
       weather: resolvedInitialWeather,
       skyPreset: resolvedInitialSkyPreset,
       graphicsQuality:
@@ -562,8 +632,8 @@ export class MenuManager {
             loadSavedGraphicsQuality() ||
             DEFAULT_GRAPHICS_QUALITY
         ).nightQuality,
-      playerDriverId: 'leclerc',
-      quickTeamId: this.careerState.teamId || 'ferrari',
+      playerDriverId: activeAcc?.preferredDriverId || 'leclerc',
+      quickTeamId: this.careerState.teamId || activeAcc?.preferredTeamId || 'ferrari',
       trackId: getCareerCurrentTrack(this.careerState).id,
     };
 
@@ -575,6 +645,9 @@ export class MenuManager {
     this._registerModals();
     this._bindEvents();
     this._syncUI();
+    if (needsAccountOnboarding() && this.onboardingModalEl) {
+      this.modalManager.open('account-onboarding-modal');
+    }
   }
 
   _registerModals() {
@@ -617,6 +690,52 @@ export class MenuManager {
     this.modalManager.register('career-reset-confirm-modal', {
       element: this.careerResetModalEl,
     });
+
+    if (this.onboardingModalEl) {
+      this.modalManager.register('account-onboarding-modal', {
+        element: this.onboardingModalEl,
+        closeOnBackdrop: false,
+        onClose: () => {
+          if (needsAccountOnboarding()) {
+            const rawName = this.onboardingNameInputEl?.value?.trim() || 'Pilota F1';
+            completeAccountOnboarding({ name: rawName });
+            const cur = loadCareerState();
+            if (cur && cur.playerName === 'Pilota F1' && rawName !== 'Pilota F1') {
+              updateCareerProfile(cur, { playerName: rawName });
+            }
+            this._reloadActiveAccount();
+          }
+        },
+      });
+    }
+  }
+
+  _reloadActiveAccount() {
+    const acc = getActiveAccount();
+    this.careerState = loadCareerState();
+    this.state.quickTeamId = this.careerState.teamId || acc.preferredTeamId || 'ferrari';
+    this.state.playerDriverId = acc.preferredDriverId || getRepresentativeDriverForTeam(this.state.quickTeamId).id;
+    this.state.physicsSettings = loadPhysicsSettings();
+    this.state.defaultCameraMode = normalizeCameraModeId(loadDefaultCameraMode() || DEFAULT_CAMERA_MODE_ID);
+    this.state.hudLayout = normalizeHudLayoutId(loadSavedHudLayout() || DEFAULT_HUD_LAYOUT_ID);
+    this.state.racingLineMode = normalizeDynamicRacingLineMode(
+      loadDynamicRacingLineMode() || DEFAULT_DYNAMIC_RACING_LINE_MODE
+    );
+    this.state.keybindings = normalizeKeybindings(loadKeybindings());
+    this.state.skyPreset = loadSavedSkyPresetOption() || DEFAULT_SKY_PRESET_OPTION;
+    this.state.weather = SKY_PRESETS[this.state.skyPreset]?.physicsWeather || 'dry';
+    this.state.graphicsQuality = loadSavedGraphicsQuality() || DEFAULT_GRAPHICS_QUALITY;
+    this.state.nightQuality = getGraphicsQualityConfig(this.state.graphicsQuality).nightQuality;
+    this._lastHomeTeamId = '';
+    this._lastTeamHeroId = '';
+    this.selectedHistoryCareerId = this.careerState.completedCareers?.[0]?.id || null;
+    if (this.onCareerChange) {
+      this.onCareerChange(this.careerState);
+    }
+    if (this.onAccountChanged) {
+      this.onAccountChanged(acc, this.careerState, this.state);
+    }
+    this._syncUI();
   }
 
   _populateTracks() {
@@ -756,6 +875,9 @@ export class MenuManager {
     }
     this.activeTab = nextTab;
     this.profileModalOpen = false;
+    if (nextTab !== 'track') {
+      this.trackFlyoutOpen = false;
+    }
     this._setHomeQuickFocus(-1);
     this._syncUI();
   }
@@ -809,6 +931,11 @@ export class MenuManager {
       this.setActiveTab('home');
       return;
     }
+    if (this.activeTab === 'track' && this.trackFlyoutOpen) {
+      this.trackFlyoutOpen = false;
+      this._syncUI();
+      return;
+    }
     if (this.activeTab !== 'home') {
       this.setActiveTab('home');
       return;
@@ -855,6 +982,10 @@ export class MenuManager {
     if (repDriver?.id) {
       this.state.playerDriverId = repDriver.id;
     }
+    updateActiveAccountProfile({
+      preferredTeamId: team.id,
+      ...(repDriver?.id ? { preferredDriverId: repDriver.id } : {}),
+    });
 
     if (this.careerState.careerStatus === 'active') {
       // Con Carriera avviata la scuderia Carriera è bloccata: TEAM SELECT aggiorna solo Sessione Rapida / MP
@@ -1064,9 +1195,10 @@ export class MenuManager {
 
     if (this.teamDriversListEl) {
       this.teamDriversListEl.addEventListener('click', (event) => {
-        const pill = event.target.closest('[data-driver-id]');
-        if (!pill) return;
-        this.state.playerDriverId = pill.dataset.driverId;
+        const card = event.target.closest('[data-driver-id]');
+        if (!card) return;
+        this.state.playerDriverId = card.dataset.driverId;
+        updateActiveAccountProfile({ preferredDriverId: this.state.playerDriverId });
         this._syncUI();
       });
     }
@@ -1182,8 +1314,78 @@ export class MenuManager {
       this.careerNameInputEl.addEventListener('input', () => {
         const val = this.careerNameInputEl.value;
         if (!val.trim()) return;
+        updateActiveAccountProfile({ name: val });
         const next = updateCareerProfile(this.careerState, { playerName: val });
         this._commitCareerState(next);
+      });
+    }
+
+    if (this.onboardingNameInputEl && this.onboardingCodePreviewEl) {
+      this.onboardingNameInputEl.addEventListener('input', () => {
+        this.onboardingCodePreviewEl.textContent = deriveAccountCode(
+          this.onboardingNameInputEl.value || 'Pilota'
+        );
+      });
+    }
+    if (this.onboardingSubmitBtn) {
+      this.onboardingSubmitBtn.addEventListener('click', () => {
+        const rawName = this.onboardingNameInputEl?.value?.trim() || 'Pilota F1';
+        completeAccountOnboarding({ name: rawName });
+        const cur = loadCareerState();
+        if (cur && rawName) {
+          updateCareerProfile(cur, { playerName: rawName });
+        }
+        this.modalManager.close('account-onboarding-modal', 'confirm');
+        this._reloadActiveAccount();
+      });
+    }
+    if (this.onboardingSkipBtn) {
+      this.onboardingSkipBtn.addEventListener('click', () => {
+        completeAccountOnboarding({ name: 'Pilota F1' });
+        this.modalManager.close('account-onboarding-modal', 'skip');
+        this._reloadActiveAccount();
+      });
+    }
+
+    if (this.accountSwitcherEl) {
+      this.accountSwitcherEl.addEventListener('change', () => {
+        const targetId = this.accountSwitcherEl.value;
+        if (!targetId) return;
+        switchPersonalAccount(targetId);
+        this._reloadActiveAccount();
+      });
+    }
+
+    if (this.accountCreateBtn) {
+      this.accountCreateBtn.addEventListener('click', () => {
+        const name = this.accountNewNameInputEl?.value?.trim() || '';
+        createPersonalAccount({
+          name: name || `Pilota ${listPersonalAccounts().length + 1}`,
+          teamId: this.state.quickTeamId || 'ferrari',
+          driverId: this.state.playerDriverId || 'leclerc',
+        });
+        if (this.accountNewNameInputEl) this.accountNewNameInputEl.value = '';
+        this._reloadActiveAccount();
+      });
+    }
+
+    if (this.accountDeleteBtn) {
+      this.accountDeleteBtn.addEventListener('click', () => {
+        const active = getActiveAccount();
+        if (!active) return;
+        deletePersonalAccount(active.id);
+        this._reloadActiveAccount();
+        if (needsAccountOnboarding() && this.onboardingModalEl) {
+          this.profileModalOpen = false;
+          this.modalManager.open('account-onboarding-modal');
+        }
+      });
+    }
+
+    if (this.accountResetAllBtn) {
+      this.accountResetAllBtn.addEventListener('click', () => {
+        resetActiveAccountAllData();
+        this._reloadActiveAccount();
       });
     }
 
@@ -1436,26 +1638,81 @@ export class MenuManager {
       });
     });
 
-    if (this.raceLapsInput) {
-      this.raceLapsInput.addEventListener('input', () => {
-        const val = parseInt(this.raceLapsInput.value, 10);
+    this.raceLapsInputs.forEach((inputEl) => {
+      inputEl.addEventListener('input', () => {
+        const val = parseInt(inputEl.value, 10);
         if (Number.isFinite(val) && val >= 1 && val <= 99) {
           this.state.raceLaps = val;
           this.raceLapsButtons.forEach((b) => {
             b.classList.toggle('is-selected', Number(b.dataset.menuRacelaps) === val);
           });
+          this.raceLapsInputs.forEach((other) => {
+            if (other !== inputEl) other.value = String(val);
+          });
+          this._syncTrackScreen(getTrackById(this.state.trackId));
         }
       });
-      this.raceLapsInput.addEventListener('blur', () => {
-        setQuickRaceLaps(this.raceLapsInput.value);
+      inputEl.addEventListener('blur', () => {
+        setQuickRaceLaps(inputEl.value);
+      });
+    });
+
+    if (this.homeQuickAdvToggleBtn) {
+      this.homeQuickAdvToggleBtn.addEventListener('click', () => {
+        this.homeQuickAdvOpen = !this.homeQuickAdvOpen;
+        this._syncUI();
       });
     }
+
+    if (this.trackFlyoutToggleBtn) {
+      this.trackFlyoutToggleBtn.addEventListener('click', () => {
+        this.trackFlyoutOpen = !this.trackFlyoutOpen;
+        this._syncUI();
+      });
+    }
+
+    if (this.trackFlyoutCloseBtn) {
+      this.trackFlyoutCloseBtn.addEventListener('click', () => {
+        this.trackFlyoutOpen = false;
+        this._syncUI();
+      });
+    }
+
+    this.gridPosButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rawGrid = Number(btn.dataset.menuGridpos);
+        const idx = Math.max(
+          0,
+          Math.min(21, Math.floor(Number.isFinite(rawGrid) ? rawGrid : 7))
+        );
+        this.state.playerGridIndex = idx;
+        this._syncUI();
+      });
+    });
+
+    this.compoundButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const comp = String(btn.dataset.menuCompound || 'auto');
+        this.state.startingCompound = ['auto', 'S', 'M', 'H', 'W'].includes(comp) ? comp : 'auto';
+        this._syncUI();
+      });
+    });
+
+    this.aiLevelButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const lvl = Math.max(75, Math.min(105, Math.round(Number(btn.dataset.menuAilevel) || 94)));
+        commitPhysicsSettings({ botAiLevel: lvl });
+        this._syncUI();
+      });
+    });
 
     if (this.trackLapsDecBtn) {
       this.trackLapsDecBtn.addEventListener('click', () => {
         if (this.quickMode === 'practice' && this.state.lapType === 'finite') {
           this.state.finiteLaps = Math.max(1, (this.state.finiteLaps || 5) - 1);
-          if (this.finiteLapsInput) this.finiteLapsInput.value = String(this.state.finiteLaps);
+          this.finiteLapsInputs.forEach((el) => {
+            el.value = String(this.state.finiteLaps);
+          });
           this._syncUI();
           return;
         }
@@ -1467,7 +1724,9 @@ export class MenuManager {
       this.trackLapsIncBtn.addEventListener('click', () => {
         if (this.quickMode === 'practice' && this.state.lapType === 'finite') {
           this.state.finiteLaps = Math.min(99, (this.state.finiteLaps || 5) + 1);
-          if (this.finiteLapsInput) this.finiteLapsInput.value = String(this.state.finiteLaps);
+          this.finiteLapsInputs.forEach((el) => {
+            el.value = String(this.state.finiteLaps);
+          });
           this._syncUI();
           return;
         }
@@ -1662,14 +1921,18 @@ export class MenuManager {
       });
     });
 
-    if (this.finiteLapsInput) {
-      this.finiteLapsInput.addEventListener('input', () => {
-        const val = parseInt(this.finiteLapsInput.value, 10);
+    this.finiteLapsInputs.forEach((inputEl) => {
+      inputEl.addEventListener('input', () => {
+        const val = parseInt(inputEl.value, 10);
         if (Number.isFinite(val) && val >= 1 && val <= 99) {
           this.state.finiteLaps = val;
+          this.finiteLapsInputs.forEach((other) => {
+            if (other !== inputEl) other.value = String(val);
+          });
+          this._syncTrackScreen(getTrackById(this.state.trackId));
         }
       });
-    }
+    });
 
     this.weatherButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1791,6 +2054,12 @@ export class MenuManager {
       });
     }
 
+    if (this.trackFlyoutStartBtn) {
+      this.trackFlyoutStartBtn.addEventListener('click', () => {
+        this._launchSession(this.quickMode || 'qualifying');
+      });
+    }
+
     if (this.resumeBtn) {
       this.resumeBtn.addEventListener('click', () => {
         if (!this.hasActiveSession) return;
@@ -1851,7 +2120,8 @@ export class MenuManager {
 
     this.mpFormatButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.mpFormat = btn.dataset.mpFormat === 'race' ? 'race' : 'qualifying';
+        const fmt = btn.dataset.mpFormat;
+        this.mpFormat = fmt === 'race' || fmt === 'practice' ? fmt : 'qualifying';
         this.updateMultiplayerUI();
       });
     });
@@ -1906,10 +2176,12 @@ export class MenuManager {
   }
 
   getLocalPlayerProfile() {
+    const acc = getActiveAccount();
     return {
-      playerName: this.careerState.playerName,
-      playerCode: this.careerState.playerCode,
+      playerName: acc?.name || this.careerState.playerName,
+      playerCode: acc?.code || this.careerState.playerCode,
       teamId: this.state.quickTeamId || this.careerState.teamId,
+      driverId: this.state.playerDriverId || null,
       customPrimaryColor: null,
       paintRoughness: 0.22,
       paintMetalness: 0.35,
@@ -2063,7 +2335,8 @@ export class MenuManager {
       this.homeCareerTeamNameEl.textContent = activeTeam.name;
     }
     if (this.homeCareerDriverNameEl) {
-      this.homeCareerDriverNameEl.textContent = `Pilota: ${career.playerName}`;
+      const acc = getActiveAccount();
+      this.homeCareerDriverNameEl.textContent = `Pilota: ${acc?.name || career.playerName}`;
     }
     if (this.homeNextGpKickerEl) {
       this.homeNextGpKickerEl.textContent = isActive
@@ -2277,18 +2550,39 @@ export class MenuManager {
     if (this.teamDriversListEl) {
       const teamDrivers = F1_2026_DRIVERS.filter((d) => d.teamId === activeTeam.id);
       this.teamDriversListEl.innerHTML = teamDrivers
-        .map(
-          (d) => `
+        .map((d) => {
+          const photoUrl = getDriverPhotoUrl(d.id);
+          const fallbackUri = generateDriverPortraitFallbackDataUri(d, activeTeam);
+          const isSelected = this.state.playerDriverId === d.id;
+          return `
             <button
               type="button"
-              class="f1-driver-pill ${this.state.playerDriverId === d.id ? 'is-selected' : ''}"
+              class="f1-driver-card ${isSelected ? 'is-selected' : ''}"
               data-driver-id="${d.id}"
+              style="--driver-accent: ${escapeHtml(activeTeam.primaryColor || '#e10600')};"
             >
-              <span class="f1-driver-num">#${d.number}</span>
-              <span>${d.name} (${d.code})</span>
+              <div class="f1-driver-photo-wrap">
+                <img
+                  class="f1-driver-photo-img"
+                  src="${escapeHtml(photoUrl || fallbackUri)}"
+                  alt="${escapeHtml(d.name)}"
+                  loading="eager"
+                  decoding="async"
+                  draggable="false"
+                  onerror="if(this.dataset.fbApplied)return;this.dataset.fbApplied='1';this.src='${fallbackUri}';"
+                />
+                <span class="f1-driver-photo-num">#${d.number}</span>
+              </div>
+              <div class="f1-driver-card-footer">
+                <span class="f1-driver-card-name">${escapeHtml(d.name)}</span>
+                <span class="f1-driver-card-meta">
+                  <span>${escapeHtml(d.code)}</span>
+                  <span>${escapeHtml(activeTeam.name)}</span>
+                </span>
+              </div>
             </button>
-          `
-        )
+          `;
+        })
         .join('');
     }
     if (this.teamCarouselEl) {
@@ -2646,6 +2940,11 @@ export class MenuManager {
   _syncUI() {
     const c = this.careerState;
     const s = c.stats;
+    const activeAcc = getActiveAccount();
+    const accQuick = activeAcc?.quickStats || { races: 0, wins: 0 };
+    const totalRaces = (s.racesCompleted || 0) + (accQuick.races || 0);
+    const totalWins = (s.wins || 0) + (accQuick.wins || 0);
+    const displayName = activeAcc?.name || c.playerName;
 
     // Header Bar & Theme Tint
     const activeTeam = F1_2026_TEAMS[c.teamId] || F1_2026_TEAMS.ferrari;
@@ -2659,12 +2958,12 @@ export class MenuManager {
     setThemeTeamTint(themeColor, isTeamSelectActive, this.activeTab);
     renderKeyHints(this._getHintsForActiveTab());
 
-    if (this.racesValEl) this.racesValEl.textContent = String(s.racesCompleted);
-    if (this.winsValEl) this.winsValEl.textContent = String(s.wins);
-    if (this.profileNameEl) this.profileNameEl.textContent = c.playerName;
+    if (this.racesValEl) this.racesValEl.textContent = String(totalRaces);
+    if (this.winsValEl) this.winsValEl.textContent = String(totalWins);
+    if (this.profileNameEl) this.profileNameEl.textContent = displayName;
     if (this.profileSubEl) {
       const winRate =
-        s.racesCompleted > 0 ? Math.round((s.wins / s.racesCompleted) * 100) : 0;
+        totalRaces > 0 ? Math.round((totalWins / totalRaces) * 100) : 0;
       this.profileSubEl.textContent = `${activeTeam.name} • ${winRate}% WIN`;
     }
 
@@ -2722,27 +3021,29 @@ export class MenuManager {
     this._syncTrophiesScreen(c);
     this._lastCarouselTab = this.activeTab;
 
-    // Sync Quick Mode / Race Laps / Career Preset / Practice / Settings states
+    // Sync Quick Mode / Race Laps / Career Preset / Practice / Flyout / Settings states
     this.modeButtons.forEach((btn) => {
       btn.classList.toggle('is-selected', btn.dataset.menuMode === this.quickMode);
     });
-    if (this.raceLapsSectionEl) {
-      this.raceLapsSectionEl.style.display =
-        this.quickMode === 'race' || this.quickMode === 'qualifying' ? 'flex' : 'none';
-    }
+    const showLapsSection = this.quickMode === 'race' || this.quickMode === 'qualifying';
+    this.raceLapsSections.forEach((sec) => {
+      sec.style.display = showLapsSection ? 'flex' : 'none';
+    });
     this.raceLapsButtons.forEach((btn) => {
       btn.classList.toggle('is-selected', Number(btn.dataset.menuRacelaps) === this.state.raceLaps);
     });
-    if (this.raceLapsInput && document.activeElement !== this.raceLapsInput) {
-      this.raceLapsInput.value = String(this.state.raceLaps);
-    }
+    this.raceLapsInputs.forEach((inp) => {
+      if (document.activeElement !== inp) {
+        inp.value = String(this.state.raceLaps);
+      }
+    });
     const activePresetId = getCareerWeekendPreset(c.weekendPresetId).id;
     this.careerPresetButtons.forEach((btn) => {
       btn.classList.toggle('is-selected', btn.dataset.careerPreset === activePresetId);
     });
-    if (this.practiceOptionsSection) {
-      this.practiceOptionsSection.style.display = this.quickMode === 'practice' ? 'flex' : 'none';
-    }
+    this.practiceOptionsSections.forEach((sec) => {
+      sec.style.display = this.quickMode === 'practice' ? 'flex' : 'none';
+    });
 
     this.botsButtons.forEach((btn) => {
       btn.classList.toggle('is-selected', (btn.dataset.menuBots === 'true') === this.state.withBots);
@@ -2750,8 +3051,55 @@ export class MenuManager {
     this.lapTypeButtons.forEach((btn) => {
       btn.classList.toggle('is-selected', btn.dataset.menuLaptype === this.state.lapType);
     });
-    if (this.finiteLapsWrap) {
-      this.finiteLapsWrap.style.display = this.state.lapType === 'finite' ? 'flex' : 'none';
+    this.finiteLapsWraps.forEach((wrap) => {
+      wrap.style.display = this.state.lapType === 'finite' ? 'flex' : 'none';
+    });
+    this.finiteLapsInputs.forEach((inp) => {
+      if (document.activeElement !== inp) {
+        inp.value = String(this.state.finiteLaps);
+      }
+    });
+    this.gridPosSections.forEach((sec) => {
+      sec.style.display = this.quickMode === 'race' ? 'flex' : 'none';
+    });
+    this.gridPosButtons.forEach((btn) => {
+      btn.classList.toggle(
+        'is-selected',
+        Number(btn.dataset.menuGridpos) === Number(this.state.playerGridIndex)
+      );
+    });
+    this.compoundButtons.forEach((btn) => {
+      btn.classList.toggle('is-selected', btn.dataset.menuCompound === this.state.startingCompound);
+    });
+    const aiLevel = Math.round(Number(this.state.physicsSettings?.botAiLevel) || 94);
+    this.aiLevelButtons.forEach((btn) => {
+      btn.classList.toggle('is-selected', Number(btn.dataset.menuAilevel) === aiLevel);
+    });
+
+    if (this.homeQuickAdvToggleBtn) {
+      this.homeQuickAdvToggleBtn.setAttribute('aria-expanded', this.homeQuickAdvOpen ? 'true' : 'false');
+    }
+    if (this.homeQuickAdvPanelEl) {
+      this.homeQuickAdvPanelEl.style.display = this.homeQuickAdvOpen ? 'flex' : 'none';
+    }
+    if (this.trackFlyoutToggleBtn) {
+      this.trackFlyoutToggleBtn.classList.toggle('is-open', Boolean(this.trackFlyoutOpen));
+      this.trackFlyoutToggleBtn.setAttribute('aria-expanded', this.trackFlyoutOpen ? 'true' : 'false');
+    }
+    if (this.trackFlyoutEl) {
+      this.trackFlyoutEl.classList.toggle('is-open', Boolean(this.trackFlyoutOpen));
+      this.trackFlyoutEl.setAttribute('aria-hidden', this.trackFlyoutOpen ? 'false' : 'true');
+    }
+    if (this.trackFlyoutSummaryEl) {
+      const modeName =
+        this.quickMode === 'practice'
+          ? this.state.withBots
+            ? 'Prove Libere (22 Bot)'
+            : 'Prove Libere (Solo)'
+          : this.quickMode === 'race'
+            ? `Gara • ${this.state.raceLaps} Giri • P${(this.state.playerGridIndex ?? 7) + 1}`
+            : `Qualifiche + Gara ${this.state.raceLaps}G`;
+      this.trackFlyoutSummaryEl.textContent = `${modeName} ${this.trackFlyoutOpen ? '▴' : '▾'}`;
     }
     this._syncPhysicsUI();
     this._syncSettingsTabsUI();
@@ -2817,9 +3165,24 @@ export class MenuManager {
       this.driverSelectEl.value = this.state.playerDriverId;
     }
 
-    // Sync Profile controls
+    // Sync Profile & Personal Accounts controls
     if (this.careerNameInputEl && document.activeElement !== this.careerNameInputEl) {
-      this.careerNameInputEl.value = c.playerName;
+      this.careerNameInputEl.value = displayName;
+    }
+    if (this.accountSwitcherEl) {
+      const accounts = listPersonalAccounts();
+      this.accountSwitcherEl.innerHTML = accounts
+        .map(
+          (acc) =>
+            `<option value="${escapeHtml(acc.id)}">${escapeHtml(acc.name)} (${escapeHtml(acc.code)})</option>`
+        )
+        .join('');
+      if (activeAcc?.id) {
+        this.accountSwitcherEl.value = activeAcc.id;
+      }
+      if (this.accountDeleteBtn) {
+        this.accountDeleteBtn.disabled = accounts.length <= 1;
+      }
     }
     if (this.careerTeamSelectEl) {
       this.careerTeamSelectEl.value = c.teamId;
@@ -2830,7 +3193,7 @@ export class MenuManager {
     }
     if (this.careerStatsSummaryEl) {
       this.careerStatsSummaryEl.textContent =
-        `Gare: ${s.racesCompleted} • Vittorie: ${s.wins} • Podi: ${s.podiums} • Pole: ${s.poles} • Punti: ${s.points}`;
+        `Totale: ${totalRaces} Gare • ${totalWins} Vittorie | Carriera: ${s.racesCompleted} GP • ${s.podiums} Podi • ${s.poles} Pole • ${s.points} pt`;
     }
 
     this.updateMultiplayerUI();
@@ -2987,6 +3350,10 @@ export class MenuManager {
   }
 
   buildSessionConfig() {
+    const activeAcc = getActiveAccount();
+    const personalName = activeAcc?.name || this.careerState.playerName;
+    const personalCode = activeAcc?.code || this.careerState.playerCode;
+
     if (this.state.mode === 'career') {
       const repDriver = getRepresentativeDriverForTeam(this.careerState.teamId);
       const careerTrack = getCareerCurrentTrack(this.careerState);
@@ -3008,8 +3375,8 @@ export class MenuManager {
         careerPresetId: preset.id,
         careerRoundIndex: this.careerState.currentRoundIndex ?? 0,
         careerSeasonNumber: this.careerState.seasonNumber ?? 1,
-        playerCustomName: this.careerState.playerName,
-        playerCustomCode: this.careerState.playerCode,
+        playerCustomName: personalName,
+        playerCustomCode: personalCode,
         customPrimaryColor: null,
         paintRoughness: 0.22,
         paintMetalness: 0.35,
@@ -3025,6 +3392,15 @@ export class MenuManager {
       1,
       Math.min(99, parseInt(this.raceLapsInput?.value || this.state.raceLaps, 10) || RACE_TOTAL_LAPS)
     );
+    const rawGridIdx = Number(this.state.playerGridIndex);
+    const chosenGridIndex = Math.max(
+      0,
+      Math.min(21, Math.floor(Number.isFinite(rawGridIdx) ? rawGridIdx : 7))
+    );
+    const chosenCompound =
+      this.state.startingCompound && this.state.startingCompound !== 'auto'
+        ? this.state.startingCompound
+        : null;
 
     return {
       trackId: this.state.trackId,
@@ -3040,8 +3416,11 @@ export class MenuManager {
           : chosenRaceLaps,
       weather: this.state.weather,
       skyPresetId: this.state.skyPreset,
+      startingCompound: chosenCompound,
       playerDriverId: this.state.playerDriverId,
-      playerGridIndex: isPractice && !this.state.withBots ? 0 : 7,
+      playerGridIndex: isPractice && !this.state.withBots ? 0 : chosenGridIndex,
+      playerCustomName: personalName,
+      playerCustomCode: personalCode,
       isCareer: false,
       customPrimaryColor: null,
       paintRoughness: 0.22,

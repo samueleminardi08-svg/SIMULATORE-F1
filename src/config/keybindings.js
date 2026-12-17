@@ -3,6 +3,8 @@
  * Node.js headless safe (nessuna dipendenza DOM/window al top-level).
  */
 
+import { getScopedStorageKey } from '../career/AccountStorage.js';
+
 export const KEYBINDINGS_STORAGE_KEY = 'f1_game_keybindings_v1';
 
 export const KEYBIND_ACTIONS = [
@@ -148,7 +150,7 @@ export function loadKeybindings() {
     return { ...DEFAULT_KEYBINDINGS };
   }
   try {
-    const raw = window.localStorage.getItem(KEYBINDINGS_STORAGE_KEY);
+    const raw = window.localStorage.getItem(getScopedStorageKey(KEYBINDINGS_STORAGE_KEY));
     if (!raw) return { ...DEFAULT_KEYBINDINGS };
     return normalizeKeybindings(JSON.parse(raw));
   } catch {
@@ -160,7 +162,10 @@ export function saveKeybindings(bindings) {
   const normalized = normalizeKeybindings(bindings);
   if (typeof window !== 'undefined' && window.localStorage) {
     try {
-      window.localStorage.setItem(KEYBINDINGS_STORAGE_KEY, JSON.stringify(normalized));
+      window.localStorage.setItem(
+        getScopedStorageKey(KEYBINDINGS_STORAGE_KEY),
+        JSON.stringify(normalized)
+      );
     } catch {
       // ignore storage quota errors
     }

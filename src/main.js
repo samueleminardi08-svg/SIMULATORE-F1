@@ -42,6 +42,10 @@ import {
   loadCareerState,
   recordCareerRaceResult,
 } from './career/CareerStorage.js';
+import {
+  initAccountSystem,
+  recordPersonalSessionStats,
+} from './career/AccountStorage.js';
 import { RoomManager } from './network/RoomManager.js';
 import { ProceduralAudioEngine } from './audio/ProceduralAudioEngine.js';
 
@@ -82,7 +86,8 @@ function initGame() {
   let selectedBoxCompound = 'M';
   let lastGridCompoundPromptedKey = '';
 
-  // 0. Caricamento Carriera persistente da localStorage e circuito attivo
+  // 0. Inizializza Sistema Account Personali + Purge legacy + Carriera persistente
+  initAccountSystem();
   let careerState = loadCareerState();
   let activeTrack = getCareerCurrentTrack(careerState);
   let menuManager = null;
@@ -233,6 +238,22 @@ function initGame() {
         roomManager.broadcastSnapshot(worldState.getSnapshot(), true);
       }
     },
+    onRemotePlayerAction: (carId, action, payload = {}) => {
+      if (!roomManager.isHost() || !carId) return;
+      if (action === 'request_pit_exit') {
+        worldState.requestPlayerPitExit(carId);
+        roomManager.broadcastSnapshot(worldState.getSnapshot(), true);
+      } else if (action === 'quick_pit_return') {
+        worldState.quickReturnToPitEntry(carId);
+        roomManager.broadcastSnapshot(worldState.getSnapshot(), true);
+      } else if (action === 'toggle_pit_request') {
+        worldState.togglePlayerPitStopRequest(carId);
+        roomManager.broadcastSnapshot(worldState.getSnapshot(), true);
+      } else if (action === 'set_pit_compound' && payload?.compound) {
+        worldState.setPlayerNextPitCompound(carId, payload.compound);
+        roomManager.broadcastSnapshot(worldState.getSnapshot(), true);
+      }
+    },
     onClientLeft: (carId) => {
       if (!roomManager.isHost()) return;
       if (worldState.handleRemotePlayerDisconnect(carId)) {
@@ -283,6 +304,18 @@ function initGame() {
         menuManager.setCareerState(careerState);
       }
       return { ...result, careerState };
+    },
+    onSessionRaceFinished: (ws, playerCar) => {
+      if (ws.raceState?.mode === 'race') {
+        const pos = Number(playerCar?.racePosition || 22);
+        recordPersonalSessionStats({
+          won: pos === 1,
+          podium: pos <= 3,
+          isMultiplayer: roomManager.isActive(),
+          lapsCompleted: ws.raceState?.totalLaps ?? 0,
+        });
+        menuManager?._syncUI?.();
+      }
     },
   });
   hudOverlay.setTrackName(`${activeTrack.name} — ${activeTrack.country}`);
@@ -667,6 +700,26 @@ function initGame() {
       careerState = nextCareerState;
       sceneManager.setTrophyMuseumCareerData(careerState);
     },
+    onAccountChanged: (_acc, nextCareerState, menuState) => {
+      careerState = nextCareerState;
+      sceneManager.setTrophyMuseumCareerData(careerState);
+      worldState.setPhysicsSettings(menuState.physicsSettings);
+      inputManager.setKeybindings(menuState.keybindings);
+      hudOverlay?.setKeybindings(menuState.keybindings);
+      const camMode = sceneManager.setCameraMode(menuState.defaultCameraMode);
+      hudOverlay?.setCameraMode(camMode);
+      hudOverlay?.setHudLayout(menuState.hudLayout, { persist: false, silent: true });
+      sceneManager.setRacingLineMode(menuState.racingLineMode);
+      sceneManager.setGraphicsQuality(menuState.graphicsQuality);
+      const resolvedSky = sceneManager.setSkyPreset(menuState.skyPreset);
+      if (resolvedSky && hudOverlay) {
+        hudOverlay.setSkyPreset(resolvedSky);
+      }
+      if (audioEngine?._loadSavedMute) {
+        audioEngine.setMuted(audioEngine._loadSavedMute());
+      }
+      menuManager?.refreshTrackRecords?.();
+    },
     onTrackChange: (trackId) => {
       if (!menuManager?.hasActiveSession) {
         applyActiveTrack(trackId);
@@ -737,9 +790,10 @@ function initGame() {
         weather,
         skyPresetId: skyPresetId || menuManager.state.skyPreset,
         startingCompound: startingCompound && startingCompound !== 'auto' ? startingCompound : null,
-        withBots: true,
+        withBots: mode === 'practice' ? Boolean(menuManager?.state?.withBots ?? true) : true,
         raceLaps: safeRaceLaps,
         lapLimit: mode === 'race' ? safeRaceLaps : null,
+        playerGridIndex: mode === 'race' ? (menuManager?.state?.playerGridIndex ?? 7) : 7,
         humanPlayers,
         isCareer: false,
       };
@@ -840,7 +894,10 @@ function initGame() {
   if (hudExitPitBtn) {
     hudExitPitBtn.addEventListener('click', () => {
       hudExitPitBtn.blur?.();
-      if (roomManager.isClient()) return;
+      if (roomManager.isClient()) {
+        roomManager.sendPlayerAction('request_pit_exit');
+        return;
+      }
       worldState.requestPlayerPitExit(roomManager.getLocalCarId());
     });
   }
@@ -850,8 +907,11 @@ function initGame() {
   if (hudQuickPitReturnBtn) {
     hudQuickPitReturnBtn.addEventListener('click', () => {
       hudQuickPitReturnBtn.blur?.();
-      if (roomManager.isClient()) return;
       inputManager.reset();
+      if (roomManager.isClient()) {
+        roomManager.sendPlayerAction('quick_pit_return');
+        return;
+      }
       worldState.quickReturnToPitEntry(roomManager.getLocalCarId());
       if (roomManager.isHost()) {
         roomManager.broadcastSnapshot(worldState.getSnapshot(), true);
@@ -881,7 +941,11 @@ function initGame() {
   if (hudBoxRequestBtn) {
     hudBoxRequestBtn.addEventListener('click', () => {
       hudBoxRequestBtn.blur?.();
-      if (roomManager.isClient()) return;
+      if (roomManager.isClient()) {
+        roomManager.sendPlayerAction('toggle_pit_request');
+        sceneManager.triggerPlayerSteeringAction(roomManager.getLocalCarId(), 'pit_request');
+        return;
+      }
       const carId = roomManager.getLocalCarId();
       worldState.togglePlayerPitStopRequest(carId);
       sceneManager.triggerPlayerSteeringAction(carId, 'pit_request');
@@ -904,10 +968,15 @@ function initGame() {
   hudNextCompoundBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       btn.blur?.();
-      if (roomManager.isClient()) return;
       const comp = btn.dataset.nextCompound;
       if (!comp) return;
       const carId = roomManager.getLocalCarId();
+      if (roomManager.isClient()) {
+        roomManager.sendPlayerAction('set_pit_compound', { compound: comp });
+        sceneManager.triggerPlayerSteeringAction(carId, 'pit_compound');
+        hudOverlay?.notifyPitCompoundChanged(comp, false);
+        return;
+      }
       const car = worldState.getCar(carId);
       const fittedNow = car?.pitState === 'IN_GARAGE' || car?.pitState === 'IN_PIT_BOX';
       const chosen = worldState.setPlayerNextPitCompound(carId, comp);

@@ -11,6 +11,7 @@ import {
   NIGHT_QUALITY_STORAGE_KEY,
   saveNightQuality,
 } from './NightLightingConfig.js';
+import { getScopedStorageKey } from '../career/AccountStorage.js';
 
 export const GRAPHICS_QUALITY_STORAGE_KEY = 'f1_2026_graphics_quality_v1';
 export const GRAPHICS_QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
@@ -39,8 +40,8 @@ export const GRAPHICS_QUALITY_PRESETS = {
     label: 'Bassa',
     nightQuality: 'low',
     rendererBackend: 'webgl2',
-    pixelRatioScale: 0.68,
-    maxPixelRatio: 1.0,
+    pixelRatioScale: 0.65,
+    maxPixelRatio: 0.95,
     postProcessing: false,
     gt7ToneMapping: true,
     shadows: {
@@ -74,37 +75,54 @@ export const GRAPHICS_QUALITY_PRESETS = {
     reflectionProbe: false,
     reflectionProbeSize: 0,
     reflectionProbeInterval: 0,
-    vegetationDensity: 0.25,
-    cullDistanceScale: 0.40,
-    aiCarCullDistM: 200,
+    vegetationDensity: 0.35,
+    cullDistanceScale: 0.45,
+    aiCarCullDistM: 180,
     aiLod0DistM: 0,
     aiLod1DistM: 8,
-    aiShadowDistM: 12,
+    aiShadowDistM: 10,
     garageReflector: false,
+    garageReflectorSize: 256,
     garageShadowMapSize: 512,
+    visual: {
+      envScale: 0.68,
+      sunScale: 0.85,
+      bloomScale: 0.0,
+      bloomThresholdOffset: 0.0,
+      aoIntensity: 0.0,
+      aoRadius: 0.8,
+      aoNearFloor: 0.25,
+      aoFadeStart: 35,
+      aoFadeEnd: 80,
+      skyContrastBoost: 0.92,
+      skySaturationBoost: 0.90,
+      skyGlowScale: 0.55,
+      exposureScale: 0.96,
+      vignetteDarkness: 0.0,
+    },
     description:
-      'Massima fluidità (render diretto WebGL2, scaling 0.78×, ombre leggere 512px su auto e portali, zero post-FX pesanti).',
+      'Massima fluidità (WebGL2 diretto 0.65×, nessuna ombra né post-FX, dettaglio minimo).',
   },
   medium: {
     id: 'medium',
     label: 'Media',
     nightQuality: 'medium',
     rendererBackend: 'webgl2',
-    pixelRatioScale: 0.92,
-    maxPixelRatio: 1.1,
+    pixelRatioScale: 0.82,
+    maxPixelRatio: 1.0,
     postProcessing: true,
     gt7ToneMapping: true,
     shadows: {
       enabled: true,
       cascades: 2,
-      mapSize: 1024,
-      maxDistanceM: 140,
+      mapSize: 768,
+      maxDistanceM: 95,
       splitLambda: 0.70,
       softShadows: false,
-      radius: 2.0,
-      buildingShadows: 'near',
+      radius: 1.5,
+      buildingShadows: false,
       treeShadows: false,
-      pitShadows: true,
+      pitShadows: false,
       yachtShadows: false,
     },
     ao: {
@@ -112,7 +130,7 @@ export const GRAPHICS_QUALITY_PRESETS = {
       samples: 0,
     },
     bloom: {
-      enabled: true,
+      enabled: false,
     },
     smaa: {
       enabled: true,
@@ -125,16 +143,33 @@ export const GRAPHICS_QUALITY_PRESETS = {
     reflectionProbe: false,
     reflectionProbeSize: 0,
     reflectionProbeInterval: 0,
-    vegetationDensity: 0.45,
-    cullDistanceScale: 0.62,
-    aiCarCullDistM: 340,
+    vegetationDensity: 0.65,
+    cullDistanceScale: 0.72,
+    aiCarCullDistM: 320,
     aiLod0DistM: 6,
     aiLod1DistM: 18,
-    aiShadowDistM: 22,
+    aiShadowDistM: 20,
     garageReflector: false,
+    garageReflectorSize: 256,
     garageShadowMapSize: 512,
+    visual: {
+      envScale: 0.82,
+      sunScale: 0.94,
+      bloomScale: 0.0,
+      bloomThresholdOffset: 0.0,
+      aoIntensity: 0.0,
+      aoRadius: 0.9,
+      aoNearFloor: 0.25,
+      aoFadeStart: 40,
+      aoFadeEnd: 90,
+      skyContrastBoost: 0.96,
+      skySaturationBoost: 0.96,
+      skyGlowScale: 0.80,
+      exposureScale: 0.98,
+      vignetteDarkness: 0.07,
+    },
     description:
-      'Bilanciata (60 FPS): ombre 1024px (140m) su box e tribune vicine, asfalto micro+macro, pozzanghere, Bloom, SMAA Low e GT7 Tone Mapping.',
+      'Bilanciata (0.82×, ombre 768px solo su auto e portale, zero Bloom/AO, SMAA Low, asfalto micro+macro).',
   },
   high: {
     id: 'high',
@@ -142,14 +177,14 @@ export const GRAPHICS_QUALITY_PRESETS = {
     nightQuality: 'high',
     rendererBackend: 'webgl2',
     pixelRatioScale: 1.0,
-    maxPixelRatio: 1.3,
+    maxPixelRatio: 1.35,
     postProcessing: true,
     gt7ToneMapping: true,
     shadows: {
       enabled: true,
       cascades: 2,
       mapSize: 2048,
-      maxDistanceM: 220,
+      maxDistanceM: 210,
       splitLambda: 0.72,
       softShadows: false,
       radius: 2.5,
@@ -176,34 +211,51 @@ export const GRAPHICS_QUALITY_PRESETS = {
     reflectionProbe: true,
     reflectionProbeSize: 64,
     reflectionProbeInterval: 6,
-    vegetationDensity: 0.85,
-    cullDistanceScale: 0.95,
+    vegetationDensity: 0.95,
+    cullDistanceScale: 1.05,
     aiCarCullDistM: 580,
     aiLod0DistM: 14,
     aiLod1DistM: 48,
     aiShadowDistM: 34,
     garageReflector: true,
+    garageReflectorSize: 384,
     garageShadowMapSize: 1024,
+    visual: {
+      envScale: 1.02,
+      sunScale: 1.02,
+      bloomScale: 1.15,
+      bloomThresholdOffset: -0.06,
+      aoIntensity: 2.40,
+      aoRadius: 1.12,
+      aoNearFloor: 0.44,
+      aoFadeStart: 45,
+      aoFadeEnd: 120,
+      skyContrastBoost: 1.02,
+      skySaturationBoost: 1.03,
+      skyGlowScale: 1.05,
+      exposureScale: 1.01,
+      vignetteDarkness: 0.11,
+    },
     description:
-      'Qualità Simulator: ombre 2048px (220m), SAO 8-tap, Bloom, SMAA Medium, dettagli strutture e reflection probe 64px.',
+      'Qualità Simulator: risoluzione 1.0×, ombre 2048px su alberi/tribune/edifici (210m), SAO 8-tap, Bloom, SMAA Medium e specchio garage.',
   },
   ultra: {
     id: 'ultra',
     label: 'Ultra',
     nightQuality: 'high',
     rendererBackend: 'webgl2',
-    pixelRatioScale: 1.15,
-    maxPixelRatio: 1.55,
+    pixelRatioScale: 1.35,
+    maxPixelRatio: 1.85,
     postProcessing: true,
     gt7ToneMapping: true,
     shadows: {
       enabled: true,
       cascades: 2,
       mapSize: 2048,
-      maxDistanceM: 320,
+      maxDistanceM: 340,
       splitLambda: 0.75,
       softShadows: true,
-      radius: 9.0,
+      radius: 13.5,
       buildingShadows: true,
       treeShadows: true,
       pitShadows: true,
@@ -226,17 +278,34 @@ export const GRAPHICS_QUALITY_PRESETS = {
     wetPuddles: true,
     reflectionProbe: true,
     reflectionProbeSize: 128,
-    reflectionProbeInterval: 3,
+    reflectionProbeInterval: 2,
     vegetationDensity: 1.0,
-    cullDistanceScale: 1.20,
+    cullDistanceScale: 1.35,
     aiCarCullDistM: 900,
-    aiLod0DistM: 24,
-    aiLod1DistM: 90,
-    aiShadowDistM: 50,
+    aiLod0DistM: 28,
+    aiLod1DistM: 100,
+    aiShadowDistM: 55,
     garageReflector: true,
-    garageShadowMapSize: 1024,
+    garageReflectorSize: 768,
+    garageShadowMapSize: 2048,
+    visual: {
+      envScale: 1.32,
+      sunScale: 1.14,
+      bloomScale: 1.75,
+      bloomThresholdOffset: -0.15,
+      aoIntensity: 3.35,
+      aoRadius: 1.55,
+      aoNearFloor: 0.65,
+      aoFadeStart: 55,
+      aoFadeEnd: 160,
+      skyContrastBoost: 1.10,
+      skySaturationBoost: 1.10,
+      skyGlowScale: 1.40,
+      exposureScale: 1.04,
+      vignetteDarkness: 0.15,
+    },
     description:
-      'Massima fedeltà WebGL2: supersampling 1.25× (cap 1.65×), ombre morbide PCSS 320m, SAO 12-tap, SMAA High e probe riflessi 128px.',
+      'Massima fedeltà WebGL2: supersampling 1.35× (cap 1.85×), ombre morbide PCSS 340m, SAO 12-tap profondo, Bloom HDR, riflessi carrozzeria potenziati e SMAA High.',
   },
 };
 
@@ -260,6 +329,7 @@ export function resolveEffectiveQualityConfig(qualityId) {
     ao: { ...base.ao },
     bloom: { ...base.bloom },
     smaa: { ...base.smaa },
+    visual: { ...(base.visual || {}) },
   };
 }
 
@@ -268,12 +338,12 @@ export function loadSavedGraphicsQuality() {
     if (typeof localStorage === 'undefined') {
       return getDefaultGraphicsQuality();
     }
-    const saved = localStorage.getItem(GRAPHICS_QUALITY_STORAGE_KEY);
+    const saved = localStorage.getItem(getScopedStorageKey(GRAPHICS_QUALITY_STORAGE_KEY));
     if (saved && GRAPHICS_QUALITY_PRESETS[saved]) {
       return saved;
     }
-    // Migrate legacy `f1_2026_night_quality_v1` if present
-    const legacy = localStorage.getItem(NIGHT_QUALITY_STORAGE_KEY);
+    // Migrate legacy per-account night quality if present
+    const legacy = localStorage.getItem(getScopedStorageKey(NIGHT_QUALITY_STORAGE_KEY));
     if (legacy && NIGHT_QUALITY_LEVELS[legacy] && GRAPHICS_QUALITY_PRESETS[legacy]) {
       return legacy;
     }
@@ -287,7 +357,7 @@ export function saveGraphicsQuality(qualityId) {
   const cfg = getGraphicsQualityConfig(qualityId);
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(GRAPHICS_QUALITY_STORAGE_KEY, cfg.id);
+      localStorage.setItem(getScopedStorageKey(GRAPHICS_QUALITY_STORAGE_KEY), cfg.id);
     }
   } catch {
     // Ignore storage blocked (privacy mode)

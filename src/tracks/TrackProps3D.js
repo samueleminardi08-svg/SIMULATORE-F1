@@ -25,6 +25,12 @@ import { getCachedRealEnvironmentData, loadRealEnvironmentData } from './RealEnv
 import { computeTrackLandmarkExclusionZones } from './TrackLandmarks3D.js';
 import { queryTrackSurface, sampleTerrainHeight } from './TrackSurface.js';
 import { getTrackVisualStyle } from './TrackVisualStyles.js';
+import {
+  getTrackSceneryProfile,
+  isFractionInRanges,
+  isOpenCorridorAt,
+  resolveTrackSideSign,
+} from './TrackSceneryProfiles.js';
 import { filterValidWaterPolygons, pointInWaterPolygon } from './TrackWater3D.js';
 
 function mulberry32(seed) {
@@ -552,7 +558,7 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
     }
   }
 
-  if (Array.isArray(envData?.sponsorBridges)) {
+  if (Array.isArray(envData?.sponsorBridges) && envData.sponsorBridges.length > 0) {
     for (const br of envData.sponsorBridges) {
       if (!Number.isFinite(br?.x) || !Number.isFinite(br?.z)) continue;
       sponsorBridges.push({
@@ -561,11 +567,45 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
         z: br.z,
         yaw: br.yaw ?? 0,
         span: br.span ?? 22.4,
+        brand: br.brand || null,
+        bgHex: br.bgHex || null,
+        textHex: br.textHex || null,
+        accentHex: br.accentHex || null,
+      });
+    }
+  } else {
+    const profileBridges = getTrackSceneryProfile(trackData).sponsorBridges || [];
+    for (const brSpec of profileBridges) {
+      const idx = Math.floor((((brSpec.frac % 1) + 1) % 1) * sampleCount) % sampleCount;
+      const s = samples[idx];
+      if (!s) continue;
+      const span =
+        (s.leftBarrierOffset ?? barrierHalfWidth) +
+        (s.rightBarrierOffset ?? barrierHalfWidth) +
+        3.2;
+      if (span > 54) continue;
+      sponsorBridges.push({
+        x: s.x,
+        y: s.y ?? 0,
+        z: s.z,
+        yaw: Math.atan2(s.tx, s.tz),
+        span,
+        brand: brSpec.brand,
+        bgHex: brSpec.bgHex,
+        textHex: brSpec.textHex,
+        accentHex: brSpec.accentHex,
       });
     }
   }
 
-  const defaultArchStyle = envData?.architectureStyle || biome?.architectureStyle || (isStreet ? 'modern_glass' : 'historic_euro');
+  const sceneryProfile = getTrackSceneryProfile(trackData);
+  const bldPolicy = sceneryProfile.buildingPolicy;
+  const vegPolicy = sceneryProfile.vegetationPolicy;
+  const defaultArchStyle =
+    sceneryProfile.architectureStyle ||
+    envData?.architectureStyle ||
+    biome?.architectureStyle ||
+    (isStreet ? 'modern_glass' : 'paddock_club');
   const validWaterAABBs = filterValidWaterPolygons(envData?.water, trackSurface).map((poly) => {
     const pts = poly.points;
     let wMinX = Infinity;
@@ -620,12 +660,56 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
     }
   }
 
+  // Integra eventuali tribune curate SOLO se `envData.grandstands` non è già popolato (es. chiamate headless senza JSON)
+  if (grandstands.length === 0 && Array.isArray(sceneryProfile.curatedGrandstands)) {
+    for (const cand of sceneryProfile.curatedGrandstands) {
+      const idx = Math.floor((((cand.frac % 1) + 1) % 1) * sampleCount) % sampleCount;
+      const s = samples[idx];
+      if (!s) continue;
+      const sideSign = resolveTrackSideSign(trackSurface, s, cand.side);
+      const depth = cand.style === 'street' ? 13.5 : cand.style === 'open' ? 18.0 : 20.0;
+      const spanLen = (cand.bays || 5) * 16.0;
+      const distOut =
+        (sideSign > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth)) +
+        depth * 0.5 +
+        8.5;
+      const gx = s.x + s.nx * sideSign * distOut;
+      const gz = s.z + s.nz * sideSign * distOut;
+      const yaw = Math.atan2(-sideSign * s.nx, -sideSign * s.nz);
+      if (isInWater(gx, gz, 4.0) || isNearLandmarkOrTunnel(gx, gz, 8.0)) continue;
+      if (!isSafeFootprint(trackSurface, gx, gz, spanLen * 0.5 + 2.0, depth * 0.5 + 1.5, yaw, 4.0, 14.0)) {
+        continue;
+      }
+      if (isInsideAnyBox(gx, gz, grandstands, Math.max(spanLen, depth) * 0.55 + 6.0)) continue;
+      grandstands.push({
+        x: gx,
+        y: sampleTerrainHeight(trackSurface, gx, gz),
+        z: gz,
+        yaw,
+        spanLen,
+        depth,
+        halfW: spanLen * 0.5,
+        halfD: depth * 0.5,
+        bayCount: cand.bays || 5,
+        style: cand.style || (isStreet ? 'street' : 'main'),
+        name: cand.name || null,
+      });
+    }
+  }
+
   const buildingBoxes = [...grandstands];
+  const minBldClearance = bldPolicy?.minTrackClearanceM ?? (isStreet ? 18 : 52);
   if (Array.isArray(envData?.cityBuildings)) {
     for (let i = 0; i < envData.cityBuildings.length; i++) {
       const b = envData.cityBuildings[i];
       if (!Number.isFinite(b?.x) || !Number.isFinite(b?.z)) continue;
-      if (!isSafePropPoint(trackSurface, b.x, b.z, 4.2, 14.0)) continue;
+      const nearCheck = isSafePropPoint(trackSurface, b.x, b.z, 5.0, 15.0);
+      if (!nearCheck) continue;
+      if (nearCheck.absOffset < minBldClearance) continue;
+      const bFrac = (nearCheck.sampleIndex ?? 0) / Math.max(1, sampleCount);
+      if (bldPolicy?.allowedBuildingZones && !isFractionInRanges(bFrac, bldPolicy.allowedBuildingZones)) {
+        if (nearCheck.absOffset < 120) continue;
+      }
       if (isInWater(b.x, b.z, 4.0) || isNearLandmarkOrTunnel(b.x, b.z, 6.0)) continue;
       const bw = b.w ?? 20;
       const bd = b.d ?? 16;
@@ -649,31 +733,22 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
     }
   }
 
-  // 1b. Arricchimento Architettonico Simulatore per TUTTI i 24 Circuiti (Media Center, Paddock Club, Skyline & Edifici Regionali)
-  const skylinePool = isStreet
-    ? trackId === 'monaco_2026'
-      ? ['riviera', 'riviera', 'paddock_club']
-      : trackId === 'baku_2026'
-        ? ['baku_mix', 'historic_euro', 'skyline_campus']
-        : trackId === 'las_vegas_2026'
-          ? ['vegas_resort', 'modern_glass', 'skyline_campus']
-          : ['modern_glass', 'skyline_campus', 'paddock_club']
-    : vegProfile === 'desert'
-      ? ['paddock_club', 'skyline_campus', 'media_center', 'modern_glass']
-      : trackId === 'spa_2026' || trackId === 'red_bull_ring_2026'
-        ? ['alpine', 'paddock_club', 'media_center', 'historic_euro']
-        : trackId === 'monza_2026' || trackId === 'barcelona_2026' || trackId === 'hungaroring_2026'
-          ? ['historic_euro', 'media_center', 'paddock_club', 'skyline_campus']
-          : ['media_center', 'paddock_club', 'skyline_campus', 'modern_glass'];
+  // 1b. Edifici Paddock/Media Center SOLO in zona box/traguardo + skyline SOLO su circuiti urbani/perimetrali ammessi
+  const allowedStyles =
+    Array.isArray(bldPolicy?.allowedStyles) && bldPolicy.allowedStyles.length > 0
+      ? bldPolicy.allowedStyles
+      : [defaultArchStyle];
+  const maxBuildingCap = bldPolicy?.allowProceduralPerimeter
+    ? Math.max(cityBuildings.length, bldPolicy.maxOsmBuildings ?? 140)
+    : Math.max(cityBuildings.length + 6, bldPolicy?.maxOsmBuildings ?? 24);
 
-  const minBuildingTarget = isStreet ? 92 : vegProfile === 'desert' ? 68 : 74;
-  const maxBuildingCap = 128;
-
-  const tryPlaceCityBuilding = (cx, cz, yaw, w, h, d, style, variant) => {
+  const tryPlaceCityBuilding = (cx, cz, yaw, w, h, d, style, variant, barrierClear = 5.5) => {
     if (cityBuildings.length >= maxBuildingCap) return false;
-    if (!isSafePropPoint(trackSurface, cx, cz, 5.2, 16.0)) return false;
+    const safeCheck = isSafePropPoint(trackSurface, cx, cz, barrierClear, 17.0);
+    if (!safeCheck) return false;
+    if (safeCheck.absOffset < (isStreet ? 16 : 38)) return false;
     if (isInWater(cx, cz, 5.0) || isNearLandmarkOrTunnel(cx, cz, 6.0)) return false;
-    if (!isSafeFootprint(trackSurface, cx, cz, w * 0.5 + 2.2, d * 0.5 + 2.2, yaw, 4.6, 16.0)) return false;
+    if (!isSafeFootprint(trackSurface, cx, cz, w * 0.5 + 2.2, d * 0.5 + 2.2, yaw, barrierClear, 17.0)) return false;
     if (isInsideAnyBox(cx, cz, buildingBoxes, Math.max(w, d) * 0.55 + 3.0)) return false;
     const item = {
       x: cx,
@@ -693,49 +768,57 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
     return true;
   };
 
-  // Complessi Media Center & Paddock Club vicini a retilineo box e controrettilineo su tutte le piste
-  for (const frac of [0.95, 0.03, 0.08, 0.48, 0.54, 0.78]) {
-    const idx = Math.floor(frac * sampleCount) % sampleCount;
+  // Strutture hospitality/Media Center esclusivamente dietro la zona box/paddock reale
+  const paddockFracs = bldPolicy?.paddockZoneFracs || [0.97, 0.02];
+  for (let pfi = 0; pfi < paddockFracs.length; pfi++) {
+    const frac = paddockFracs[pfi];
+    const idx = Math.floor((((frac % 1) + 1) % 1) * sampleCount) % sampleCount;
     const s = samples[idx];
     if (!s) continue;
-    for (const side of [pitSide, -pitSide]) {
-      const localBar = side > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth);
-      const distOut = localBar + (side === pitSide ? 36.0 : 28.0);
-      const cx = s.x + s.nx * side * distOut;
-      const cz = s.z + s.nz * side * distOut;
-      const yaw = Math.atan2(-side * s.nx, -side * s.nz);
-      const style = frac < 0.12 || frac > 0.90 ? (side === pitSide ? 'paddock_club' : 'media_center') : 'skyline_campus';
-      const w = style === 'paddock_club' ? 32 : 28;
-      const d = 16;
-      const h = style === 'skyline_campus' ? 22 + rand() * 14 : 13 + rand() * 5;
-      tryPlaceCityBuilding(cx, cz, yaw, w, h, d, style, idx % 2);
-    }
+    const localBar = pitSide > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth);
+    const distOut = localBar + (isStreet ? 32.0 : 42.0);
+    const cx = s.x + s.nx * pitSide * distOut;
+    const cz = s.z + s.nz * pitSide * distOut;
+    const yaw = Math.atan2(-pitSide * s.nx, -pitSide * s.nz);
+    const style = allowedStyles.includes('arabic_paddock')
+      ? 'arabic_paddock'
+      : pfi === 0
+        ? 'paddock_club'
+        : 'media_center';
+    tryPlaceCityBuilding(cx, cz, yaw, 30, 14, 15, style, idx % 2, 12.0);
   }
 
-  // Popolamento perimetrale PBR fino alla soglia densita simulatore (zero campi vuoti)
-  if (cityBuildings.length < minBuildingTarget) {
-    const bldStep = Math.max(6, Math.floor(sampleCount / 84));
-    for (let pass = 0; pass < 3 && cityBuildings.length < minBuildingTarget; pass++) {
-      for (let i = pass * 3; i < sampleCount && cityBuildings.length < minBuildingTarget; i += bldStep) {
+  // Riempimento urbano/skyline SOLO quando abilitato dalla policy del circuito (es. cittadini e sfondi urbani)
+  const minUrbanTarget = bldPolicy?.allowProceduralPerimeter
+    ? isStreet
+      ? 112
+      : Math.min(maxBuildingCap, 48)
+    : 0;
+  if (cityBuildings.length < minUrbanTarget) {
+    const bldStep = Math.max(6, Math.floor(sampleCount / (isStreet ? 88 : 44)));
+    const urbanDistBase = bldPolicy?.urbanMinDistM ?? (isStreet ? 22.0 : 96.0);
+    for (let pass = 0; pass < 3 && cityBuildings.length < minUrbanTarget; pass++) {
+      for (let i = pass * 3; i < sampleCount && cityBuildings.length < minUrbanTarget; i += bldStep) {
         const s = samples[i];
         const side = (i + pass) % 2 === 0 ? 1 : -1;
+        if (!isStreet && side === pitSide) continue;
         const localBar = side > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth);
-        const tierDist = isStreet ? 24.0 + pass * 26.0 + rand() * 20.0 : 40.0 + pass * 32.0 + rand() * 34.0;
+        const tierDist = isStreet ? urbanDistBase + pass * 26.0 + rand() * 18.0 : urbanDistBase + pass * 34.0 + rand() * 38.0;
         const alongJ = (rand() - 0.5) * 14.0;
         const cx = s.x + s.nx * side * (localBar + tierDist) + s.tx * alongJ;
         const cz = s.z + s.nz * side * (localBar + tierDist) + s.tz * alongJ;
-        const style = skylinePool[(i + pass + Math.floor(rand() * skylinePool.length)) % skylinePool.length];
+        const style = allowedStyles[(i + pass + Math.floor(rand() * allowedStyles.length)) % allowedStyles.length];
         const isTower = style === 'modern_glass' || style === 'skyline_campus' || style === 'vegas_resort';
-        const w = isTower ? 18 + rand() * 12 : style === 'paddock_club' || style === 'media_center' ? 24 + rand() * 8 : 16 + rand() * 10;
+        const w = isTower ? 18 + rand() * 12 : 16 + rand() * 10;
         const d = isTower ? 18 + rand() * 10 : 14 + rand() * 6;
         const h =
           style === 'alpine'
             ? 10 + rand() * 6
             : isTower
               ? 24 + pass * 10 + rand() * 22
-              : 13 + rand() * 11;
+              : 14 + rand() * 12;
         const yaw = Math.atan2(-side * s.nx, -side * s.nz) + (rand() - 0.5) * 0.16;
-        tryPlaceCityBuilding(cx, cz, yaw, w, h, d, style, (i + pass) % 2);
+        tryPlaceCityBuilding(cx, cz, yaw, w, h, d, style, (i + pass) % 2, isStreet ? 5.2 : 26.0);
       }
     }
   }
@@ -778,7 +861,7 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
     for (let i = 0; i < envData.paddockUnits.length; i++) {
       const p = envData.paddockUnits[i];
       if (!Number.isFinite(p?.x) || !Number.isFinite(p?.z)) continue;
-      if (!isSafePropPoint(trackSurface, p.x, p.z, 2.2, 10.0)) continue;
+      if (!isSafePropPoint(trackSurface, p.x, p.z, 2.2, 6.0)) continue;
       if (isInWater(p.x, p.z, 3.0) || isNearLandmarkOrTunnel(p.x, p.z, 4.0)) continue;
       paddockUnits.push({
         x: p.x,
@@ -898,124 +981,159 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
     }
   }
 
-  // 4. Natura 3D Volumetric PBR Istanziata per Bioma (ZERO coni / ZERO dodecaedri!)
-  const treeTargetMax =
-    vegProfile === 'park'
-      ? 240
-      : vegProfile === 'tropical'
-        ? isStreet
-          ? 84
-          : 165
-        : vegProfile === 'urban'
-          ? 48
-          : 28;
-
+  // 4. Natura 3D Volumetric PBR Istanziata guidata da `TrackSceneryProfiles` (ZERO `grass_medium_01`!)
+  const treeTargetMax = vegPolicy?.targetTreeCount ?? (isStreet ? 180 : 1600);
   const treeSpeciesNearPool =
-    vegProfile === 'park'
-      ? ['fir_tree_01', 'pine_tree_01', 'tree_small_02']
-      : vegProfile === 'tropical'
-        ? isStreet
-          ? trackId === 'monaco_2026'
-            ? ['palm_tree', 'mediterranean_cypress', 'tree_small_02']
-            : ['tree_small_02', 'island_tree_01', 'palm_tree']
-          : ['palm_tree', 'palm_tree', 'island_tree_01', 'tree_small_02']
-        : vegProfile === 'desert'
-          ? ['palm_tree', 'island_tree_01']
-          : ['tree_small_02'];
-
+    Array.isArray(vegPolicy?.speciesNear) && vegPolicy.speciesNear.length > 0
+      ? vegPolicy.speciesNear
+      : ['tree_small_02'];
   const treeSpeciesLod1Pool =
-    vegProfile === 'park'
-      ? ['fir_tree_lod1', 'pine_tree_lod1', 'deciduous_tree_lod1']
-      : vegProfile === 'tropical'
-        ? trackId === 'monaco_2026'
-          ? ['palm_tree_lod1', 'mediterranean_cypress', 'deciduous_tree_lod1']
-          : ['palm_tree_lod1', 'deciduous_tree_lod1']
-        : vegProfile === 'desert'
-          ? ['palm_tree_lod1']
-          : ['deciduous_tree_lod1'];
+    Array.isArray(vegPolicy?.speciesFar) && vegPolicy.speciesFar.length > 0
+      ? vegPolicy.speciesFar
+      : ['deciduous_tree_lod1'];
 
-  const treeClearance = vegProfile === 'urban' || vegProfile === 'desert' ? 10.5 : 8.2;
+  const treeClearance = vegProfile === 'urban' || vegProfile === 'desert' ? 9.5 : 7.4;
   const hasRealTrees = Array.isArray(envData?.trees) && envData.trees.length > 0;
+  const treeGrid = new Map();
+  const addToTreeGrid = (x, z) => {
+    const gx = Math.floor(x / 8);
+    const gz = Math.floor(z / 8);
+    const key = `${gx},${gz}`;
+    let cell = treeGrid.get(key);
+    if (!cell) {
+      cell = [];
+      treeGrid.set(key, cell);
+    }
+    cell.push(x, z);
+  };
+  const isTreeTooClose = (x, z, minDistSq) => {
+    const gx = Math.floor(x / 8);
+    const gz = Math.floor(z / 8);
+    for (let dxCell = -1; dxCell <= 1; dxCell++) {
+      for (let dzCell = -1; dzCell <= 1; dzCell++) {
+        const cell = treeGrid.get(`${gx + dxCell},${gz + dzCell}`);
+        if (!cell) continue;
+        for (let k = 0; k < cell.length; k += 2) {
+          const dx = x - cell[k];
+          const dz = z - cell[k + 1];
+          if (dx * dx + dz * dz < minDistSq) return true;
+        }
+      }
+    }
+    return false;
+  };
 
+  const nearGlbCap = isStreet ? 110 : vegProfile === 'desert' ? 60 : 520;
+  let nearGlbUsed = 0;
   if (hasRealTrees) {
-    for (let idx = 0; idx < envData.trees.length; idx++) {
+    for (let idx = 0; idx < envData.trees.length && trees.length < treeTargetMax; idx++) {
       const rt = envData.trees[idx];
       if (!Number.isFinite(rt?.x) || !Number.isFinite(rt?.z)) continue;
       if (isInWater(rt.x, rt.z, 3.0) || isNearLandmarkOrTunnel(rt.x, rt.z, 2.0)) continue;
       if (isInsideAnyBox(rt.x, rt.z, grandstands, 4.0)) continue;
       if (isInsideAnyBox(rt.x, rt.z, cityBuildings, 2.5)) continue;
-      if (!isSafePropPoint(trackSurface, rt.x, rt.z, 7.6, 14.0)) continue;
-      const species =
-        rt.lod === 'bg'
-          ? treeSpeciesLod1Pool[Math.floor(rand() * treeSpeciesLod1Pool.length)]
-          : treeSpeciesNearPool[Math.floor(rand() * treeSpeciesNearPool.length)];
+      const check = isSafePropPoint(trackSurface, rt.x, rt.z, treeClearance, 14.0);
+      if (!check) continue;
+      const useNear = rt.lod === 'near' && check.absOffset <= 68 && nearGlbUsed < nearGlbCap;
+      if (useNear) nearGlbUsed++;
+      const species = useNear
+        ? treeSpeciesNearPool[Math.floor(rand() * treeSpeciesNearPool.length)]
+        : treeSpeciesLod1Pool[Math.floor(rand() * treeSpeciesLod1Pool.length)];
+      const rawScale = rt.scale ?? 1.0;
+      const duneScale = vegPolicy?.profile === 'coastal_dunes' ? Math.min(0.82, rawScale * 0.72) : rawScale;
       trees.push({
         species,
         x: rt.x,
         y: sampleTerrainHeight(trackSurface, rt.x, rt.z),
         z: rt.z,
         yaw: rt.yaw ?? rand() * Math.PI * 2,
-        scale: rt.scale ?? 1.0,
-        tint: rt.tint ?? 0.92,
+        scale: duneScale,
+        tint: rt.tint ?? 0.90,
       });
+      addToTreeGrid(rt.x, rt.z);
     }
-  } else {
-    const treeStep = Math.max(4, Math.floor(sampleCount / 220));
+  }
 
-    for (let i = 0; i < sampleCount && trees.length < treeTargetMax; i += treeStep) {
-      const s = samples[i];
+  // Riempimento multi-fascia continuo guidato da vegetationPolicy (parete boschiva vicina + colline LOD1 lontane)
+  const effectiveTreeCap = treeTargetMax;
+  if (trees.length < effectiveTreeCap) {
+    const spacingM = Math.max(4.5, vegPolicy?.corridorSpacingM ?? 8.0);
+    const treeStep = Math.max(2, Math.floor((spacingM / Math.max(1, totalLength)) * sampleCount));
+    const nearDepthMax = vegPolicy?.nearDepthMaxM ?? 28;
+    const midDepthMax = vegPolicy?.midDepthMaxM ?? 108;
+    const ridgeDepthMax = vegPolicy?.ridgeDepthMaxM ?? 220;
+    const isSparseBiome = vegProfile === 'desert' || vegProfile === 'urban' || vegPolicy?.profile === 'coastal_dunes';
+    const bandCount = isSparseBiome ? 2 : 3;
 
-      for (const side of [1, -1]) {
-        if (trees.length >= treeTargetMax) break;
-        if (vegProfile === 'desert' && rand() > 0.25) continue;
-        if (vegProfile === 'urban' && rand() > 0.35) continue;
+    for (let band = 0; band < bandCount && trees.length < effectiveTreeCap; band++) {
+      const minSpacingSq = band === 0 ? 4.8 * 4.8 : band === 1 ? 7.0 * 7.0 : 10.5 * 10.5;
+      for (let i = band * 2; i < sampleCount && trees.length < effectiveTreeCap; i += treeStep) {
+        const s = samples[i];
+        const frac = i / sampleCount;
 
-        const localBar = side > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth);
-        const distOut = localBar + treeClearance + 4.0 + rand() * (vegProfile === 'park' ? 42.0 : 28.0);
-        const alongJitter = (rand() - 0.5) * 8.0;
-        const tx = s.x + s.nx * side * distOut + s.tx * alongJitter;
-        const tz = s.z + s.nz * side * distOut + s.tz * alongJitter;
+        for (const side of [1, -1]) {
+          if (trees.length >= effectiveTreeCap) break;
+          if (band === 0 && isOpenCorridorAt(sceneryProfile, frac, side)) continue;
+          if (vegProfile === 'desert' && rand() > 0.35) continue;
+          if (vegProfile === 'urban' && rand() > 0.45) continue;
+          if (vegPolicy?.profile === 'coastal_dunes' && (band === 0 ? rand() > 0.35 : rand() > 0.55)) continue;
 
-        if (isInWater(tx, tz, 3.0) || isNearLandmarkOrTunnel(tx, tz, 2.0)) continue;
-        if (isInsideAnyBox(tx, tz, grandstands, 6.0)) continue;
-        if (!isSafePropPoint(trackSurface, tx, tz, treeClearance, 16.0)) continue;
-        if (isTooCloseToPlaced(tx, tz, trees, 6.5 * 6.5)) continue;
+          const localBar = side > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth);
+          const distOut =
+            band === 0
+              ? localBar + treeClearance + 1.8 + rand() * Math.max(8, nearDepthMax - treeClearance)
+              : band === 1
+                ? localBar + nearDepthMax + 4.0 + rand() * Math.max(24, midDepthMax - nearDepthMax)
+                : localBar + midDepthMax + 8.0 + rand() * Math.max(40, ridgeDepthMax - midDepthMax);
+          const alongJitter = (rand() - 0.5) * spacingM * 0.9;
+          const tx = s.x + s.nx * side * distOut + s.tx * alongJitter;
+          const tz = s.z + s.nz * side * distOut + s.tz * alongJitter;
 
-        const species = treeSpeciesNearPool[Math.floor(rand() * treeSpeciesNearPool.length)];
-        const baseHeightScale =
-          species === 'fir_tree_01' || species === 'pine_tree_01'
-            ? 0.85 + rand() * 0.35
-            : species === 'island_tree_01'
-              ? 0.95 + rand() * 0.35
-              : 0.92 + rand() * 0.42;
+          if (isInWater(tx, tz, 3.0) || isNearLandmarkOrTunnel(tx, tz, 2.0)) continue;
+          if (isInsideAnyBox(tx, tz, buildingBoxes, 4.2)) continue;
+          if (!isSafePropPoint(trackSurface, tx, tz, treeClearance, 15.0)) continue;
+          if (isTreeTooClose(tx, tz, minSpacingSq)) continue;
 
-        trees.push({
-          species,
-          x: tx,
-          y: sampleTerrainHeight(trackSurface, tx, tz),
-          z: tz,
-          yaw: rand() * Math.PI * 2,
-          scale: baseHeightScale,
-          tint: 0.86 + rand() * 0.24,
-        });
+          const useNearMesh = band === 0 && nearGlbUsed < nearGlbCap;
+          if (useNearMesh) nearGlbUsed++;
+          const pool = useNearMesh ? treeSpeciesNearPool : treeSpeciesLod1Pool;
+          const species = pool[Math.floor(rand() * pool.length)];
+          const farBoost = band === 2 ? 1.32 : band === 1 ? 1.14 : 1.0;
+          const duneMul = vegPolicy?.profile === 'coastal_dunes' ? 0.68 : 1.0;
+          const baseHeightScale = (0.90 + rand() * 0.42) * farBoost * duneMul;
+
+          trees.push({
+            species,
+            x: tx,
+            y: sampleTerrainHeight(trackSurface, tx, tz),
+            z: tz,
+            yaw: rand() * Math.PI * 2,
+            scale: baseHeightScale,
+            tint: 0.80 + rand() * 0.28,
+          });
+          addToTreeGrid(tx, tz);
+        }
       }
     }
   }
 
-  // Felci / Cespugli 3D (`fern_02`) - assenti sui cittadini asfaltati per 60 FPS
-  const fernMax = isStreet ? 0 : vegProfile === 'park' ? 180 : vegProfile === 'tropical' ? 110 : 0;
+  // Felci / Cespugli 3D (`fern_02`) - assenti sui cittadini e deserto per 60 FPS
+  const fernMax =
+    vegPolicy?.allowFerns === false || isStreet
+      ? 0
+      : vegPolicy?.fernMax ?? (vegProfile === 'park' ? 240 : 140);
   if (fernMax > 0) {
-    const fernStep = Math.max(4, Math.floor(sampleCount / 260));
+    const fernStep = Math.max(4, Math.floor(sampleCount / 280));
     for (let i = 0; i < sampleCount && ferns.length < fernMax; i += fernStep) {
       const s = samples[i];
       const side = rand() < 0.5 ? 1 : -1;
       const localBar = side > 0 ? (s.leftBarrierOffset ?? barrierHalfWidth) : (s.rightBarrierOffset ?? barrierHalfWidth);
-      const distOut = localBar + 2.8 + rand() * 26.0;
+      const distOut = localBar + 2.2 + rand() * 32.0;
       const fx = s.x + s.nx * side * distOut + s.tx * (rand() - 0.5) * 4.0;
       const fz = s.z + s.nz * side * distOut + s.tz * (rand() - 0.5) * 4.0;
 
       if (isInWater(fx, fz, 2.0) || isNearLandmarkOrTunnel(fx, fz, 2.0)) continue;
-      if (isInsideAnyBox(fx, fz, grandstands, 2.5)) continue;
+      if (isInsideAnyBox(fx, fz, buildingBoxes, 2.5)) continue;
       if (!isSafePropPoint(trackSurface, fx, fz, 2.2, 11.0)) continue;
 
       ferns.push({
@@ -1029,9 +1147,21 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
     }
   }
 
-  // Rocce / Massi per Bioma (`rock_moss_set_01` per park, `namaqualand_boulder_02` per desert/tropical)
-  const rockMax = vegProfile === 'desert' ? 68 : vegProfile === 'tropical' ? 48 : vegProfile === 'park' ? 42 : 0;
-  const rockId = vegProfile === 'park' ? 'rock_moss_set_01' : 'namaqualand_boulder_02';
+  // Rocce / Massi per Bioma (`rock_moss_set_01` per forest/park, `namaqualand_boulder_02` per desert/dunes)
+  const rockMax =
+    vegPolicy?.rockMax !== undefined
+      ? vegPolicy.rockMax
+      : vegProfile === 'desert'
+        ? 84
+        : vegProfile === 'tropical'
+          ? 58
+          : vegProfile === 'park'
+            ? 56
+            : 0;
+  const rockId =
+    vegProfile === 'park' || vegPolicy?.profile === 'conifer_forest' || vegPolicy?.profile === 'park_forest' || vegPolicy?.profile === 'park_groves'
+      ? 'rock_moss_set_01'
+      : 'namaqualand_boulder_02';
   if (rockMax > 0) {
     const rockStep = Math.max(8, Math.floor(sampleCount / 110));
     for (let i = 0; i < sampleCount && rocks.length < rockMax; i += rockStep) {
@@ -1869,6 +1999,119 @@ function createBrakingBoardGeometry() {
 /**
  * Crea i 4 `InstancedMesh` dedicati (`200`, `150`, `100`, `50`) per i cartelli distanza frenata FIA.
  */
+function createSponsorBridgeTexture(br, maxAnisotropy = 16) {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const bg = br?.bgHex || '#0b1e3f';
+  const fg = br?.textHex || '#f8fafc';
+  const accent = br?.accentHex || '#38bdf8';
+  const brand = String(br?.brand || 'FORMULA 1  •  2026').toUpperCase();
+
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 1024, 192);
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, 1024, 14);
+  ctx.fillRect(0, 178, 1024, 14);
+  ctx.fillRect(0, 0, 32, 192);
+  ctx.fillRect(992, 0, 32, 192);
+
+  ctx.fillStyle = fg;
+  ctx.font = '900 58px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(brand, 512, 98, 920);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = Math.max(1, Math.min(16, Math.floor(Number(maxAnisotropy) || 16)));
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function buildBrandedSponsorBridgesGroup(sponsorBridges, biome, trackSurface, maxAnisotropy = 16) {
+  const group = new THREE.Group();
+  group.name = 'TrackSponsorBridges';
+  if (!Array.isArray(sponsorBridges) || sponsorBridges.length === 0) return group;
+
+  const isNight = Boolean(biome?.isNight);
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: 0x1e2530,
+    roughness: 0.42,
+    metalness: 0.72,
+    envMapIntensity: 0.45,
+  });
+
+  for (let i = 0; i < sponsorBridges.length; i++) {
+    const br = sponsorBridges[i];
+    const span = Math.max(18, Math.min(54, Number(br.span) || 26));
+    const halfSpan = span * 0.5;
+    const roadY = br.y ?? sampleTerrainHeight(trackSurface, br.x, br.z);
+    const pierLx = br.x + Math.cos(br.yaw || 0) * halfSpan;
+    const pierLz = br.z - Math.sin(br.yaw || 0) * halfSpan;
+    const pierRx = br.x - Math.cos(br.yaw || 0) * halfSpan;
+    const pierRz = br.z + Math.sin(br.yaw || 0) * halfSpan;
+    const minFootY = Math.min(
+      sampleTerrainHeight(trackSurface, pierLx, pierLz),
+      sampleTerrainHeight(trackSurface, pierRx, pierRz),
+      roadY
+    );
+    const footBottomY = minFootY - roadY - 7.5;
+    const deckTopY = 8.4;
+    const colHeight = deckTopY - footBottomY;
+    const colCenterY = (deckTopY + footBottomY) * 0.5;
+
+    const bg = new THREE.Group();
+    bg.name = `SponsorBridge_${i}_${br.sponsorKey || 'F1'}`;
+    bg.position.set(br.x, roadY, br.z);
+    bg.rotation.y = br.yaw ?? 0;
+
+    const colGeo = new THREE.BoxGeometry(0.95, colHeight, 1.35);
+    const leftCol = new THREE.Mesh(colGeo, steelMat);
+    leftCol.position.set(-halfSpan, colCenterY, 0);
+    const rightCol = new THREE.Mesh(colGeo, steelMat);
+    rightCol.position.set(halfSpan, colCenterY, 0);
+
+    const beamGeo = new THREE.BoxGeometry(span + 1.4, 0.55, 1.85);
+    const upperBeam = new THREE.Mesh(beamGeo, steelMat);
+    upperBeam.position.set(0, 8.15, 0);
+    const lowerBeam = new THREE.Mesh(new THREE.BoxGeometry(span + 1.1, 0.42, 1.65), steelMat);
+    lowerBeam.position.set(0, 5.75, 0);
+
+    const tex = createSponsorBridgeTexture(br, maxAnisotropy);
+    const boardMat = new THREE.MeshStandardMaterial({
+      map: tex,
+      color: 0xffffff,
+      roughness: 0.42,
+      metalness: 0.08,
+      emissive: isNight ? new THREE.Color(0xe2e8f0) : new THREE.Color(0xffffff),
+      emissiveMap: tex,
+      emissiveIntensity: isNight ? 0.65 : 0.22,
+    });
+    const boardGeo = new THREE.BoxGeometry(Math.max(12, span - 1.6), 2.25, 0.48);
+    const frontBoard = new THREE.Mesh(boardGeo, boardMat);
+    frontBoard.position.set(0, 6.95, 0.96);
+    const backBoard = new THREE.Mesh(boardGeo, boardMat);
+    backBoard.position.set(0, 6.95, -0.96);
+    backBoard.rotation.y = Math.PI;
+
+    for (const m of [leftCol, rightCol, upperBeam, lowerBeam, frontBoard, backBoard]) {
+      m.castShadow = true;
+      m.receiveShadow = true;
+    }
+    bg.add(leftCol, rightCol, upperBeam, lowerBeam, frontBoard, backBoard);
+    group.add(bg);
+  }
+  return group;
+}
+
 function buildBrakingBoardsGroup(brakingBoards, biome, maxAnisotropy = 16) {
   const group = new THREE.Group();
   group.name = 'TrackBrakingBoards';
@@ -2153,33 +2396,15 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
         );
       }
 
-      // 2a-ter. Ponti Sponsor F1 sopra la pista (`sponsor_bridge.glb`) & Passerelle Pedonali (`footbridge_arch.glb`)
+      // 2a-ter. Ponti Sponsor F1 2026 branded + Passerelle Pedonali (`footbridge_arch.glb`)
       if (activeLayout.sponsorBridges?.length > 0) {
-        const bridgeTransforms = activeLayout.sponsorBridges.map((br) => ({
-          x: br.x,
-          y: br.y ?? 0,
-          z: br.z,
-          yaw: br.yaw ?? 0,
-          scale: 1.0,
-          scaleX: Math.max(0.85, (br.span || 22.4) / 22.4),
-          scaleZ: 1.0,
-        }));
-        subTasks.push(
-          assetManager3D.loadModel('track', 'sponsor_bridge').then((gltf) => {
-            if (cancelled || !gltf) return;
-            const tpl = extractNormalizedParts(gltf, null, { envMapIntensity: 0.35, preserveOriginY: true });
-            if (!tpl) return;
-            applyStructurePartsStyle(tpl.parts, { kind: 'metal', nightWindows: false, diffuseRoughness: 0.4 });
-            for (const inst of buildInstancedFromParts(tpl.parts, bridgeTransforms, {
-              castShadow: true,
-              receiveShadow: true,
-            })) {
-              inst.name = 'TrackSponsorBridges';
-              registerBuildingShadow(inst);
-              asyncGroup.add(inst);
-            }
-          })
+        const brandedBridges = buildBrandedSponsorBridgesGroup(
+          activeLayout.sponsorBridges,
+          biome,
+          trackSurface,
+          maxAnisotropy
         );
+        asyncGroup.add(brandedBridges);
       }
 
       if (activeLayout.footBridges?.length > 0) {
@@ -2241,13 +2466,13 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
             });
             if (!extracted) return;
             applyTreePartLeafShading(extracted.parts, res.targetHeightM || (isLod1 ? 10.0 : 9.0));
-            const maxCull = isLod1 ? 820 : 280;
+            const maxCull = isLod1 ? 1050 : 320;
             const castTreeShadow = !isLod1 && (currentQualityId === 'high' || currentQualityId === 'ultra');
             for (const inst of buildChunkedInstancedFromParts(extracted.parts, list, {
               castShadow: castTreeShadow,
               receiveShadow: true,
               useColorTint: true,
-              chunkSize: isLod1 ? 200 : 150,
+              chunkSize: isLod1 ? 240 : 160,
               maxCullDist: maxCull,
               cullList: distanceCulledChunks,
               regroundList: regroundHandles,

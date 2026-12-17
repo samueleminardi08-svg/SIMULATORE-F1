@@ -585,7 +585,9 @@ export function buildPitArchitecture3D({
   gantryGroup.name = 'PitOverheadGantries';
   const garagesGroup = new THREE.Group();
   garagesGroup.name = 'PitGaragesComplex';
-  root.add(garagesGroup, gantryGroup, pitWallGroup);
+  const raceControlGroup = new THREE.Group();
+  raceControlGroup.name = 'PitRaceControlTower';
+  root.add(garagesGroup, gantryGroup, pitWallGroup, raceControlGroup);
 
   const consoleTexCache = new Map();
 
@@ -1238,6 +1240,98 @@ export function buildPitArchitecture3D({
       const fenceMesh = new THREE.Mesh(fenceGeo, catchFenceMat);
       fenceMesh.name = 'PitCatchFence';
       pitWallGroup.add(fenceMesh);
+    }
+  }
+
+  // E2. Torre Direzione Gara FIA integrata direttamente sul complesso Pit Building (zero torri casuali in C1)
+  if (garages.length > 0) {
+    const anchorG = garages[Math.min(garages.length - 1, Math.floor(garages.length * 0.42))];
+    const rcPos = anchorG.frontPos;
+    if (rcPos) {
+      const toBack = sideSign;
+      const toLane = -sideSign;
+      const towerBaseH = anchorG.height + 2.6;
+      const towerH = pitStyle === 'monaco_compact' ? 7.8 : pitStyle === 'wing' ? 10.6 : 9.4;
+      const towerW = pitStyle === 'monaco_compact' ? 10.5 : 14.0;
+      const towerD = anchorG.depth * 0.85;
+      const towerLocalX = toBack * (anchorG.depth * 0.56);
+
+      const rcWrap = new THREE.Group();
+      rcWrap.name = 'PitRaceControlWrap';
+      rcWrap.position.set(rcPos.x, rcPos.y ?? 0, rcPos.z);
+      rcWrap.rotation.y = anchorG.heading;
+
+      const rcCoreMat = trackDisposable(
+        new THREE.MeshStandardMaterial({
+          color: pitStyle === 'wing' ? 0x64748b : pitStyle === 'desert_modern' ? 0x475569 : 0x262f3e,
+          roughness: 0.44,
+          metalness: 0.42,
+        })
+      );
+      const rcGlassMat = trackDisposable(
+        new THREE.MeshStandardMaterial({
+          color: pitStyle === 'singapore_night' ? 0x0b1628 : 0x0f1f36,
+          roughness: 0.14,
+          metalness: 0.84,
+          emissive: isNight ? 0x38bdf8 : 0x0f172a,
+          emissiveIntensity: isNight ? 0.55 : 0.12,
+        })
+      );
+      const rcCanopyMat = trackDisposable(
+        new THREE.MeshStandardMaterial({
+          color: pitStyle === 'vegas_neon' ? 0x0f172a : 0xe2e8f0,
+          roughness: 0.36,
+          metalness: 0.35,
+        })
+      );
+
+      // Basamento strutturale ancorato sopra il livello superiore box
+      const plinth = new THREE.Mesh(trackDisposable(new THREE.BoxGeometry(towerD * 0.72, towerBaseH, towerW * 0.76)), rcCoreMat);
+      plinth.position.set(towerLocalX, towerBaseH * 0.5, 0);
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
+
+      // Sala Direzione Gara vetrata a sbalzo verso la corsia box
+      const deckY = towerBaseH + towerH * 0.52;
+      const ctrlDeck = new THREE.Mesh(trackDisposable(new THREE.BoxGeometry(towerD * 0.94, towerH * 0.54, towerW)), rcGlassMat);
+      ctrlDeck.position.set(towerLocalX + toLane * 0.8, deckY, 0);
+      ctrlDeck.castShadow = true;
+      ctrlDeck.receiveShadow = true;
+
+      // Pensilina superiore + antenne telemetria FIA
+      const roofTop = new THREE.Mesh(trackDisposable(new THREE.BoxGeometry(towerD * 1.12, 0.55, towerW * 1.08)), rcCanopyMat);
+      roofTop.position.set(towerLocalX + toLane * 1.0, deckY + towerH * 0.32, 0);
+      roofTop.castShadow = true;
+
+      const mast = new THREE.Mesh(trackDisposable(new THREE.CylinderGeometry(0.10, 0.22, 5.2, 8)), rcCoreMat);
+      mast.position.set(towerLocalX, deckY + towerH * 0.32 + 2.6, -towerW * 0.28);
+
+      // Insegna frontale "RACE CONTROL"
+      const signTex = trackDisposable(
+        createTeamSignboardTexture(
+          { teamIndex: 25, teamId: 'fia', teamName: 'RACE CONTROL', primaryColor: '#e10600' },
+          ['FIA'],
+          maxAnisotropy
+        )
+      );
+      const rcBanner = new THREE.Mesh(
+        trackDisposable(new THREE.PlaneGeometry(towerW * 0.82, 1.05)),
+        trackDisposable(
+          new THREE.MeshStandardMaterial({
+            map: signTex,
+            color: 0xffffff,
+            roughness: 0.4,
+            emissive: isNight ? 0x1e293b : 0x000000,
+            emissiveMap: isNight ? signTex : null,
+            emissiveIntensity: isNight ? 0.65 : 0.0,
+          })
+        )
+      );
+      rcBanner.position.set(towerLocalX + toLane * (towerD * 0.48 + 0.86), deckY - towerH * 0.31, 0);
+      rcBanner.rotation.y = toLane > 0 ? Math.PI / 2 : -Math.PI / 2;
+
+      rcWrap.add(plinth, ctrlDeck, roofTop, mast, rcBanner);
+      raceControlGroup.add(rcWrap);
     }
   }
 

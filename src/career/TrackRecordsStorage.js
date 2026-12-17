@@ -8,11 +8,23 @@
  * Puro JavaScript compatibile sia con localStorage nel browser sia con storage iniettato nei test.
  */
 
+import { getScopedStorageKey } from './AccountStorage.js';
+
 export const TRACK_RECORDS_STORAGE_KEY = 'f1_game_track_records_v1';
 export const TRACK_RECORDS_S2_FIX_KEY = 'f1_game_track_records_s2_fix_v1';
 export const MIN_VALID_SECTOR_SEC = 2.0;
 export const MIN_VALID_LAP_SEC = 15.0;
 export const RECORD_EPSILON_SEC = 0.0005;
+
+const memoryFallbackByKey = new Map();
+
+function resolveRecordsKey(explicitStorage = null) {
+  return getScopedStorageKey(TRACK_RECORDS_STORAGE_KEY, explicitStorage);
+}
+
+function resolveS2FixKey(explicitStorage = null) {
+  return getScopedStorageKey(TRACK_RECORDS_S2_FIX_KEY, explicitStorage);
+}
 
 const S2_FIX_AFFECTED_TRACK_IDS = new Set([
   'yas_marina_2026',
@@ -39,8 +51,6 @@ const S2_FIX_AFFECTED_TRACK_IDS = new Set([
   'suzuka_2026',
   'zandvoort_2026',
 ]);
-
-let memoryFallbackJson = null;
 
 function resolveStorage(explicitStorage = null) {
   if (explicitStorage) return explicitStorage;
@@ -140,11 +150,13 @@ export function runS2RecordMigrationIfNeeded(explicitStorage = null) {
   if (!storage || typeof storage.getItem !== 'function' || typeof storage.setItem !== 'function') {
     return false;
   }
+  const s2Key = resolveS2FixKey(explicitStorage);
+  const recKey = resolveRecordsKey(explicitStorage);
   try {
-    if (storage.getItem(TRACK_RECORDS_S2_FIX_KEY) === '1') {
+    if (storage.getItem(s2Key) === '1') {
       return false;
     }
-    const rawJson = storage.getItem(TRACK_RECORDS_STORAGE_KEY);
+    const rawJson = storage.getItem(recKey);
     if (rawJson) {
       try {
         const parsed = JSON.parse(rawJson);
@@ -158,14 +170,14 @@ export function runS2RecordMigrationIfNeeded(explicitStorage = null) {
             }
           }
           if (dirty) {
-            storage.setItem(TRACK_RECORDS_STORAGE_KEY, JSON.stringify(parsed));
+            storage.setItem(recKey, JSON.stringify(parsed));
           }
         }
       } catch {
         // Ignora JSON corrotto, marca comunque migrazione eseguita
       }
     }
-    storage.setItem(TRACK_RECORDS_S2_FIX_KEY, '1');
+    storage.setItem(s2Key, '1');
     return true;
   } catch {
     return false;
@@ -175,11 +187,12 @@ export function runS2RecordMigrationIfNeeded(explicitStorage = null) {
 export function loadAllTrackRecords(explicitStorage = null) {
   runS2RecordMigrationIfNeeded(explicitStorage);
   const storage = resolveStorage(explicitStorage);
+  const recKey = resolveRecordsKey(explicitStorage);
   let rawJson = null;
   if (storage && typeof storage.getItem === 'function') {
-    rawJson = storage.getItem(TRACK_RECORDS_STORAGE_KEY);
+    rawJson = storage.getItem(recKey);
   } else {
-    rawJson = memoryFallbackJson;
+    rawJson = memoryFallbackByKey.get(recKey) || null;
   }
 
   if (!rawJson) return {};
@@ -211,10 +224,11 @@ export function saveAllTrackRecords(recordsMap, explicitStorage = null) {
     }
   }
   const serialized = JSON.stringify(normalized);
-  memoryFallbackJson = serialized;
+  const recKey = resolveRecordsKey(explicitStorage);
+  memoryFallbackByKey.set(recKey, serialized);
   const storage = resolveStorage(explicitStorage);
   if (storage && typeof storage.setItem === 'function') {
-    storage.setItem(TRACK_RECORDS_STORAGE_KEY, serialized);
+    storage.setItem(recKey, serialized);
   }
   return normalized;
 }

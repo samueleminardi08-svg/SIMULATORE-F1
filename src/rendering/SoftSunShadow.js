@@ -12,11 +12,11 @@ import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
 
 export const SOFT_SHADOW_CONFIG = Object.freeze({
   sunDiameterDeg: 0.53,
-  softness: 2.2,
-  minTexels: 1.0,
-  maxTexels: 9.0,
-  probeM: 3.0,
-  searchTexels: 5.5,
+  softness: 3.8,
+  minTexels: 2.2,
+  maxTexels: 13.5,
+  probeM: 3.5,
+  searchTexels: 8.5,
 });
 
 export const PCF_SHADOW_RADIUS = 2.5;

@@ -352,6 +352,29 @@ export class ScreenAoPass extends Pass {
     }
   }
 
+  setQualityParams({
+    intensity = SAO_CONFIG.intensity,
+    radius = SAO_CONFIG.radiusM,
+    nearFloor = SAO_CONFIG.nearFloor,
+    fadeStart = SAO_CONFIG.fadeStartM,
+    fadeEnd = SAO_CONFIG.fadeEndM,
+  } = {}) {
+    for (const occ of this.occlusion) {
+      if (occ?.uniforms?.uIntensity) occ.uniforms.uIntensity.value = intensity;
+      if (occ?.uniforms?.uRadius) occ.uniforms.uRadius.value = radius;
+    }
+    for (const fx of this.composites) {
+      const nearU = fx.uniforms.get('uNearFade');
+      if (nearU?.value) {
+        nearU.value.set(SAO_CONFIG.nearStartM, SAO_CONFIG.nearEndM, nearFloor);
+      }
+      const fadeU = fx.uniforms.get('uFade');
+      if (fadeU?.value) {
+        fadeU.value.set(fadeStart, fadeEnd);
+      }
+    }
+  }
+
   _syncComposite(fx) {
     fx.uniforms.get('uAoOn').value = this.on ? 1 : 0;
     fx.uniforms.get('uDebug').value = this.debug ? 1 : 0;

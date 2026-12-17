@@ -493,9 +493,9 @@ export class TrackFloodlights {
     const activeSlots = Math.min(MAX_POOL_LIGHTS, this.qualityCfg.activeSpotLights, n);
     if (activeSlots === 0 || !focusPos) return;
 
-    // Punto di attenzione spostato 26 m davanti alla vettura per illuminare staccate e curve in arrivo
-    const fx = focusPos.x + Math.sin(heading) * 26;
-    const fz = focusPos.z + Math.cos(heading) * 26;
+    // Punto di attenzione spostato 38 m davanti alla vettura per illuminare rettilinei, staccate e curve in arrivo
+    const fx = focusPos.x + Math.sin(heading) * 38;
+    const fz = focusPos.z + Math.cos(heading) * 38;
 
     if (this._scratchDistances.length !== n) {
       this._scratchDistances = Array.from({ length: n }, (_, idx) => ({ idx, d2: 0 }));
