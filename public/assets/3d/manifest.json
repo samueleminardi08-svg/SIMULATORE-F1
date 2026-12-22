@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-15T18:05:42.741Z",
+  "generatedAt": "2026-12-22T17:57:10.586Z",
   "dracoDecoderPath": "draco/",
   "textures": {
     "asphalt_pit_lane": {
@@ -393,6 +393,24 @@
     }
   },
   "cars": {
+    "alfa_romeo_4c": {
+      "path": "assets/3d/cars/alfa_romeo_4c.glb",
+      "sizeBytes": 1651176,
+      "draco": true,
+      "source": "local"
+    },
+    "alfa_romeo_giulia_gtam": {
+      "path": "assets/3d/cars/alfa_romeo_giulia_gtam.glb",
+      "sizeBytes": 1891840,
+      "draco": true,
+      "source": "local"
+    },
+    "alfa_romeo_t33_2": {
+      "path": "assets/3d/cars/alfa_romeo_t33_2.glb",
+      "sizeBytes": 3702504,
+      "draco": true,
+      "source": "local"
+    },
     "alpine": {
       "path": "assets/3d/cars/alpine.glb",
       "sizeBytes": 3140560,
@@ -411,15 +429,51 @@
       "draco": true,
       "source": "Tyler_Dave"
     },
+    "bmw_m3_touring_24h": {
+      "path": "assets/3d/cars/bmw_m3_touring_24h.glb",
+      "sizeBytes": 4213792,
+      "draco": true,
+      "source": "local"
+    },
+    "bugatti_eb110_lm": {
+      "path": "assets/3d/cars/bugatti_eb110_lm.glb",
+      "sizeBytes": 5277204,
+      "draco": true,
+      "source": "local"
+    },
     "cadillac": {
       "path": "assets/3d/cars/cadillac.glb",
       "sizeBytes": 2909840,
       "draco": true,
       "source": "Tyler_Dave"
     },
+    "ferrari_499p": {
+      "path": "assets/3d/cars/ferrari_499p.glb",
+      "sizeBytes": 4108468,
+      "draco": true,
+      "source": "local"
+    },
+    "ferrari_f2001": {
+      "path": "assets/3d/cars/ferrari_f2001.glb",
+      "sizeBytes": 4336588,
+      "draco": true,
+      "source": "local"
+    },
+    "ferrari_f60": {
+      "path": "assets/3d/cars/ferrari_f60.glb",
+      "sizeBytes": 2109560,
+      "draco": true,
+      "source": "local"
+    },
+    "ferrari_sf71h": {
+      "path": "assets/3d/cars/ferrari_sf71h.glb",
+      "sizeBytes": 6271348,
+      "draco": true,
+      "source": "local"
+    },
     "ferrari": {
       "path": "assets/3d/cars/ferrari.glb",
-      "sizeBytes": 2467356,
+      "sizeBytes": 6580044,
       "draco": true,
       "source": "Tyler_Dave"
     },
@@ -429,11 +483,23 @@
       "draco": true,
       "source": "Tyler_Dave"
     },
+    "lamborghini_huracan_gt3": {
+      "path": "assets/3d/cars/lamborghini_huracan_gt3.glb",
+      "sizeBytes": 4908544,
+      "draco": true,
+      "source": "local"
+    },
     "mclaren": {
       "path": "assets/3d/cars/mclaren.glb",
       "sizeBytes": 2317328,
       "draco": true,
       "source": "Tyler_Dave"
+    },
+    "mercedes_amg_gt3": {
+      "path": "assets/3d/cars/mercedes_amg_gt3.glb",
+      "sizeBytes": 8405088,
+      "draco": true,
+      "source": "local"
     },
     "mercedes": {
       "path": "assets/3d/cars/mercedes.glb",
@@ -441,17 +507,35 @@
       "draco": true,
       "source": "Tyler_Dave"
     },
+    "pagani_zonda_cinque": {
+      "path": "assets/3d/cars/pagani_zonda_cinque.glb",
+      "sizeBytes": 2728484,
+      "draco": true,
+      "source": "local"
+    },
     "racing_bulls": {
       "path": "assets/3d/cars/racing_bulls.glb",
       "sizeBytes": 1481880,
       "draco": true,
       "source": "bachlamanh406"
     },
+    "red_bull_rb16b": {
+      "path": "assets/3d/cars/red_bull_rb16b.glb",
+      "sizeBytes": 3685760,
+      "draco": true,
+      "source": "local"
+    },
     "red_bull": {
       "path": "assets/3d/cars/red_bull.glb",
       "sizeBytes": 1961880,
       "draco": true,
       "source": "Tyler_Dave"
+    },
+    "renault_r25": {
+      "path": "assets/3d/cars/renault_r25.glb",
+      "sizeBytes": 2481128,
+      "draco": true,
+      "source": "local"
     },
     "williams": {
       "path": "assets/3d/cars/williams.glb",

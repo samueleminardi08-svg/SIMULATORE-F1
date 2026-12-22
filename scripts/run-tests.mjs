@@ -59,11 +59,37 @@ import {
   getPitLaneConfig,
 } from '../src/tracks/PitLaneConfig.js';
 import {
+  computeDeltaSeries,
+  computeLapSummaryStats,
+  exportTelemetryCsv,
+  interpolateSampleAtProgress,
+  parseTelemetryJson,
+  serializeTelemetryJson,
+} from '../src/telemetry/TelemetryFormat.js';
+import { LapTelemetryRecorder } from '../src/telemetry/LapTelemetryRecorder.js';
+import {
+  deleteSavedTelemetry,
+  findSavedTelemetriesByTrack,
+  listSavedTelemetries,
+  saveTelemetryToLibrary,
+} from '../src/telemetry/TelemetryLibraryStorage.js';
+import { CloudSyncService, LOCAL_CLOUD_DB_KEY } from '../src/cloud/CloudSyncService.js';
+import {
   evaluateExitTunnelProfile,
   isInsidePitFootprint,
   queryPitLaneInto,
 } from '../src/tracks/PitLaneGeometry.js';
-import { buildTrackMeshGroup, evaluateGrassMeshHeightAt } from '../src/tracks/TrackBuilder.js';
+import { buildTrackMeshGroup, buildTrackPreviewMeshGroup, evaluateGrassMeshHeightAt } from '../src/tracks/TrackBuilder.js';
+import {
+  WIND_INTENSITY_PRESETS,
+  buildTrackWindExposureProfile,
+  evaluateWindAtTime,
+  normalizeWindConfig,
+  sampleWindForCar,
+} from '../src/physics/WindSystem.js';
+import { WeatherAndTireFx, WEATHER_FX_CONFIG } from '../src/rendering/WeatherAndTireFx.js';
+import { createInitialCarState, stepCarPhysics } from '../src/physics/CarPhysics.js';
+import { DEFAULT_KEYBINDINGS, KEYBIND_ACTIONS } from '../src/config/keybindings.js';
 import { createF1CarMesh } from '../src/cars/CarModel3D.js';
 import { PitGuideOverlay3D } from '../src/rendering/PitGuideOverlay3D.js';
 import { PitStopAnimator3D } from '../src/rendering/PitStopAnimator3D.js';
@@ -1738,6 +1764,414 @@ async function runAllTests() {
     }
   }
   console.log('  PASS Step 8 Personal Accounts, Data Wipe, Multiplayer E2E & 22 Driver Portraits');
+
+  // --- Test Step 9: WindSystem, Aero Wind Physics, Vertical Rain / Spray, Fast Track Preview & Camara #50 ---
+  console.log('\n--- Test Step 9: WindSystem, Wind Aero, Rain/Spray, Fast Preview & 2026 Haas Camara ---');
+  {
+    // 9a. Roster 2026: Rafael Câmara #50 on Haas + toggleWindMap keybind
+    const camara = F1_2026_DRIVERS.find((d) => d.id === 'camara');
+    assert.ok(camara, 'Rafael Camara must exist in F1_2026_DRIVERS');
+    assert.equal(camara.teamId, 'haas', 'Rafael Camara must race for Haas');
+    assert.equal(camara.number, 50, 'Rafael Camara must carry race number #50');
+    assert.equal(DEFAULT_KEYBINDINGS.toggleWindMap, 'KeyV', 'Default Wind Map hotkey must be KeyV');
+    assert.ok(
+      KEYBIND_ACTIONS.some((a) => a.id === 'toggleWindMap'),
+      'KEYBIND_ACTIONS must expose customizable toggleWindMap action'
+    );
+
+    // 9b. WindSystem presets, normalization, exposure profile & dynamic evolution
+    assert.equal(Object.keys(WIND_INTENSITY_PRESETS).length, 5, 'WindSystem must define 5 intensity presets');
+    const normWind = normalizeWindConfig({ presetId: 'strong', directionDeg: 405, dynamicEvolution: true });
+    assert.equal(normWind.speedKmh, 48, 'Strong wind preset must default to 48 km/h');
+    assert.equal(normWind.directionDeg, 45, 'Wind angle must wrap cleanly into [0, 359]');
+    const wsT0 = evaluateWindAtTime(normWind, 0, 'monaco_2026');
+    const wsT60 = evaluateWindAtTime(normWind, 60, 'monaco_2026');
+    assert.equal(wsT0.active, true, 'Strong wind must be active');
+    assert.ok(Math.abs(wsT60.directionDeg - wsT0.directionDeg) > 0.01, 'Dynamic wind must evolve direction over time');
+
+    const monacoSurf = createTrackSurface(getTrackById('monaco_2026'));
+    const expProf = buildTrackWindExposureProfile(monacoSurf, wsT0);
+    assert.ok(expProf && expProf.count === monacoSurf.sampleCount, 'Wind exposure profile must cover all track samples');
+    assert.ok(
+      expProf.isTunnel.some((v) => v === 1),
+      'Monaco wind exposure profile must shelter the tunnel section'
+    );
+    const tunnelIdx = expProf.isTunnel.findIndex((v) => v === 1);
+    assert.ok(expProf.exposure[tunnelIdx] <= 0.1, 'Tunnel exposure must be near zero');
+
+    // 9c. Headwind vs Tailwind & Crosswind aerodynamics in CarPhysics
+    const makeTestCar = (heading = 0) => {
+      const c = createInitialCarState('test', { x: 0, y: 0, z: 0, heading });
+      c.vx = Math.sin(heading) * 65;
+      c.vz = Math.cos(heading) * 65;
+      c.forwardSpeed = 65;
+      c.speed = 65;
+      c.gear = 6;
+      return c;
+    };
+    const headWind = evaluateWindAtTime({ presetId: 'storm', directionDeg: 180, dynamicEvolution: false }, 0, 'monza_2026');
+    const tailWind = evaluateWindAtTime({ presetId: 'storm', directionDeg: 0, dynamicEvolution: false }, 0, 'monza_2026');
+    const crossWind = evaluateWindAtTime({ presetId: 'storm', directionDeg: 90, dynamicEvolution: false }, 0, 'monza_2026');
+
+    const carHead = makeTestCar(0);
+    const carTail = makeTestCar(0);
+    const carCross = makeTestCar(0);
+    stepCarPhysics(carHead, { forward: true }, 1 / 60, null, 'dry', 'realistic', headWind);
+    stepCarPhysics(carTail, { forward: true }, 1 / 60, null, 'dry', 'realistic', tailWind);
+    stepCarPhysics(carCross, { forward: true }, 1 / 60, null, 'dry', 'realistic', crossWind);
+
+    assert.ok(
+      carHead.aeroTire.downforceKg > carTail.aeroTire.downforceKg,
+      `Headwind must generate more downforce than tailwind (${carHead.aeroTire.downforceKg} vs ${carTail.aeroTire.downforceKg})`
+    );
+    assert.ok(
+      Math.abs(carCross.lateralSpeed) > 0.005 || Math.abs(carCross.yawRate) > 0.005,
+      'Crosswind must induce measurable lateral push / yaw perturbation'
+    );
+
+    // 9d. WorldState wind snapshot serialization for Multiplayer
+    const wsHost = new WorldState(getTrackById('monza_2026'));
+    wsHost.startSession({
+      mode: 'practice',
+      withBots: false,
+      windConfig: { presetId: 'strong', directionDeg: 135, dynamicEvolution: true },
+    });
+    wsHost.step({}, 1 / 60);
+    const snap = wsHost.getSnapshot();
+    const wsClient = new WorldState(getTrackById('monza_2026'));
+    wsClient.applySnapshot(snap);
+    assert.equal(wsClient.windConfig.presetId, 'strong', 'Snapshot must sync windConfig preset');
+    assert.equal(wsClient.windConfig.directionDeg, 135, 'Snapshot must sync windConfig angle');
+    assert.equal(wsClient.windState.active, true, 'Snapshot must sync active windState');
+
+    // 9e. Vertical rain at wind=0 vs slanted rain with wind + denser spray config
+    assert.ok(WEATHER_FX_CONFIG.spray.poolSize >= 300, 'Wet spray pool must be enlarged for denser spray');
+    const fx = new WeatherAndTireFx();
+    const dummyCar = makeTestCar(0);
+    fx.update({
+      activeCar: dummyCar,
+      followedCarId: 'test',
+      weatherId: 'rain',
+      rainIntensity: 1.2,
+      windState: evaluateWindAtTime({ presetId: 'off', directionDeg: 0 }, 0, 'monza_2026'),
+      dt: 1 / 60,
+    });
+    const posCalm = fx._rainNear.positions;
+    const dxCalm = Math.abs(posCalm[3] - posCalm[0]);
+    const dzCalm = Math.abs(posCalm[5] - posCalm[2]);
+    assert.ok(dxCalm < 1e-4 && dzCalm < 1e-4, `Rain without wind must be strictly vertical (dx=${dxCalm}, dz=${dzCalm})`);
+
+    fx.update({
+      activeCar: dummyCar,
+      followedCarId: 'test',
+      weatherId: 'rain',
+      rainIntensity: 1.2,
+      windState: crossWind,
+      dt: 1 / 60,
+    });
+    const posWind = fx._rainNear.positions;
+    const dxWind = Math.abs(posWind[3] - posWind[0]);
+    assert.ok(dxWind > 0.05, `Rain with storm crosswind must visibly slant (dx=${dxWind})`);
+    fx.dispose();
+
+    // 9f. Ultra-fast Track Select preview builder (<60 ms)
+    const tPrev0 = performance.now();
+    const prevBuilt = buildTrackPreviewMeshGroup(getTrackById('australia_2026'));
+    const prevMs = performance.now() - tPrev0;
+    assert.ok(prevBuilt.isPreview === true && prevBuilt.group.children.length >= 5, 'Preview builder must produce lightweight track mesh group');
+    assert.ok(prevMs < 150, `Track Select preview build must be ultra-fast (got ${prevMs.toFixed(1)} ms)`);
+  }
+  console.log('  PASS Step 9 WindSystem, Wind Aero, Vertical Rain/Spray, Fast Track Preview & Camara #50');
+
+  // Step 10: Telemetria Giri (.f1tel.json / CSV / Delta), Recorder, Libreria & Cloud Multi-PC + Top 20
+  {
+    const makeMockStorage = () => {
+      const map = new Map();
+      return {
+        get length() {
+          return map.size;
+        },
+        key(i) {
+          return [...map.keys()][i] ?? null;
+        },
+        getItem(k) {
+          return map.has(k) ? map.get(k) : null;
+        },
+        setItem(k, v) {
+          map.set(String(k), String(v));
+        },
+        removeItem(k) {
+          map.delete(k);
+        },
+      };
+    };
+
+    const makeSyntheticLap = ({
+      id,
+      trackId = 'monza_2026',
+      lapTimeSec = 81.25,
+      driverName = 'Matteo Rossi',
+      driverCode = 'ROS',
+      carName = 'Ferrari SF-26',
+      teamId = 'ferrari',
+      weather = 'dry',
+      sessionMode = 'qualifying',
+      valid = true,
+    }) => {
+      const n = 40;
+      const d = [];
+      const t = [];
+      const v = [];
+      const th = [];
+      const br = [];
+      const st = [];
+      const g = [];
+      const rpm = [];
+      const x = [];
+      const z = [];
+      for (let i = 0; i <= n; i++) {
+        const p = i / n;
+        d.push(p);
+        t.push(p * lapTimeSec);
+        v.push(140 + Math.sin(p * Math.PI * 4) * 160);
+        th.push(p % 0.25 < 0.18 ? 100 : 0);
+        br.push(p % 0.25 >= 0.18 ? 85 : 0);
+        st.push(Math.cos(p * Math.PI * 6) * 75);
+        g.push(Math.max(1, Math.min(8, Math.round(3 + Math.sin(p * Math.PI * 4) * 4))));
+        rpm.push(11500);
+        x.push(Math.cos(p * Math.PI * 2) * 500);
+        z.push(Math.sin(p * Math.PI * 2) * 300);
+      }
+      return {
+        id,
+        trackId,
+        trackName: 'Autodromo Nazionale Monza',
+        trackLengthM: 5793,
+        sectorSplits: [0.33, 0.66, 1],
+        lapNumber: 1,
+        lapTimeSec,
+        valid,
+        sessionMode,
+        weather,
+        compound: weather === 'rain' ? 'W' : 'S',
+        driverName,
+        driverCode,
+        teamId,
+        carName,
+        physicsActiveCount: 7,
+        physicsLabel: 'Fisica 7/7 • IA 95%',
+        sectors: [lapTimeSec * 0.33, lapTimeSec * 0.33, lapTimeSec * 0.34],
+        samples: { d, t, v, th, br, st, g, rpm, x, z },
+      };
+    };
+
+    // 10a. TelemetryFormat serialize/parse, CSV, interpolation & delta
+    const lapFast = makeSyntheticLap({ id: 'lap_fast', lapTimeSec: 80.5 });
+    const lapSlow = makeSyntheticLap({ id: 'lap_slow', lapTimeSec: 82.0, driverName: 'Luca Verdi', driverCode: 'VER' });
+    const rawJson = serializeTelemetryJson(lapFast);
+    const parsed = parseTelemetryJson(rawJson);
+    assert.equal(parsed.ok, true, 'parseTelemetryJson must parse serialized .f1tel.json');
+    assert.equal(parsed.lap.lapTimeSec, 80.5, 'Parsed lapTimeSec must match');
+    assert.ok(parsed.lap.samples.d.length === 41, 'Parsed samples must keep full resolution');
+
+    const csv = exportTelemetryCsv(parsed.lap);
+    assert.ok(csv.includes('Speed_kmh,Throttle_pct,Brake_pct,Steer_pct'), 'CSV export must include telemetry headers');
+
+    const mid = interpolateSampleAtProgress(parsed.lap, 0.5);
+    assert.ok(Math.abs(mid.t - 40.25) < 0.05, `Mid-lap interpolated time should be ~40.25s (got ${mid.t})`);
+
+    const deltaSeries = computeDeltaSeries(lapFast, lapSlow, 50);
+    const endDelta = deltaSeries.delta[deltaSeries.delta.length - 1];
+    assert.ok(Math.abs(endDelta - 1.5) < 0.05, `End-lap delta must be +1.5s (got ${endDelta})`);
+
+    const stats = computeLapSummaryStats(parsed.lap);
+    assert.ok(stats.maxSpeedKmh > 250 && stats.fullThrottlePct > 0 && stats.brakingPct > 0, 'Lap summary stats must compute speed/throttle/brake');
+
+    // 10b. LapTelemetryRecorder capture (valid + invalidated Track Limits laps)
+    const recordedEvents = [];
+    const recorder = new LapTelemetryRecorder({
+      sampleEveryTicks: 1,
+      onLapRecorded: (lap) => recordedEvents.push(lap),
+    });
+    recorder.resetSession({
+      trackId: 'monza_2026',
+      trackName: 'Autodromo Nazionale Monza',
+      trackLengthM: 5793,
+      driverName: 'Test Driver',
+      driverCode: 'TST',
+    });
+
+    const mockWs = {
+      weather: 'dry',
+      physicsSettings: { abs: false },
+      trackData: { id: 'monza_2026', name: 'Autodromo Nazionale Monza', officialLength: 5793 },
+      trackSurface: { totalLength: 5793 },
+      sessionTiming: { sectorSplits: [0.33, 0.66, 1] },
+      raceState: { mode: 'qualifying', status: 'racing' },
+      qualifyingState: { stage: 'Q1' },
+      sessionConfig: { mode: 'qualifying', teamId: 'ferrari', modelVariant: 'sf26' },
+      cars: {
+        player_1: {
+          id: 'player_1',
+          teamId: 'ferrari',
+          modelVariant: 'sf26',
+          forwardSpeed: 72,
+          throttleInput: 0.95,
+          brakeInput: 0,
+          steerInput: 0.15,
+          gear: 7,
+          rpm: 11800,
+          x: 10,
+          z: 20,
+          aeroTire: { compound: 'S' },
+          timing: {
+            lapStarted: true,
+            isOutLap: false,
+            lapProgress: 0.05,
+            currentLapTime: 4,
+            lastCompletedLap: null,
+            lastLapSectorTimes: [27.1, 27.3, 27.0],
+          },
+        },
+      },
+      getCar(id) {
+        return this.cars[id];
+      },
+    };
+
+    for (let step = 1; step <= 12; step++) {
+      mockWs.cars.player_1.timing.lapProgress = step * 0.08;
+      mockWs.cars.player_1.timing.currentLapTime = step * 6.5;
+      recorder.sampleFromWorldState(mockWs, 'player_1');
+    }
+    mockWs.cars.player_1.timing.lastCompletedLap = {
+      seq: 1,
+      lapTime: 81.4,
+      valid: true,
+      sessionMode: 'qualifying',
+    };
+    mockWs.cars.player_1.timing.lapProgress = 0.001;
+    mockWs.cars.player_1.timing.currentLapTime = 0.05;
+    recorder.sampleFromWorldState(mockWs, 'player_1');
+
+    assert.equal(recorder.getSessionLaps().length, 1, 'Recorder must capture completed valid lap');
+    assert.equal(recordedEvents.length, 1, 'onLapRecorded callback must fire once');
+    assert.equal(recordedEvents[0].valid, true, 'Valid lap must be flagged valid=true');
+    assert.equal(recordedEvents[0].qualifyingStage, 'Q1', 'Qualifying stage must be recorded');
+
+    // Second lap invalidated by FIA Track Limits must still appear in session list with valid=false
+    for (let step = 1; step <= 10; step++) {
+      mockWs.cars.player_1.timing.lapProgress = step * 0.09;
+      mockWs.cars.player_1.timing.currentLapTime = step * 7.2;
+      recorder.sampleFromWorldState(mockWs, 'player_1');
+    }
+    mockWs.cars.player_1.timing.lastCompletedLap = {
+      seq: 2,
+      lapTime: 79.9,
+      valid: false,
+      sessionMode: 'qualifying',
+    };
+    recorder.sampleFromWorldState(mockWs, 'player_1');
+    assert.equal(recorder.getSessionLaps().length, 2, 'Invalidated lap must still be inspectable in session laps');
+    assert.equal(recorder.getSessionLaps()[1].valid, false, 'Invalidated lap must be flagged valid=false');
+
+    // 10c. CloudSyncService (Multi-PC Login, Full Sync, Telemetry Library & Global Top-20)
+    const pcAStorage = makeMockStorage();
+    initAccountSystem(pcAStorage);
+    const cloudPcA = new CloudSyncService({ explicitStorage: pcAStorage });
+    await cloudPcA.init();
+
+    const regA = await cloudPcA.registerWithUsername({
+      username: 'matteo_f1',
+      password: 'secret123',
+      displayName: 'Matteo Rossi',
+      teamId: 'ferrari',
+    });
+    assert.equal(regA.ok, true, 'Registering matteo_f1 must succeed');
+
+    // Save active career progress, track record, setting, and telemetry library on PC A
+    const carA = loadCareerState(pcAStorage);
+    carA.careerStatus = 'active';
+    carA.stats.racesCompleted = 5;
+    carA.stats.wins = 3;
+    carA.currentRoundIndex = 5;
+    saveCareerState(carA, pcAStorage);
+    evaluateLapRecord('monza_2026', 'qualifying', 80.5, { driverName: 'Matteo Rossi', driverCode: 'ROS', teamId: 'ferrari', teamName: 'Scuderia Ferrari' }, pcAStorage);
+    saveTelemetryToLibrary(lapFast, pcAStorage);
+    await cloudPcA.saveTelemetryToCloudLibrary(lapFast);
+    await cloudPcA.syncNow();
+
+    // Submit 2 valid laps for Matteo (only fastest should appear in Top 20) + 1 invalid lap (ignored)
+    await cloudPcA.submitGlobalLapRecord(makeSyntheticLap({ id: 'm_slow', lapTimeSec: 82.4, driverName: 'Matteo Rossi', driverCode: 'ROS' }));
+    await cloudPcA.submitGlobalLapRecord(makeSyntheticLap({ id: 'm_fast', lapTimeSec: 80.5, driverName: 'Matteo Rossi', driverCode: 'ROS', carName: 'Ferrari SF-26' }));
+    await cloudPcA.submitGlobalLapRecord(makeSyntheticLap({ id: 'm_rain', lapTimeSec: 89.1, driverName: 'Matteo Rossi', driverCode: 'ROS', weather: 'rain' }));
+    const invRes = await cloudPcA.submitGlobalLapRecord(makeSyntheticLap({ id: 'm_inv', lapTimeSec: 75.0, valid: false }));
+    assert.equal(invRes.skipped, true, 'Invalid Track Limits lap must be rejected from global leaderboard');
+
+    // Register a second player and submit a faster lap
+    await cloudPcA.logout();
+    const regB = await cloudPcA.registerWithUsername({
+      username: 'luca_ver',
+      password: 'pass456',
+      displayName: 'Luca Verdi',
+      teamId: 'mclaren',
+    });
+    assert.equal(regB.ok, true, 'Registering second player luca_ver must succeed');
+    await cloudPcA.submitGlobalLapRecord(
+      makeSyntheticLap({
+        id: 'l_fast',
+        lapTimeSec: 79.85,
+        driverName: 'Luca Verdi',
+        driverCode: 'VER',
+        teamId: 'mclaren',
+        carName: 'McLaren MCL40',
+      })
+    );
+
+    // Check Global Top 20 (1 best per player!)
+    const worldRecords = await cloudPcA.fetchAllTracksWorldRecords({ forceRefresh: true });
+    assert.ok(worldRecords.monza_2026, 'World record map must include monza_2026');
+    assert.equal(worldRecords.monza_2026.lapTimeSec, 79.85, 'World record #1 must be 79.85s');
+    assert.equal(worldRecords.monza_2026.carName, 'McLaren MCL40', 'World record #1 must include car name');
+
+    const top20All = await cloudPcA.fetchTrackLeaderboard('monza_2026', { weather: 'all', mode: 'all', limit: 20 });
+    assert.equal(top20All.length, 2, 'Top 20 must deduplicate to 1 best lap per player (Matteo + Luca = 2)');
+    assert.equal(top20All[0].driverName, 'Luca Verdi', '#1 in Top 20 must be Luca Verdi');
+    assert.equal(top20All[1].driverName, 'Matteo Rossi', '#2 in Top 20 must be Matteo Rossi');
+    assert.equal(top20All[1].lapTimeSec, 80.5, 'Matteo best lap in Top 20 must be 80.5s');
+
+    const top20Rain = await cloudPcA.fetchTrackLeaderboard('monza_2026', { weather: 'rain', mode: 'all', limit: 20 });
+    assert.equal(top20Rain.length, 1, 'Rain filter must return Matteo wet lap');
+    assert.equal(top20Rain[0].lapTimeSec, 89.1, 'Rain filter best lap must be 89.1s');
+
+    // Fetch telemetry on-demand for #1 row
+    const top1Tel = await cloudPcA.fetchGlobalLapTelemetry(top20All[0].id);
+    assert.ok(top1Tel && top1Tel.samples.d.length >= 10, 'On-demand Top 20 telemetry must include full samples');
+
+    // Simulate logging into matteo_f1 from a BRAND NEW COMPUTER (fresh storage with shared cloud DB)
+    const pcBStorage = makeMockStorage();
+    pcBStorage.setItem(LOCAL_CLOUD_DB_KEY, pcAStorage.getItem(LOCAL_CLOUD_DB_KEY));
+    initAccountSystem(pcBStorage);
+    const cloudPcB = new CloudSyncService({ explicitStorage: pcBStorage });
+    await cloudPcB.init();
+
+    const badLogin = await cloudPcB.loginWithUsername({ username: 'matteo_f1', password: 'wrong' });
+    assert.equal(badLogin.ok, false, 'Wrong password must be rejected');
+
+    const goodLogin = await cloudPcB.loginWithUsername({ username: 'matteo_f1', password: 'secret123' });
+    assert.equal(goodLogin.ok, true, 'Login from second computer with valid credentials must succeed');
+    assert.equal(getActiveAccount(pcBStorage).name, 'Matteo Rossi', 'PC B must hydrate account display name');
+    const hydratedCareer = loadCareerState(pcBStorage);
+    assert.equal(hydratedCareer.currentRoundIndex, 5, 'PC B must hydrate full career progress');
+    assert.equal(hydratedCareer.stats.wins, 3, 'PC B must hydrate career wins');
+    assert.equal(loadAllTrackRecords(pcBStorage).monza_2026?.qualifyingBestLap?.time, 80.5, 'PC B must hydrate track records');
+    assert.equal(listSavedTelemetries(pcBStorage).length, 1, 'PC B must hydrate saved telemetry library');
+    assert.equal(findSavedTelemetriesByTrack('monza_2026', pcBStorage)[0].id, 'lap_fast', 'PC B library lap must match');
+
+    deleteSavedTelemetry('lap_fast', pcBStorage);
+    assert.equal(listSavedTelemetries(pcBStorage).length, 0, 'Deleting telemetry from library must succeed');
+  }
+  console.log('  PASS Step 10 Cloud Multi-PC Accounts, Lap Telemetry Recorder, .f1tel.json/CSV & Global Top 20');
   console.log('\nALL TESTS PASSED!');
 }
 

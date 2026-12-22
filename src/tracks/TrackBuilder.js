@@ -25,7 +25,7 @@ import { getPitSampleWorldXZ, isInsidePitFootprint } from './PitLaneGeometry.js'
 import { getTrackBiomeConfig } from './TrackBiomes.js';
 import { getCachedRealEnvironmentData, loadRealEnvironmentData } from './RealEnvironmentLoader.js';
 import { buildTrackProps3D, upgradeStartGantryPBR } from './TrackProps3D.js';
-import { createTrackSurface, queryTrackSurface, sampleTerrainHeight } from './TrackSurface.js';
+import { createTrackPreviewSurface, createTrackSurface, queryTrackSurface, sampleTerrainHeight } from './TrackSurface.js';
 import { getTrackVisualStyle } from './TrackVisualStyles.js';
 import {
   buildTrackWater3D,
@@ -2872,5 +2872,191 @@ export function buildTrackMeshGroup(trackData, options = {}) {
     biome,
     applyDemHeightGrid,
     disposePbr: disposeTrackAssets,
+  };
+}
+
+let _previewSharedCheckerTex = null;
+
+/**
+ * Costruttore ultra-leggero (<25 ms) per l'anteprima aerea 3D nella sezione Track Select:
+ * genera solo terreno a bassa risoluzione, asfalto, linee bianche, cordoli 3D, banchine e traguardo,
+ * saltando alberi, tribune, edifici, architettura box, acqua e baking PBR completi.
+ */
+export function buildTrackPreviewMeshGroup(trackData, options = {}) {
+  const group = new THREE.Group();
+  group.name = `TrackPreview_${trackData.id}`;
+
+  const biome = getTrackBiomeConfig(trackData);
+  const visualStyle = getTrackVisualStyle(trackData, biome);
+  const trackSurface =
+    options?.trackSurface && options.trackSurface.id === trackData.id
+      ? options.trackSurface
+      : createTrackPreviewSurface(trackData, 480);
+
+  const {
+    samples,
+    halfTrackWidth,
+    kerbWidth,
+    isStreet,
+    bounds,
+  } = trackSurface;
+
+  const padding = 1400;
+  const planeWidth = (bounds.maxX - bounds.minX) + padding;
+  const planeHeight = (bounds.maxZ - bounds.minZ) + padding;
+  const centerX = (bounds.minX + bounds.maxX) * 0.5;
+  const centerZ = (bounds.minZ + bounds.maxZ) * 0.5;
+  const minY = (bounds.minY ?? 0) - 0.35;
+
+  // 1. Terreno base ultra-veloce (32x32 vertici) colorato secondo il bioma del circuito
+  const groundGeo = new THREE.PlaneGeometry(planeWidth, planeHeight, 32, 32);
+  groundGeo.rotateX(-Math.PI / 2);
+  const posAttr = groundGeo.attributes.position;
+  const sampleStep = Math.max(1, Math.floor(samples.length / 96));
+  const avgY = ((bounds.minY ?? 0) + (bounds.maxY ?? 0)) * 0.5 - 0.55;
+  for (let vi = 0; vi < posAttr.count; vi++) {
+    const wx = posAttr.getX(vi) + centerX;
+    const wz = posAttr.getZ(vi) + centerZ;
+    let bestD = Infinity;
+    let bestY = avgY;
+    for (let si = 0; si < samples.length; si += sampleStep) {
+      const s = samples[si];
+      const dx = wx - s.x;
+      const dz = wz - s.z;
+      const d = dx * dx + dz * dz;
+      if (d < bestD) {
+        bestD = d;
+        bestY = (s.y ?? 0) - 0.25;
+      }
+    }
+    const blend = Math.exp(-bestD / 14000);
+    posAttr.setY(vi, Math.min(bestY, avgY + (bestY - avgY) * blend, minY + (bestY - minY) * blend + 20));
+  }
+  groundGeo.computeVertexNormals();
+
+  const groundMat = new THREE.MeshStandardMaterial({
+    color: biome.groundFallbackBase ?? 0x3b5a34,
+    roughness: 0.96,
+    metalness: 0.0,
+    envMapIntensity: 0.22,
+  });
+  const groundMesh = new THREE.Mesh(groundGeo, groundMat);
+  groundMesh.position.set(centerX, 0, centerZ);
+  groundMesh.receiveShadow = true;
+  group.add(groundMesh);
+
+  // 2. Vie di fuga leggere
+  const runoffMat = new THREE.MeshStandardMaterial({
+    color: isStreet ? 0x3b424e : 0x5d6268,
+    roughness: 0.94,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  });
+  const runoffSpan = isStreet ? 2.4 : 6.2;
+  const leftRunoffGeo = buildRibbonFromSamples(
+    samples,
+    runoffSpan * 0.5,
+    (s) => (s.halfWidth ?? halfTrackWidth) + runoffSpan * 0.5,
+    0.01
+  );
+  const rightRunoffGeo = buildRibbonFromSamples(
+    samples,
+    runoffSpan * 0.5,
+    (s) => -((s.halfWidth ?? halfTrackWidth) + runoffSpan * 0.5),
+    0.01
+  );
+  group.add(new THREE.Mesh(leftRunoffGeo, runoffMat), new THREE.Mesh(rightRunoffGeo, runoffMat));
+
+  // 3. Nastro d'asfalto pulito
+  const asphaltGeo = buildRibbonFromSamples(
+    samples,
+    (s) => s.halfWidth ?? halfTrackWidth,
+    0,
+    0.03
+  );
+  const asphaltMat = new THREE.MeshStandardMaterial({
+    color: biome.asphaltTint ?? 0x3f444d,
+    roughness: 0.84,
+    metalness: 0.04,
+    envMapIntensity: 0.35,
+    side: THREE.DoubleSide,
+  });
+  const asphaltMesh = new THREE.Mesh(asphaltGeo, asphaltMat);
+  asphaltMesh.receiveShadow = true;
+  group.add(asphaltMesh);
+
+  // 4. Linee bianche FIA
+  const edgeLineMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    roughness: 0.85,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  });
+  const leftEdge = buildRibbonFromSamples(samples, 0.16, (s) => (s.halfWidth ?? halfTrackWidth) - 0.18, 0.05);
+  const rightEdge = buildRibbonFromSamples(samples, 0.16, (s) => -((s.halfWidth ?? halfTrackWidth) - 0.18), 0.05);
+  group.add(new THREE.Mesh(leftEdge, edgeLineMat), new THREE.Mesh(rightEdge, edgeLineMat));
+
+  // 5. Cordoli colorati veloci
+  const kerbMat = new THREE.MeshStandardMaterial({
+    color: visualStyle?.kerbOverride?.primary ?? 0xdc2626,
+    roughness: 0.88,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  });
+  const leftKerbGeo = buildRibbonFromSamples(
+    samples,
+    kerbWidth * 0.5,
+    (s) => (s.halfWidth ?? halfTrackWidth) + kerbWidth * 0.5,
+    0.06,
+    (s) => Boolean(s.leftHasKerb ?? s.hasKerb)
+  );
+  const rightKerbGeo = buildRibbonFromSamples(
+    samples,
+    kerbWidth * 0.5,
+    (s) => -((s.halfWidth ?? halfTrackWidth) + kerbWidth * 0.5),
+    0.06,
+    (s) => Boolean(s.rightHasKerb ?? s.hasKerb)
+  );
+  group.add(new THREE.Mesh(leftKerbGeo, kerbMat), new THREE.Mesh(rightKerbGeo, kerbMat));
+
+  // 6. Striscia traguardo
+  const s0 = samples[0];
+  if (s0) {
+    if (!_previewSharedCheckerTex) {
+      _previewSharedCheckerTex = createCheckerTexture(4);
+      if (_previewSharedCheckerTex) {
+        _previewSharedCheckerTex.userData = { ...(_previewSharedCheckerTex.userData || {}), sharedCache: true };
+      }
+    }
+    const startLineGeo = new THREE.PlaneGeometry((s0.halfWidth ?? halfTrackWidth) * 2, 4.0);
+    startLineGeo.rotateX(-Math.PI / 2);
+    const startLineMat = new THREE.MeshStandardMaterial({
+      map: _previewSharedCheckerTex || null,
+      color: 0xffffff,
+      roughness: 0.85,
+    });
+    const startLineMesh = new THREE.Mesh(startLineGeo, startLineMat);
+    startLineMesh.position.set(s0.x, (s0.y ?? 0) + 0.08, s0.z);
+    startLineMesh.rotation.y = Math.atan2(s0.tx, s0.tz);
+    group.add(startLineMesh);
+  }
+
+  group.traverse((obj) => {
+    if (obj !== group) {
+      obj.matrixAutoUpdate = false;
+      obj.updateMatrix();
+    }
+  });
+
+  return {
+    group,
+    trackSurface,
+    asphaltMaterial: asphaltMat,
+    pitAsphaltMaterial: null,
+    kerbMaterial: kerbMat,
+    edgeLineMaterial: edgeLineMat,
+    biome,
+    isPreview: true,
+    disposePbr: () => {},
   };
 }

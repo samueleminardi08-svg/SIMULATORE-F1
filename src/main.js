@@ -33,6 +33,8 @@ import { loadSavedGraphicsQuality } from './rendering/GraphicsQualityConfig.js';
 import { getSkyPresetById, loadSavedSkyPresetOption } from './rendering/SkyPresets.js';
 import { TrackMapHud } from './ui/TrackMapHud.js';
 import { PitLaneMapHud } from './ui/PitLaneMapHud.js';
+import { WindMapHud } from './ui/WindMapHud.js';
+import { formatWindCardinal, loadSavedWindConfig } from './physics/WindSystem.js';
 import { LoadingScreenManager } from './ui/LoadingScreenManager.js';
 import { HudOverlay } from './ui/HudOverlay.js';
 import { MenuManager } from './ui/MenuManager.js';
@@ -43,9 +45,13 @@ import {
   recordCareerRaceResult,
 } from './career/CareerStorage.js';
 import {
+  getActiveAccount,
   initAccountSystem,
   recordPersonalSessionStats,
 } from './career/AccountStorage.js';
+import { CloudSyncService } from './cloud/CloudSyncService.js';
+import { LapTelemetryRecorder } from './telemetry/LapTelemetryRecorder.js';
+import { TelemetryAndCloudController } from './ui/TelemetryAndCloudController.js';
 import { RoomManager } from './network/RoomManager.js';
 import { ProceduralAudioEngine } from './audio/ProceduralAudioEngine.js';
 
@@ -54,6 +60,14 @@ function initGame() {
   const trackMapCanvas = document.getElementById('track-map-canvas');
   const pitMapCanvas = document.getElementById('pit-map-canvas');
   const pitMapContainer = document.getElementById('pit-map-container');
+  const windMapContainer = document.getElementById('wind-map-container');
+  const windMapCanvas = document.getElementById('hud-wind-map-canvas');
+  const hudWindToggleBtn = document.getElementById('hud-wind-map-toggle-btn');
+  const hudWindCloseBtn = document.getElementById('hud-wind-map-close-btn');
+  const hudWindPillEl = document.getElementById('hud-wind-pill');
+  const hudWindSummaryBadgeEl = document.getElementById('hud-wind-summary-badge');
+  const hudWindCarReadoutEl = document.getElementById('hud-wind-car-readout');
+  const hudWindAlertPillEl = document.getElementById('hud-wind-alert-pill');
   const restartBtn = document.getElementById('restart-race-btn');
   const finishOpenMenuBtn = document.getElementById('finish-open-menu-btn');
   const hudSkipStageBtn = document.getElementById('hud-skip-stage-btn');
@@ -99,6 +113,7 @@ function initGame() {
   // 1. Stato puro della simulazione & gestore input con comandi personalizzabili
   const initialKeybindings = loadKeybindings();
   const worldState = new WorldState(activeTrack);
+  worldState.setWindConfig(loadSavedWindConfig());
   const inputManager = new InputManager(window, initialKeybindings);
   const modalManager = new ModalManager(window);
   const audioEngine = new ProceduralAudioEngine(window);
@@ -130,13 +145,22 @@ function initGame() {
     });
   }
 
+  const applyTrackPreview = (trackId) => {
+    const nextTrack = getTrackById(trackId);
+    if (!nextTrack) return activeTrack;
+    activeTrack = nextTrack;
+    sceneManager.setTrackPreview(activeTrack);
+    return activeTrack;
+  };
+
   const applyActiveTrack = (trackId) => {
     const nextTrack = getTrackById(trackId);
     if (!nextTrack) return activeTrack;
     if (
       activeTrack?.id === nextTrack.id &&
       worldState.trackData?.id === nextTrack.id &&
-      sceneManager.trackData?.id === nextTrack.id
+      sceneManager.trackData?.id === nextTrack.id &&
+      !sceneManager._isTrackPreview
     ) {
       return activeTrack;
     }
@@ -151,6 +175,9 @@ function initGame() {
     }
     if (pitLaneMapHud) {
       pitLaneMapHud.setTrackSurface(worldState.trackSurface);
+    }
+    if (hudWindMap) {
+      hudWindMap.setTrackSurface(worldState.trackSurface);
     }
     return activeTrack;
   };
@@ -170,6 +197,35 @@ function initGame() {
     if (cfg?.mode === 'practice') return `${prefix}PROVE LIBERE`;
     const laps = cfg?.raceLaps ?? cfg?.lapLimit ?? (cfg?.isCareer ? CAREER_RACE_LAPS : RACE_TOTAL_LAPS);
     return `${prefix}GARA ${laps} GIRI`;
+  };
+
+  const clearAllBlockingModals = () => {
+    const ids = [
+      'pause-modal',
+      'pit-compound-select-modal',
+      'gp-multiplayer-popup',
+      'gp-settings-popup',
+      'gp-customize-subcard',
+      'career-season-modal',
+      'career-reset-confirm-modal',
+      'account-onboarding-modal',
+      'race-finish-modal',
+      'qualifying-modal',
+      'session-telemetry-modal',
+      'global-lap-telemetry-modal',
+      'telemetry-picker-modal',
+    ];
+    for (const id of ids) {
+      modalManager.syncVisibility(id, false);
+    }
+    if (
+      typeof document !== 'undefined' &&
+      document.activeElement &&
+      document.activeElement !== document.body &&
+      typeof document.activeElement.blur === 'function'
+    ) {
+      document.activeElement.blur();
+    }
   };
 
   // 3. Gestore Multigiocatore P2P (PeerJS + BroadcastChannel)
@@ -198,7 +254,7 @@ function initGame() {
           menuManager.hasActiveSession = true;
           menuManager.activeTab = 'home';
           menuManager.close({ instant: true });
-          modalManager.syncVisibility('pause-modal', false);
+          clearAllBlockingModals();
           hudOverlay.hideRaceFinish();
           hudOverlay.hideQualifyingModal();
           hudOverlay.resetTrackRecordTracking(incomingTrackId || activeTrack.id);
@@ -227,6 +283,7 @@ function initGame() {
           applyActiveTrack(incomingTrackId);
         }
         worldState.applySnapshot(snapshot);
+        lapRecorder?.sampleFromWorldState(worldState, roomManager.getLocalCarId());
       }
     },
     onRemoteSkipVote: (carId, action) => {
@@ -249,6 +306,15 @@ function initGame() {
       } else if (action === 'toggle_pit_request') {
         worldState.togglePlayerPitStopRequest(carId);
         roomManager.broadcastSnapshot(worldState.getSnapshot(), true);
+      } else if (action === 'cycle_pit_compound') {
+        worldState.cyclePlayerNextPitCompound(carId);
+        roomManager.broadcastSnapshot(worldState.getSnapshot(), true);
+      } else if (action === 'reset_to_track') {
+        worldState.resetCarToTrack(carId);
+        roomManager.broadcastSnapshot(worldState.getSnapshot(), true);
+      } else if (action === 'flying_lap') {
+        worldState.teleportCarToFlyingLap(carId);
+        roomManager.broadcastSnapshot(worldState.getSnapshot(), true);
       } else if (action === 'set_pit_compound' && payload?.compound) {
         worldState.setPlayerNextPitCompound(carId, payload.compound);
         roomManager.broadcastSnapshot(worldState.getSnapshot(), true);
@@ -262,19 +328,47 @@ function initGame() {
     },
   });
 
+  let telemetryController = null;
+  const cloudSync = new CloudSyncService({
+    onStatusChange: () => {
+      telemetryController?.refreshCloudStatusUI();
+    },
+    onAccountHydrated: () => {
+      modalManager.syncVisibility('account-onboarding-modal', false);
+      menuManager?.reloadActiveAccountFromCloud?.();
+      telemetryController?.refreshCloudStatusUI();
+    },
+    onWorldRecordsChanged: () => {
+      telemetryController?.refreshAllWorldRecords({ forceRefresh: true });
+    },
+  });
+
+  const lapRecorder = new LapTelemetryRecorder({
+    sampleEveryTicks: 3, // 20 Hz
+    onLapRecorded: (lap) => {
+      telemetryController?.updateSessionLapCountBadge();
+      if (lap?.valid) {
+        cloudSync.submitGlobalLapRecord(lap);
+      }
+    },
+  });
+
   hudOverlay = new HudOverlay({
     modalManager,
     keybindings: initialKeybindings,
     hudLayoutId: initialHudLayout,
     onTrackRecordUpdated: () => {
       if (menuManager) menuManager.refreshTrackRecords();
+      cloudSync.scheduleSync();
     },
     onFinishModalClose: () => {
       inputManager.reset();
+      cloudSync.syncNow();
       menuManager?.open();
     },
     onQualiModalClose: () => {
       inputManager.reset();
+      cloudSync.syncNow();
       menuManager?.open();
     },
     onCareerRaceFinished: (ws, playerCar) => {
@@ -332,12 +426,61 @@ function initGame() {
       })
     : null;
 
+  const hudWindMap = windMapCanvas
+    ? new WindMapHud(windMapCanvas, { width: 220, height: 176, padding: 18, compact: true })
+    : null;
+  if (hudWindMap && worldState.trackSurface) {
+    hudWindMap.setTrackSurface(worldState.trackSurface);
+  }
+  const WIND_MAP_VIS_KEY = 'f1_2026_wind_map_visible_v1';
+  let windMapVisible = false;
+  try {
+    windMapVisible = localStorage.getItem(WIND_MAP_VIS_KEY) === '1';
+  } catch {
+    windMapVisible = false;
+  }
+  const setWindMapVisible = (visible, persist = true) => {
+    windMapVisible = Boolean(visible);
+    if (windMapContainer) {
+      windMapContainer.style.display = windMapVisible ? 'flex' : 'none';
+      windMapContainer.setAttribute('aria-hidden', windMapVisible ? 'false' : 'true');
+    }
+    if (hudWindToggleBtn) {
+      hudWindToggleBtn.classList.toggle('is-active', windMapVisible);
+      hudWindToggleBtn.setAttribute('aria-pressed', windMapVisible ? 'true' : 'false');
+    }
+    if (persist) {
+      try {
+        localStorage.setItem(WIND_MAP_VIS_KEY, windMapVisible ? '1' : '0');
+      } catch {
+        // ignore storage quota
+      }
+    }
+  };
+  setWindMapVisible(windMapVisible, false);
+  if (hudWindToggleBtn) {
+    hudWindToggleBtn.addEventListener('click', () => {
+      hudWindToggleBtn.blur?.();
+      setWindMapVisible(!windMapVisible);
+    });
+  }
+  if (hudWindCloseBtn) {
+    hudWindCloseBtn.addEventListener('click', () => {
+      hudWindCloseBtn.blur?.();
+      setWindMapVisible(false);
+    });
+  }
+  if (hudWindPillEl) {
+    hudWindPillEl.addEventListener('click', () => {
+      setWindMapVisible(!windMapVisible);
+    });
+  }
+
   const startConfiguredSession = (config) => {
     if (config?.trackId) {
       applyActiveTrack(config.trackId);
     }
-    modalManager.syncVisibility('pause-modal', false);
-    modalManager.syncVisibility('pit-compound-select-modal', false);
+    clearAllBlockingModals();
     lastGridCompoundPromptedKey = '';
     hudOverlay.resetDismissedModals();
     hudOverlay.hideRaceFinish();
@@ -350,6 +493,18 @@ function initGame() {
     hudOverlay.setCameraMode(defaultCam);
     inputManager.reset();
     worldState.startSession(config, LOCAL_PLAYER_ID);
+    const activeAcc = getActiveAccount();
+    const st = cloudSync.getStatus();
+    lapRecorder.resetSession({
+      trackId: worldState.trackData?.id || activeTrack.id,
+      trackName: worldState.trackData?.name || activeTrack.name,
+      trackLengthM: Math.round(worldState.trackSurface?.totalLength || activeTrack.officialLength || 5000),
+      sectorSplits: worldState.sessionTiming?.sectorSplits || [0.3333, 0.6666, 1],
+      driverName: activeAcc?.name || config?.playerName || 'Pilota F1',
+      driverCode: activeAcc?.code || 'PIL',
+      username: st.username || activeAcc?.username || '',
+    });
+    telemetryController?.updateSessionLapCountBadge();
   };
 
   const applySelectedBoxCompound = (compoundId) => {
@@ -567,6 +722,7 @@ function initGame() {
   const openPauseModal = () => {
     if (!pauseModalEl || menuManager?.isOpen) return;
     syncPauseModalMeta();
+    telemetryController?.updateSessionLapCountBadge();
     inputManager.reset();
     modalManager.open('pause-modal');
   };
@@ -647,6 +803,7 @@ function initGame() {
     onKeybindingsChange: (nextBindings) => {
       inputManager.setKeybindings(nextBindings);
       hudOverlay?.setKeybindings(nextBindings);
+      cloudSync.scheduleSync();
     },
     onKeybindCaptureChange: (isCapturing) => {
       inputManager.setCapturing(isCapturing);
@@ -655,12 +812,15 @@ function initGame() {
     onDefaultCameraChange: (nextCamId) => {
       const mode = sceneManager.setCameraMode(nextCamId);
       hudOverlay?.setCameraMode(mode);
+      cloudSync.scheduleSync();
     },
     onHudLayoutChange: (nextHudId) => {
       hudOverlay?.setHudLayout(nextHudId, { persist: true, silent: true });
+      cloudSync.scheduleSync();
     },
     onRacingLineModeChange: (nextMode) => {
       sceneManager.setRacingLineMode(nextMode);
+      cloudSync.scheduleSync();
     },
     onPhysicsSettingsChange: (nextPhysics) => {
       if (!roomManager.isClient()) {
@@ -670,9 +830,11 @@ function initGame() {
         }
       }
       syncPauseModalMeta();
+      cloudSync.scheduleSync();
     },
     onGraphicsQualityChange: (nextQuality) => {
       sceneManager.setGraphicsQuality(nextQuality);
+      cloudSync.scheduleSync();
     },
     onSkyPresetChange: (nextSky) => {
       if (!menuManager?.isOpen && !roomManager.isClient()) {
@@ -692,13 +854,27 @@ function initGame() {
           hudOverlay.setSkyPreset(resolved);
         }
       }
+      cloudSync.scheduleSync();
       return resolved;
     },
     onOpenHudMenu: () => openPauseModal(),
-    onSettingsClose: () => syncPauseModalMeta(),
+    onSettingsClose: () => {
+      syncPauseModalMeta();
+      cloudSync.scheduleSync();
+    },
     onCareerChange: (nextCareerState) => {
       careerState = nextCareerState;
       sceneManager.setTrophyMuseumCareerData(careerState);
+      cloudSync.scheduleSync();
+    },
+    onTabChange: (nextTab) => {
+      telemetryController?.onTabActivated(nextTab);
+    },
+    onTrackUiSync: (track) => {
+      telemetryController?.onTrackChanged(track?.id);
+    },
+    onOnboardingSubmitCloud: () => {
+      telemetryController?.handleOnboardingSubmit();
     },
     onAccountChanged: (_acc, nextCareerState, menuState) => {
       careerState = nextCareerState;
@@ -719,12 +895,18 @@ function initGame() {
         audioEngine.setMuted(audioEngine._loadSavedMute());
       }
       menuManager?.refreshTrackRecords?.();
+      lapRecorder.updatePlayerIdentity({
+        driverName: _acc?.name,
+        driverCode: _acc?.code,
+        username: _acc?.username || '',
+      });
+      telemetryController?.refreshCloudStatusUI();
     },
     onTrackChange: (trackId) => {
-      if (!menuManager?.hasActiveSession) {
-        applyActiveTrack(trackId);
-      } else {
-        sceneManager.setTrack(getTrackById(trackId));
+      // Track Select now uses instant pre-rendered in-game photo slideshow (zero 3D preview rebuild while browsing).
+      // Full 3D track is loaded only when starting the session.
+      if (!menuManager?.hasActiveSession && menuManager?.activeTab !== 'track') {
+        applyTrackPreview(trackId);
       }
     },
     onShowroomUpdate: (isOpen, appearance, viewMode) => {
@@ -772,8 +954,16 @@ function initGame() {
       }
       syncPauseModalMeta();
     },
+    onWindConfigChange: (windCfg) => {
+      if (!roomManager.isClient()) {
+        worldState.setWindConfig(windCfg);
+        if (roomManager.isHost()) {
+          roomManager.broadcastSnapshot(worldState.getSnapshot(), true);
+        }
+      }
+    },
     onStartMultiplayerSession: (
-      { mode, difficultyId, physicsSettings, weather, skyPresetId, trackId, raceLaps, startingCompound },
+      { mode, difficultyId, physicsSettings, weather, skyPresetId, windConfig, trackId, raceLaps, startingCompound },
       closeMenuFn
     ) => {
       if (!roomManager.isHost()) return;
@@ -789,6 +979,7 @@ function initGame() {
         physicsSettings: physicsSettings || menuManager.state.physicsSettings,
         weather,
         skyPresetId: skyPresetId || menuManager.state.skyPreset,
+        windConfig: windConfig || menuManager.state.windConfig,
         startingCompound: startingCompound && startingCompound !== 'auto' ? startingCompound : null,
         withBots: mode === 'practice' ? Boolean(menuManager?.state?.withBots ?? true) : true,
         raceLaps: safeRaceLaps,
@@ -1024,6 +1215,7 @@ function initGame() {
 
       const isPauseActive =
         modalManager.isOpen('pause-modal') ||
+        modalManager.isOpen('session-telemetry-modal') ||
         modalManager.isOpen('pit-compound-select-modal') ||
         (!menuManager.isOpen && modalManager.isOpen('gp-settings-popup'));
       const blockTrackInput =
@@ -1043,8 +1235,18 @@ function initGame() {
 
       if (roomManager.isClient()) {
         inputManager.consumeWeatherToggle();
-        inputManager.consumePitToggle();
-        inputManager.consumeCyclePitCompound();
+        if (!blockTrackInput && inputManager.consumePitToggle()) {
+          roomManager.sendPlayerAction('toggle_pit_request');
+          sceneManager.triggerPlayerSteeringAction(activePlayerId, 'pit_request');
+        } else if (blockTrackInput) {
+          inputManager.consumePitToggle();
+        }
+        if (!blockTrackInput && inputManager.consumeCyclePitCompound()) {
+          roomManager.sendPlayerAction('cycle_pit_compound');
+          sceneManager.triggerPlayerSteeringAction(activePlayerId, 'pit_compound');
+        } else if (blockTrackInput) {
+          inputManager.consumeCyclePitCompound();
+        }
         const resetRequested =
           (!blockTrackInput && inputManager.consumeResetToTrack()) || clientResetTrackQueued;
         clientResetTrackQueued = false;
@@ -1052,11 +1254,21 @@ function initGame() {
           inputManager.consumeResetToTrack();
         }
         if (resetRequested) {
+          roomManager.sendPlayerAction('reset_to_track');
           hudOverlay?.notifyTrackReset();
         }
-        roomManager.sendInput(
-          resetRequested ? { ...localInput, resetToTrack: true } : localInput
-        );
+        if (!blockTrackInput && inputManager.consumeFlyingLap()) {
+          const mode = worldState.raceState?.mode || worldState.sessionConfig?.mode || 'practice';
+          if (mode === 'race') {
+            hudOverlay?.notifyFlyingLapUnavailable();
+          } else {
+            roomManager.sendPlayerAction('flying_lap');
+            hudOverlay?.notifyFlyingLap();
+          }
+        } else if (blockTrackInput) {
+          inputManager.consumeFlyingLap();
+        }
+        roomManager.sendInput(localInput);
         return;
       }
 
@@ -1065,7 +1277,27 @@ function initGame() {
         inputManager.consumePitToggle();
         inputManager.consumeCyclePitCompound();
         inputManager.consumeResetToTrack();
+        inputManager.consumeFlyingLap();
         return;
+      }
+
+      if (!blockTrackInput && inputManager.consumeFlyingLap()) {
+        const res = worldState.teleportCarToFlyingLap(activePlayerId);
+        if (res?.ok) {
+          inputManager.reset();
+          hudOverlay?.notifyFlyingLap(res.speedKmh);
+          if (roomManager.isHost()) {
+            roomManager.broadcastSnapshot(worldState.getSnapshot(), true);
+          }
+        } else if (res?.reason === 'not_allowed_in_race') {
+          hudOverlay?.notifyFlyingLapUnavailable();
+        } else if (res?.reason === 'eliminated') {
+          hudOverlay?.notifyFlyingLapUnavailable('SEI STATO ELIMINATO DALLA QUALIFICA');
+        } else if (res?.reason === 'quali_not_running') {
+          hudOverlay?.notifyFlyingLapUnavailable('GIRO LANCIATO NON DISPONIBILE ORA');
+        }
+      } else if (blockTrackInput) {
+        inputManager.consumeFlyingLap();
       }
 
       if (!blockTrackInput && inputManager.consumeResetToTrack()) {
@@ -1123,6 +1355,7 @@ function initGame() {
         : { [LOCAL_PLAYER_ID]: localInput };
 
       worldState.step(allInputs, dt, activePlayerId);
+      lapRecorder.sampleFromWorldState(worldState, activePlayerId);
 
       // Dopo il passaggio Qualifiche Q3 -> Griglia Gara, offre la scelta mescola per la gara in base al meteo
       if (
@@ -1160,10 +1393,14 @@ function initGame() {
         if (inputManager.consumePhysicsDebugToggle()) {
           hudOverlay.togglePhysicsDebugPanel();
         }
+        if (inputManager.consumeToggleWindMap()) {
+          setWindMapVisible(!windMapVisible);
+        }
       } else {
         inputManager.consumeCameraToggle();
         inputManager.consumeHudCycleToggle();
         inputManager.consumePhysicsDebugToggle();
+        inputManager.consumeToggleWindMap();
       }
 
       sceneManager.render(worldState, activePlayerId, interpolationAlpha);
@@ -1181,13 +1418,86 @@ function initGame() {
         if (pitLaneMapHud) {
           pitLaneMapHud.render(worldState, activePlayerId);
         }
+        const wsWind = worldState.windState;
+        const activeCarNow = worldState.getCar(activePlayerId);
+        if (hudWindPillEl) {
+          if (wsWind?.active && (wsWind.speedKmh || 0) > 0.5) {
+            const spd = Math.round(wsWind.speedKmh);
+            const card = wsWind.cardinal || formatWindCardinal(wsWind.directionDeg);
+            hudWindPillEl.style.display = 'inline-flex';
+            hudWindPillEl.textContent = `💨 ${spd} km/h ${card}`;
+            hudWindPillEl.classList.toggle('is-critical', Boolean(activeCarNow?.windTelemetry?.zoneRisk === 2));
+          } else {
+            hudWindPillEl.style.display = 'none';
+          }
+        }
+        if (windMapVisible && hudWindMap) {
+          const wInfo = hudWindMap.render(wsWind, activeCarNow);
+          if (wInfo && hudWindSummaryBadgeEl) {
+            hudWindSummaryBadgeEl.textContent = wInfo.active
+              ? `${wInfo.directionDeg}° ${wInfo.cardinal} • ${wInfo.speedKmh} km/h`
+              : 'CALMO • 0 km/h';
+          }
+          if (hudWindCarReadoutEl) {
+            const wt = activeCarNow?.windTelemetry;
+            if (!wsWind?.active) {
+              hudWindCarReadoutEl.textContent = 'Vento assente sul tracciato';
+            } else if (!wt?.active) {
+              const spdLive = Math.round(wsWind.speedKmh || 0);
+              const gustLive = Math.round(wsWind.gustKmh || spdLive);
+              hudWindCarReadoutEl.textContent = `In box • Vento ${spdLive} km/h (raffiche ${gustLive})`;
+            } else {
+              const hw = Math.round((wt.headwindMs || 0) * 3.6);
+              const cw = Math.round((wt.crosswindMs || 0) * 3.6);
+              const longLbl = hw >= 4 ? `Frontale +${hw}` : hw <= -4 ? `Coda ${hw}` : 'Neutro';
+              const latLbl = Math.abs(cw) >= 4 ? `Lat ${Math.abs(cw)} km/h` : 'Lat lieve';
+              const expPct = Math.round((wt.exposure ?? 1) * 100);
+              hudWindCarReadoutEl.textContent = `${longLbl} • ${latLbl} • Esp ${expPct}%`;
+            }
+          }
+          if (hudWindAlertPillEl) {
+            const wt = activeCarNow?.windTelemetry;
+            const showCrit = Boolean(
+              wsWind?.active && (wt?.zoneRisk === 2 || wt?.approachingCritical)
+            );
+            hudWindAlertPillEl.style.display = showCrit ? 'block' : 'none';
+            if (showCrit) {
+              hudWindAlertPillEl.textContent =
+                wt?.zoneRisk === 2 ? '⚠ ZONA RAFFICHE CRITICA' : '⚠ ZONA CRITICA IN ARRIVO';
+            }
+          }
+        }
         hudOverlay.render(worldState, activePlayerId);
+      } else {
+        menuManager.renderLobbyWindMaps();
       }
 
       if (sampleFrameMetrics) {
         sampleFrameMetrics();
       }
     },
+  });
+
+  telemetryController = new TelemetryAndCloudController({
+    cloudSync,
+    lapRecorder,
+    modalManager,
+    menuManager,
+    onOpenMenuForTelemetry: () => {
+      menuManager.open();
+      menuManager.setActiveTab('telemetry');
+    },
+  });
+
+  if (typeof window !== 'undefined') {
+    window.__f1CloudSync = cloudSync;
+    window.__f1LapRecorder = lapRecorder;
+    window.__f1TelemetryController = telemetryController;
+  }
+
+  cloudSync.init().then(() => {
+    telemetryController.refreshCloudStatusUI();
+    telemetryController.refreshAllWorldRecords({ forceRefresh: true });
   });
 
   sampleFrameMetrics = installDebugBridge({
@@ -1201,6 +1511,212 @@ function initGame() {
     startConfiguredSession,
     getActiveTrack: () => activeTrack,
   });
+
+  // Hook opzionale per la cattura automatica delle foto dei 24 circuiti (attivo solo con ?capture=1)
+  if (typeof window !== 'undefined' && window.location?.search?.includes('capture=1')) {
+    window.__f1Capture = {
+      listTracks: async () => {
+        const mod = await import('./tracks/calendar2026/index.js');
+        return mod.CALENDAR_2026_TRACKS.map((t) => ({
+          id: t.id,
+          name: t.name,
+          isNight: Boolean(t.isNight || t.biome === 'night'),
+        }));
+      },
+      loadFullTrack: async (trackId) => {
+        const trackData = getTrackById(trackId);
+        activeTrack = trackData;
+        sceneManager.setGarageMode(false);
+        sceneManager.setTrack(trackData);
+        sceneManager.garageScene.group.visible = false;
+        sceneManager.trophyMuseumScene.group.visible = false;
+        sceneManager.trackGroup.visible = true;
+        sceneManager.pitGuide?.setVisible(false);
+        sceneManager.dynamicRacingLine?.setVisible(false);
+        sceneManager.pitStopAnimator?.setVisible(false);
+        sceneManager.weatherFx?.setVisible(false);
+        for (const carModel of sceneManager.carMeshes.values()) {
+          carModel.root.visible = false;
+        }
+        const isNight = Boolean(sceneManager.biomeConfig?.isNight);
+        sceneManager.setSkyPreset(isNight ? 'night_clear' : 'partly_cloudy');
+        sceneManager._currentWeather = null;
+        sceneManager._updateWeatherVisuals?.('dry');
+        // Settle async PBR textures, sky dome 2K HDR/WebP & GLB props
+        await new Promise((r) => setTimeout(r, 1500));
+        return {
+          id: trackData.id,
+          isNight,
+          sampleCount: sceneManager.trackSurface?.samples?.length || 0,
+        };
+      },
+      renderShotDataUrl: (shotName) => {
+        const surf = sceneManager.trackSurface;
+        const samples = surf?.samples || [];
+        const b = surf?.bounds || { minX: -400, maxX: 400, minY: 0, maxY: 10, minZ: -400, maxZ: 400 };
+        const n = samples.length;
+        const cx = (b.minX + b.maxX) * 0.5;
+        const cy = (b.minY + b.maxY) * 0.5;
+        const cz = (b.minZ + b.maxZ) * 0.5;
+        const spanX = Math.max(120, b.maxX - b.minX);
+        const spanZ = Math.max(120, b.maxZ - b.minZ);
+        const aspect = 16 / 9;
+        const fovDeg = shotName === 'overview' ? 45 : 54;
+        const fovRad = (fovDeg * Math.PI) / 180;
+        const tanHalfV = Math.tan(fovRad * 0.5);
+        const tanHalfH = tanHalfV * aspect;
+
+        const findSharpestCorner = (fracMin, fracMax) => {
+          if (n < 20) return Math.floor(n * (fracMin + fracMax) * 0.5);
+          let bestIdx = Math.floor(n * fracMin);
+          let bestTurn = -1;
+          const iMin = Math.floor(n * fracMin);
+          const iMax = Math.floor(n * fracMax);
+          const step = Math.max(3, Math.floor(n * 0.012));
+          for (let i = iMin; i <= iMax; i++) {
+            const a = samples[(i - step + n) % n];
+            const c = samples[(i + step) % n];
+            const dot = Math.max(-1, Math.min(1, a.tx * c.tx + a.tz * c.tz));
+            const turn = Math.acos(dot);
+            if (turn > bestTurn) {
+              bestTurn = turn;
+              bestIdx = i;
+            }
+          }
+          return bestIdx;
+        };
+
+        let camPos = [cx, cy + 400, cz + 200];
+        let lookAt = [cx, cy, cz];
+        let upVec = [0, 1, 0];
+
+        if (shotName === 'overview') {
+          const pad = 1.18;
+          // Orient camera so the track's longer axis aligns horizontally across the 16:9 frame
+          const longIsZ = spanZ > spanX * 1.05;
+          const horizSpan = longIsZ ? spanZ : spanX;
+          const vertSpan = longIsZ ? spanX : spanZ;
+          const reqDistV = (vertSpan * 0.5 * pad) / tanHalfV;
+          const reqDistH = (horizSpan * 0.5 * pad) / tanHalfH;
+          const dist = Math.max(reqDistH, reqDistV, 260);
+          camPos = [cx, cy + dist, cz + (longIsZ ? 0 : dist * 0.06)];
+          lookAt = [cx, cy, cz];
+          upVec = longIsZ ? [1, 0, 0] : [0, 0, -1];
+        } else if (shotName === 'pit_straight' && n > 10) {
+          const s0 = samples[0];
+          const sFwd = samples[Math.min(n - 1, Math.floor(n * 0.05))];
+          const hw = s0.halfWidth || 7;
+          camPos = [
+            s0.x - s0.tx * 55 + s0.nx * (hw * 0.5),
+            s0.y + 11,
+            s0.z - s0.tz * 55 + s0.nz * (hw * 0.5),
+          ];
+          lookAt = [sFwd.x, sFwd.y + 2.5, sFwd.z];
+        } else if (shotName === 'sector_mid' && n > 20) {
+          const idx = findSharpestCorner(0.28, 0.56);
+          const sc = samples[idx];
+          const sLook = samples[(idx + Math.max(2, Math.floor(n * 0.015))) % n];
+          camPos = [
+            sc.x - sc.tx * 42 + sc.nx * 34,
+            sc.y + 19,
+            sc.z - sc.tz * 42 + sc.nz * 34,
+          ];
+          lookAt = [sLook.x, sLook.y + 1.8, sLook.z];
+        } else if (shotName === 'sector_final' && n > 20) {
+          const idx = findSharpestCorner(0.68, 0.90);
+          const sc = samples[idx];
+          const sLook = samples[(idx + Math.max(2, Math.floor(n * 0.018))) % n];
+          camPos = [
+            sc.x - sc.tx * 48 - sc.nx * 38,
+            sc.y + 22,
+            sc.z - sc.tz * 48 - sc.nz * 38,
+          ];
+          lookAt = [sLook.x, sLook.y + 2.0, sLook.z];
+        }
+
+        const cam = sceneManager.menuCamera;
+        cam.aspect = aspect;
+        cam.fov = fovDeg;
+        cam.near = 1;
+        cam.far = Math.max(12000, spanX * 8, spanZ * 8);
+        cam.up.set(upVec[0], upVec[1], upVec[2]);
+        cam.position.set(camPos[0], camPos[1], camPos[2]);
+        cam.lookAt(lookAt[0], lookAt[1], lookAt[2]);
+        cam.updateProjectionMatrix();
+
+        // Hide cars & overlays
+        for (const carModel of sceneManager.carMeshes.values()) {
+          carModel.root.visible = false;
+        }
+        const savedFog = sceneManager.scene.fog;
+        const savedDayVis = sceneManager.daySkyDome?.group?.visible;
+        const savedNightVis = sceneManager.nightSky?.group?.visible;
+        const isNight = Boolean(sceneManager.biomeConfig?.isNight);
+
+        if (shotName === 'overview') {
+          // Clear fog, hide sky domes, and brighten global light so the full-track bird's-eye photo is vivid & crisp
+          sceneManager.scene.fog = null;
+          if (sceneManager.daySkyDome?.group) sceneManager.daySkyDome.group.visible = false;
+          if (sceneManager.nightSky?.group) sceneManager.nightSky.group.visible = false;
+          const savedSunInt = sceneManager.sunLight?.intensity;
+          const savedSunShadow = sceneManager.sunLight?.castShadow;
+          const savedHemiInt = sceneManager.hemiLight?.intensity;
+          const savedExp = sceneManager.renderer.toneMappingExposure;
+          if (sceneManager.sunLight) {
+            sceneManager.sunLight.intensity = isNight ? 1.8 : 3.2;
+            sceneManager.sunLight.castShadow = false;
+          }
+          if (sceneManager.hemiLight) {
+            sceneManager.hemiLight.intensity = isNight ? 1.15 : 2.1;
+          }
+          sceneManager.renderer.toneMappingExposure = Math.max(1.25, (savedExp || 1.0) * 1.45);
+          sceneManager.renderer.render(sceneManager.scene, cam);
+          const ovDataUrl = sceneManager.renderer.domElement.toDataURL('image/png');
+          // Restore lighting & scene state
+          if (sceneManager.sunLight) {
+            if (savedSunInt !== undefined) sceneManager.sunLight.intensity = savedSunInt;
+            if (savedSunShadow !== undefined) sceneManager.sunLight.castShadow = savedSunShadow;
+          }
+          if (sceneManager.hemiLight && savedHemiInt !== undefined) {
+            sceneManager.hemiLight.intensity = savedHemiInt;
+          }
+          if (savedExp !== undefined) sceneManager.renderer.toneMappingExposure = savedExp;
+          sceneManager.scene.fog = savedFog;
+          if (sceneManager.daySkyDome?.group && savedDayVis !== undefined) {
+            sceneManager.daySkyDome.group.visible = savedDayVis;
+          }
+          if (sceneManager.nightSky?.group && savedNightVis !== undefined) {
+            sceneManager.nightSky.group.visible = savedNightVis;
+          }
+          return ovDataUrl;
+        } else {
+          if (isNight) {
+            sceneManager.nightSky?.update?.(cam, 0);
+          } else {
+            sceneManager.daySkyDome?.update?.(cam, 0);
+          }
+          sceneManager._syncSunShadowProfile?.({
+            isOverview: false,
+            isNight,
+            isRain: false,
+          });
+        }
+
+        sceneManager.renderer.render(sceneManager.scene, cam);
+        const dataUrl = sceneManager.renderer.domElement.toDataURL('image/png');
+
+        // Restore scene state
+        sceneManager.scene.fog = savedFog;
+        if (sceneManager.daySkyDome?.group && savedDayVis !== undefined) {
+          sceneManager.daySkyDome.group.visible = savedDayVis;
+        }
+        if (sceneManager.nightSky?.group && savedNightVis !== undefined) {
+          sceneManager.nightSky.group.visible = savedNightVis;
+        }
+        return dataUrl;
+      },
+    };
+  }
 
   gameLoop.start();
 }

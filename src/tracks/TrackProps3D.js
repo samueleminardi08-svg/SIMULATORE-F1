@@ -981,7 +981,7 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
     }
   }
 
-  // 4. Natura 3D Volumetric PBR Istanziata guidata da `TrackSceneryProfiles` (ZERO `grass_medium_01`!)
+  // 4. Natura 3D Volumetric PBR Istanziata guidata da `TrackSceneryProfiles` (ottimizzata per fluidità ULTRA)
   const treeTargetMax = vegPolicy?.targetTreeCount ?? (isStreet ? 180 : 1600);
   const treeSpeciesNearPool =
     Array.isArray(vegPolicy?.speciesNear) && vegPolicy.speciesNear.length > 0
@@ -1023,7 +1023,7 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
     return false;
   };
 
-  const nearGlbCap = isStreet ? 110 : vegProfile === 'desert' ? 60 : 520;
+  const nearGlbCap = isStreet ? 65 : vegProfile === 'desert' ? 35 : 220;
   let nearGlbUsed = 0;
   if (hasRealTrees) {
     for (let idx = 0; idx < envData.trees.length && trees.length < treeTargetMax; idx++) {
@@ -2832,7 +2832,9 @@ export function buildTrackProps3D(group, trackSurface, biome, trackData = null, 
       selectiveShadowMeshes[i].castShadow = allowHighShadows;
     }
     for (let i = 0; i < treeShadowMeshes.length; i++) {
-      treeShadowMeshes[i].castShadow = allowHighShadows;
+      // Disabilita ombre sugli alberi alpha-cutout per mantenere FPS elevati su ULTRA;
+      // auto, pilota, tribune, gantry e box mantengono ombre complete e nitide.
+      treeShadowMeshes[i].castShadow = false;
     }
   };
 

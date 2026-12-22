@@ -77,7 +77,16 @@ export function resolveTrackBarrierCollision(car, trackSurface) {
 
   const carY = car.y ?? null;
   const qBuf = car._cachedTrackQuery || (car._cachedTrackQuery = {});
-  const query = queryTrackSurfaceInto(trackSurface, car.x, car.z, car.trackSampleIndex, qBuf, null, carY);
+  const query =
+    qBuf._trackRef === trackSurface &&
+    qBuf._qx === car.x &&
+    qBuf._qz === car.z &&
+    Number.isFinite(qBuf.arcDistance)
+      ? qBuf
+      : queryTrackSurfaceInto(trackSurface, car.x, car.z, car.trackSampleIndex, qBuf, null, carY);
+  qBuf._trackRef = trackSurface;
+  qBuf._qx = car.x;
+  qBuf._qz = car.z;
   car.surface = query.surface;
   car.trackSampleIndex = query.sampleIndex;
 

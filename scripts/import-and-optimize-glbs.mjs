@@ -137,6 +137,20 @@ async function optimizeGlbFile({ srcPath, destPath, label, verifyFerrariMaterial
     }),
   ];
 
+  // Preserve high-res crisp livery paint texture (e.g. Ferrari sf25_paints thin white/red double stripe)
+  let savedPaintTex = null;
+  if (verifyFerrariMaterials && ctx.sharp) {
+    const paintMat = doc.getRoot().listMaterials().find((m) => m.getName() === 'sf25_paints');
+    const paintTex = paintMat?.getBaseColorTexture?.();
+    const rawImg = paintTex?.getImage?.();
+    if (paintTex && rawImg) {
+      savedPaintTex = {
+        matName: 'sf25_paints',
+        bytes: Buffer.from(rawImg),
+      };
+    }
+  }
+
   if (ctx.sharp) {
     transforms.push(
       textureCompress({
@@ -161,9 +175,23 @@ async function optimizeGlbFile({ srcPath, destPath, label, verifyFerrariMaterial
     );
   }
 
-  transforms.push(draco({ method: 'edgebreaker' }));
+  // Keep unquantized float32 UVs (quantizeTexcoord: 0) so tiled UV ranges (e.g. Ferrari sf25_paints
+  // spanning [-21.79, 48.07]) do not snap onto a coarse pixel grid during Draco compression.
+  transforms.push(draco({ method: 'edgebreaker', quantizeTexcoord: 0 }));
 
   await doc.transform(...transforms);
+
+  if (savedPaintTex && ctx.sharp) {
+    const paintMat = doc.getRoot().listMaterials().find((m) => m.getName() === savedPaintTex.matName);
+    const paintTex = paintMat?.getBaseColorTexture?.();
+    if (paintTex) {
+      const crispWebp = await ctx.sharp(savedPaintTex.bytes)
+        .webp({ lossless: true, effort: 4 })
+        .toBuffer();
+      paintTex.setImage(new Uint8Array(crispWebp));
+      paintTex.setMimeType('image/webp');
+    }
+  }
 
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
   await ctx.io.write(destPath, doc);

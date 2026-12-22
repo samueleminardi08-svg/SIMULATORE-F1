@@ -207,6 +207,9 @@ export class RoomManager {
           carId = `player_${this._nextCarIndex++}`;
           this._clientTagToCarId.set(senderTag, carId);
         }
+        // Resetta il contatore seq in ingresso per il client (evita drop su riconnessione/riavvio)
+        this._lastReceivedInputSeqByCar.delete(carId);
+        delete this.remoteInputs[carId];
 
         const profile = msg.profile || {};
         const entry = {
@@ -329,6 +332,7 @@ export class RoomManager {
         if (msg.targetTag && msg.targetTag !== this._localPeerTag) return;
         this.localCarId = msg.assignedCarId;
         this.players = msg.players || [];
+        this._lastReceivedSnapshotSeq = -1;
         this._emitRoster();
         this._emitStatus(`Connesso a ${this.roomCode} come #${this.localCarId}`);
         return;
@@ -341,6 +345,7 @@ export class RoomManager {
       }
 
       if (msg.type === 'session_start') {
+        this._lastReceivedSnapshotSeq = -1;
         if (this.onSessionStart) {
           this.onSessionStart(msg.sessionConfig, msg.snapshot);
         }

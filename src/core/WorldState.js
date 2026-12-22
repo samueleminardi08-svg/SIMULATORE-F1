@@ -19,7 +19,13 @@ import {
   RACE_TOTAL_LAPS,
   getCareerWeekendPreset,
 } from '../config/f1_2026_data.js';
+import { findAnyDriverById, getTeamMetaAny } from '../config/classic_cars_data.js';
 import { createInitialCarState, stepCarPhysics } from '../physics/CarPhysics.js';
+import {
+  DEFAULT_WIND_CONFIG,
+  evaluateWindAtTime,
+  normalizeWindConfig,
+} from '../physics/WindSystem.js';
 import {
   resolveCarToCarCollisions,
   resolveTrackBarrierCollision,
@@ -27,6 +33,7 @@ import {
 import { createTrackSurface, queryTrackSurface, queryTrackSurfaceInto, refreshTrackRacingLine } from '../tracks/TrackSurface.js';
 import { DEFAULT_TRACK_ID, getTrackById } from '../tracks/calendar2026/index.js';
 import { computeBotInput } from '../ai/BotController.js';
+import { sampleRacingLineAtArcDistance } from '../ai/RacingLineSolver.js';
 import { getDriverProfile } from '../ai/DriverProfiles.js';
 import {
   createSessionTimingState,
@@ -211,6 +218,8 @@ export class WorldState {
     this.elapsedTime = 0;
     this.weather = 'dry'; // 'dry' | 'rain'
     this.skyPresetId = resolveSkyPreset('dry', trackData).id;
+    this.windConfig = { ...DEFAULT_WIND_CONFIG };
+    this.windState = evaluateWindAtTime(this.windConfig, 0, trackData?.id || '');
     this.difficultyId = 'realistic';
     this.physicsSettings = loadPhysicsSettings();
     this.sessionConfig = null;
@@ -278,6 +287,27 @@ export class WorldState {
     this.skyPresetId = nextPreset.id;
     this.weather = nextPreset.physicsWeather === 'rain' ? 'rain' : 'dry';
     return nextPreset;
+  }
+
+  /**
+   * Imposta la configurazione vento indipendente (intensità, direzione 0-360°, evoluzione dinamica).
+   */
+  setWindConfig(config) {
+    this.windConfig = normalizeWindConfig(config);
+    this.windState = evaluateWindAtTime(
+      this.windConfig,
+      this.elapsedTime,
+      this.trackData?.id || '',
+      this.windState || {}
+    );
+    if (this.sessionConfig) {
+      this.sessionConfig.windConfig = { ...this.windConfig };
+    }
+    return this.windConfig;
+  }
+
+  getWindState() {
+    return this.windState;
   }
 
   /**
@@ -390,6 +420,12 @@ export class WorldState {
     if (this.skyPresetId === 'clear_day' || this.skyPresetId === 'night_clear') {
       this.skyPresetId = resolveSkyPreset('dry', trackData).id;
     }
+    this.windState = evaluateWindAtTime(
+      this.windConfig,
+      this.elapsedTime,
+      trackData?.id || '',
+      this.windState || {}
+    );
   }
 
   /**
@@ -446,7 +482,14 @@ export class WorldState {
           ? 'race'
           : 'practice';
     const difficultyId = config.difficultyId || DEFAULT_DIFFICULTY_ID;
-    const withBots = mode === 'race' || mode === 'qualifying' ? true : Boolean(config.withBots);
+    const humanPlayers =
+      Array.isArray(config.humanPlayers) && config.humanPlayers.length > 0
+        ? this._assignHumanDriverSlots(config.humanPlayers)
+        : null;
+    const withBots =
+      mode === 'race' || mode === 'qualifying'
+        ? true
+        : Boolean(config.withBots || (humanPlayers && humanPlayers.length > 1));
     const isCareer = Boolean(config.isCareer);
     const careerPreset = isCareer ? getCareerWeekendPreset(config.careerPresetId) : null;
     const rawRaceLaps = Number(config.raceLaps ?? config.lapLimit);
@@ -504,15 +547,20 @@ export class WorldState {
       this.weather = resolvedSky.physicsWeather === 'rain' ? 'rain' : 'dry';
     }
 
-    const humanPlayers =
-      Array.isArray(config.humanPlayers) && config.humanPlayers.length > 0
-        ? this._assignHumanDriverSlots(config.humanPlayers)
-        : null;
     const requiredPlayerIds = humanPlayers
       ? humanPlayers.map((h) => h.carId)
       : config.requiredPlayerIds || [localPlayerId];
 
     this.difficultyId = difficultyId;
+    if (config.windConfig && typeof config.windConfig === 'object') {
+      this.windConfig = normalizeWindConfig(config.windConfig);
+    }
+    this.windState = evaluateWindAtTime(
+      this.windConfig,
+      0,
+      this.trackData?.id || '',
+      this.windState || {}
+    );
     if (config.physicsSettings && typeof config.physicsSettings === 'object') {
       this.physicsSettings = normalizePhysicsSettings(config.physicsSettings);
     } else if (config.difficultyId) {
@@ -550,6 +598,7 @@ export class WorldState {
       paintMetalness: config.paintMetalness ?? null,
       skyPresetId: this.skyPresetId,
       requestedSkyPresetId: isCareer ? 'random' : (config.skyPresetId || null),
+      windConfig: { ...this.windConfig },
       startingCompound:
         config.startingCompound && TIRE_COMPOUNDS[config.startingCompound]
           ? config.startingCompound
@@ -593,8 +642,11 @@ export class WorldState {
     });
 
     const playerDriver =
-      F1_2026_DRIVERS.find((d) => d.id === playerDriverId) || F1_2026_DRIVERS[2];
-    const team = F1_2026_TEAMS[playerDriver.teamId];
+      findAnyDriverById(playerDriverId) ||
+      F1_2026_DRIVERS.find((d) => d.teamId === config.playerTeamId) ||
+      F1_2026_DRIVERS[2];
+    const effectiveTeamId = config.playerTeamId || playerDriver.teamId;
+    const team = getTeamMetaAny(effectiveTeamId) || F1_2026_TEAMS[playerDriver.teamId];
     const startTransform = this.trackData?.startTransform ?? { x: 0, y: 0, z: 0, heading: 0 };
 
     const isRainStart = this.weather === 'rain';
@@ -607,7 +659,8 @@ export class WorldState {
       driverName: config.playerCustomName || playerDriver.name,
       code: `${config.playerCustomCode || playerDriver.code}*`,
       driverNumber: playerDriver.number,
-      teamId: playerDriver.teamId,
+      teamId: effectiveTeamId,
+      modelVariant: config.playerModelVariant || null,
       teamName: team?.name ?? 'F1 Team',
       color: config.customPrimaryColor || team?.primaryColor || '#dc0000',
       secondaryColor: team?.secondaryColor ?? '#111318',
@@ -681,8 +734,15 @@ export class WorldState {
       }
     }
 
+    const requestedTeamId = options.playerTeamId || this.sessionConfig?.playerTeamId || null;
+    const requestedModelVariant = options.playerModelVariant || this.sessionConfig?.playerModelVariant || null;
+    const classicPlayerDriver = findAnyDriverById(playerDriverId);
+    const isClassicPlayerDriver =
+      Boolean(classicPlayerDriver) && !F1_2026_DRIVERS.some((d) => d.id === classicPlayerDriver.id);
     const playerDriver =
-      F1_2026_DRIVERS.find((d) => d.id === playerDriverId) || F1_2026_DRIVERS[2];
+      F1_2026_DRIVERS.find((d) => d.id === playerDriverId) ||
+      (requestedTeamId && F1_2026_DRIVERS.find((d) => d.teamId === requestedTeamId)) ||
+      F1_2026_DRIVERS[2];
 
     const orderedDrivers =
       Array.isArray(options.orderedDriverIds) && options.orderedDriverIds.length > 0
@@ -743,8 +803,9 @@ export class WorldState {
         : orderedDrivers
           ? driver.id === playerDriver.id
           : slotIdx === safePlayerSlot;
-      const effectiveTeamId = humanEntry?.teamId || driver.teamId;
-      const team = F1_2026_TEAMS[effectiveTeamId] || F1_2026_TEAMS[driver.teamId];
+      const effectiveTeamId = humanEntry?.teamId || (isPlayerSlot && requestedTeamId ? requestedTeamId : driver.teamId);
+      const team = getTeamMetaAny(effectiveTeamId) || F1_2026_TEAMS[driver.teamId];
+      const effectiveDriver = isPlayerSlot && isClassicPlayerDriver ? classicPlayerDriver : driver;
       const carId = humanEntry ? humanEntry.carId : isPlayerSlot ? localPlayerId : `bot_${driver.id}`;
 
       const performance = driver.skill * (team?.pace ?? 0.97);
@@ -787,23 +848,24 @@ export class WorldState {
       );
 
       this.spawnCar(carId, slot, {
-        driverId: driver.id,
-        driverName: customName || driver.name,
-        code: isPlayerSlot ? `${customCode || driver.code}*` : driver.code,
-        driverNumber: driver.number,
+        driverId: effectiveDriver.id,
+        driverName: customName || effectiveDriver.name,
+        code: isPlayerSlot ? `${customCode || effectiveDriver.code}*` : effectiveDriver.code,
+        driverNumber: effectiveDriver.number,
         teamId: effectiveTeamId,
+        modelVariant: isPlayerSlot ? requestedModelVariant : null,
         teamName: team?.name ?? 'F1 Team',
         color: customPrimaryColor || team?.primaryColor || '#dc0000',
         secondaryColor: team?.secondaryColor ?? '#111318',
         wingColor: team?.wingColor ?? '#f8fafc',
-        helmetColor: driver.helmetColor,
+        helmetColor: effectiveDriver.helmetColor,
         paintRoughness: customRoughness,
         paintMetalness: customMetalness,
         isBot: !isPlayerSlot,
         skillFactor: performance,
         driverProfile: getDriverProfile(driver.id),
-        maxSpeedMultiplier: isPlayerSlot ? 1.0 : 0.942 + Math.max(0, (performance - 0.90) / 0.09) * 0.064,
-        accelMultiplier: isPlayerSlot ? 1.0 : 0.925 + Math.max(0, (performance - 0.90) / 0.09) * 0.082,
+        maxSpeedMultiplier: isPlayerSlot ? 1.0 : 0.978 + Math.max(0, (performance - 0.90) / 0.09) * 0.028,
+        accelMultiplier: isPlayerSlot ? 1.0 : 0.968 + Math.max(0, (performance - 0.90) / 0.09) * 0.044,
         gridPosition: slot.gridPosition,
         compound: gridCompound,
         nextPitCompound: this._resolveDefaultNextPitCompound(gridCompound, isRainGrid, totalLaps),
@@ -1240,6 +1302,138 @@ export class WorldState {
     return { ok: true, reason: recovery.reason, duration };
   }
 
+  /**
+   * Teletrasporta la vettura 300 m prima del traguardo sulla traiettoria ideale,
+   * ad una velocità adeguata a quel tratto di pista (solo Prove Libere e Qualifiche).
+   */
+  teleportCarToFlyingLap(carId = LOCAL_PLAYER_ID, distanceBeforeFinishM = 300) {
+    const car = this.getCar(carId);
+    if (!car || car.isBot || !this.trackSurface) {
+      return { ok: false, reason: 'no_car' };
+    }
+
+    const mode = this.raceState?.mode || this.sessionConfig?.mode || 'practice';
+    if (mode === 'race') {
+      return { ok: false, reason: 'not_allowed_in_race' };
+    }
+
+    if (mode === 'qualifying' && this.qualifyingState) {
+      if (this.qualifyingState.status !== 'running') {
+        return { ok: false, reason: 'quali_not_running' };
+      }
+      if (this.qualifyingState.eliminatedDriverIds?.includes(car.driverId)) {
+        return { ok: false, reason: 'eliminated' };
+      }
+    }
+
+    const ts = this.trackSurface;
+    const totalLength = Math.max(1, ts.totalLength);
+    const startTransform = this.trackData?.startTransform || ts.samples?.[0] || { x: 0, z: 0 };
+    const startQ = queryTrackSurface(ts, startTransform.x, startTransform.z, 0, startTransform.y ?? null);
+    const startArc = startQ.arcDistance ?? 0;
+
+    const spawnArc = (((startArc - distanceBeforeFinishM) % totalLength) + totalLength) % totalLength;
+    const rl = sampleRacingLineAtArcDistance(ts, spawnArc, {});
+    const safeMaxLat = Math.max(0.5, (rl.halfWidth ?? ts.halfTrackWidth ?? 7.0) - 1.6);
+    const lat = Math.max(-safeMaxLat, Math.min(safeMaxLat, rl.lateralOffset ?? 0));
+    const spawnX = rl.centerX + rl.nx * lat;
+    const spawnZ = rl.centerZ + rl.nz * lat;
+    const spawnQ = queryTrackSurface(ts, spawnX, spawnZ, null, null);
+    const spawnY = spawnQ.elevation ?? 0;
+
+    // Tangente di marcia (smussata leggermente rispetto alla traiettoria ideale)
+    const aheadArc = (spawnArc + 12) % totalLength;
+    const rlAhead = sampleRacingLineAtArcDistance(ts, aheadArc, {});
+    const aheadLat = Math.max(-safeMaxLat, Math.min(safeMaxLat, rlAhead.lateralOffset ?? 0));
+    const ax = rlAhead.centerX + rlAhead.nx * aheadLat;
+    const az = rlAhead.centerZ + rlAhead.nz * aheadLat;
+    const dx = ax - spawnX;
+    const dz = az - spawnZ;
+    const heading = Math.hypot(dx, dz) > 0.1 ? Math.atan2(dx, dz) : Math.atan2(rl.tx, rl.tz);
+
+    // Velocità adeguata al tratto: minima tra velocità target al punto di spawn e nei prossimi 80 m
+    let launchSpeedMs = Number.isFinite(rl.baseSpeed) ? rl.baseSpeed : 65;
+    for (let d = 15; d <= 80; d += 15) {
+      const probe = sampleRacingLineAtArcDistance(ts, (spawnArc + d) % totalLength, {});
+      if (Number.isFinite(probe.baseSpeed) && probe.baseSpeed < launchSpeedMs) {
+        launchSpeedMs = probe.baseSpeed;
+      }
+    }
+    const rainFactor = this.weather === 'rain' ? 0.86 : 1.0;
+    launchSpeedMs = Math.max(26, Math.min(86, launchSpeedMs * rainFactor * 0.94));
+
+    const gearTops = CAR_PHYSICS_CONFIG.gearTopSpeeds || [0, 26, 36, 46, 56, 66, 75, 84, 93.5];
+    let gear = 1;
+    for (let g = 1; g < gearTops.length; g++) {
+      gear = g;
+      if (launchSpeedMs <= gearTops[g] * 0.96) break;
+    }
+    const gMin = gear > 1 ? gearTops[gear - 1] * 0.55 : 0;
+    const gMax = Math.max(gMin + 1, gearTops[gear] || 93.5);
+    const rpmRatio = Math.max(0, Math.min(1, (launchSpeedMs - gMin) / (gMax - gMin)));
+    const rpm = 9200 + rpmRatio * 3400;
+
+    car.x = spawnX;
+    car.y = spawnY;
+    car.z = spawnZ;
+    car.prevX = spawnX;
+    car.prevY = spawnY;
+    car.prevZ = spawnZ;
+    car.heading = heading;
+    car.prevHeading = heading;
+    car.vx = Math.sin(heading) * launchSpeedMs;
+    car.vz = Math.cos(heading) * launchSpeedMs;
+    car.forwardSpeed = launchSpeedMs;
+    car.lateralSpeed = 0;
+    car.speed = launchSpeedMs;
+    car.yawRate = 0;
+    car.steerAngle = 0;
+    car.gear = gear;
+    car.gearLabel = String(gear);
+    car.rpm = rpm;
+    car.throttleInput = 1;
+    car.brakeInput = 0;
+    car.steerInput = 0;
+    car.surface = 'asphalt';
+    car.collidingWithBarrier = false;
+    car.collisionImpact = 0;
+    car.trackSampleIndex = spawnQ.sampleIndex;
+    car.pitState = 'ON_TRACK';
+    car.pitControlsLocked = false;
+    car.pitLimiterActive = false;
+    car.pitExitRequested = false;
+    car.pitExitCleared = true;
+    car.pitExitAutoLaunch = false;
+    car.pitAutoAlign = null;
+    car.trackRecoveryAnim = null;
+    car.recoveryGhostTimer = 2.0;
+
+    if (car.aeroTire) {
+      car.aeroTire.wheelLockup = false;
+      car.aeroTire.highSpeedBraking = false;
+    }
+
+    if (car.timing) {
+      car.timing.isOutLap = true;
+      car.timing.lapStarted = false;
+      car.timing.currentLapTime = 0;
+      car.timing.currentLapInvalidated = false;
+      car.timing.pendingTrackLimitPenalty = 0;
+      car.timing.prevArcDistance = spawnArc;
+      car.timing.currentSector = 0;
+      car.timing.sectorStartTime = 0;
+      car.timing.currentSectors = [null, null, null];
+      car.timing.lastCrossedLapTime = null;
+    }
+
+    return {
+      ok: true,
+      speedMs: launchSpeedMs,
+      speedKmh: launchSpeedMs * 3.6,
+      spawnArc,
+    };
+  }
+
   _stepCarTrackRecovery(carState, dt) {
     const anim = carState?.trackRecoveryAnim;
     if (!anim) return false;
@@ -1354,6 +1548,12 @@ export class WorldState {
 
     this.tick += 1;
     this.elapsedTime += dt;
+    evaluateWindAtTime(
+      this.windConfig,
+      this.elapsedTime,
+      this.trackData?.id || '',
+      this.windState
+    );
 
     if (
       this.raceState &&
@@ -1386,7 +1586,17 @@ export class WorldState {
       carState.prevHeading = carState.heading;
       if (this.trackSurface) {
         const qBuf = carState._cachedTrackQuery || (carState._cachedTrackQuery = {});
-        queryTrackSurfaceInto(this.trackSurface, carState.x, carState.z, carState.trackSampleIndex, qBuf, null, carState.y ?? null);
+        if (
+          qBuf._trackRef !== this.trackSurface ||
+          qBuf._qx !== carState.x ||
+          qBuf._qz !== carState.z ||
+          !Number.isFinite(qBuf.arcDistance)
+        ) {
+          queryTrackSurfaceInto(this.trackSurface, carState.x, carState.z, carState.trackSampleIndex, qBuf, null, carState.y ?? null);
+          qBuf._trackRef = this.trackSurface;
+          qBuf._qx = carState.x;
+          qBuf._qz = carState.z;
+        }
         carState.trackSampleIndex = qBuf.sampleIndex;
       }
     }
@@ -1429,7 +1639,8 @@ export class WorldState {
         dt,
         this.trackSurface,
         this.weather,
-        this.physicsSettings
+        this.physicsSettings,
+        this.windState
       );
     }
 
@@ -1557,6 +1768,8 @@ export class WorldState {
       trackId: this.trackData?.id || this.sessionConfig?.trackId || DEFAULT_TRACK_ID,
       weather: this.weather,
       skyPresetId: this.skyPresetId,
+      windConfig: this.windConfig ? { ...this.windConfig } : { ...DEFAULT_WIND_CONFIG },
+      windState: this.windState ? { ...this.windState } : null,
       difficultyId: this.difficultyId,
       physicsSettings: { ...this.physicsSettings },
       careerRewardGranted: this.careerRewardGranted,
@@ -1603,6 +1816,19 @@ export class WorldState {
       }
     } else if (snapshot.weather) {
       this.setWeather(snapshot.weather);
+    }
+    if (snapshot.windConfig) {
+      this.windConfig = normalizeWindConfig(snapshot.windConfig);
+    }
+    if (snapshot.windState && typeof snapshot.windState === 'object') {
+      this.windState = { ...snapshot.windState };
+    } else {
+      this.windState = evaluateWindAtTime(
+        this.windConfig,
+        this.elapsedTime,
+        this.trackData?.id || '',
+        this.windState || {}
+      );
     }
     if (snapshot.difficultyId) {
       this.difficultyId = snapshot.difficultyId;

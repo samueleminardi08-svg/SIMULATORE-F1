@@ -155,14 +155,38 @@
   <div id="track-map-container" class="hud-card">
     <div class="track-map-header">
       <div class="track-map-title">Mappa Circuito</div>
-      <div class="track-map-legend" aria-hidden="true">
-        <span><i style="background:#60a5fa;"></i>S1</span>
-        <span><i style="background:#cbd5e1;"></i>S2</span>
-        <span><i style="background:#94a3b8;"></i>S3</span>
+      <div class="track-map-header-right">
+        <div class="track-map-legend" aria-hidden="true">
+          <span><i style="background:#60a5fa;"></i>S1</span>
+          <span><i style="background:#cbd5e1;"></i>S2</span>
+          <span><i style="background:#94a3b8;"></i>S3</span>
+        </div>
+        <button id="hud-wind-map-toggle-btn" class="hud-wind-toggle-btn" type="button" title="Mostra/Nascondi Mappa del Vento (V)" aria-pressed="false">💨 V</button>
       </div>
     </div>
     <div class="track-map-canvas-wrap">
       <canvas id="track-map-canvas" width="220" height="220"></canvas>
+    </div>
+  </div>
+
+  <!-- 3A-bis. Pannello Dedicato Mappa del Vento in Pista (toggleabile con tasto V o bottone HUD) -->
+  <div id="wind-map-container" class="hud-card" aria-hidden="true" style="display: none;">
+    <div class="wind-map-header">
+      <div class="wind-map-title">Mappa Vento</div>
+      <span id="hud-wind-summary-badge" class="wind-summary-badge">CALMO • 0 km/h</span>
+      <button id="hud-wind-map-close-btn" class="wind-map-close-btn" type="button" title="Chiudi Mappa Vento">✕</button>
+    </div>
+    <div class="track-map-canvas-wrap">
+      <canvas id="hud-wind-map-canvas" width="220" height="176"></canvas>
+    </div>
+    <div class="wind-map-footer">
+      <div id="hud-wind-car-readout" class="wind-car-readout">Vento assente</div>
+      <div id="hud-wind-alert-pill" class="wind-alert-pill" style="display: none;">⚠ RAFFICHE CRITICHE</div>
+      <div class="wind-map-legend" aria-hidden="true">
+        <span><i style="background:#22c55e;"></i>Riparato</span>
+        <span><i style="background:#facc15;"></i>Aero</span>
+        <span><i style="background:#ef4444;"></i>Critico</span>
+      </div>
     </div>
   </div>
 
@@ -398,6 +422,7 @@
       </div>
 
       <span id="weather-badge" class="weather-badge weather-dry">Asciutto</span>
+      <span id="hud-wind-pill" class="weather-badge wind-hud-pill" style="display: none;" title="Clicca per aprire Mappa del Vento">💨 0 km/h</span>
       <span id="lockup-alert" class="physics-alert alert-ok">GRIP OK</span>
       <span id="track-limits-badge" class="physics-alert alert-ok">TL: 0/3</span>
     </div>
@@ -727,6 +752,7 @@
           <span><kbd data-key-role="back">Esc</kbd>Menu</span>
         </div>
         <div class="finish-actions">
+          <button id="finish-telemetry-btn" class="f1-modal-action-sec" type="button">📈 Giri &amp; Telemetria</button>
           <button id="finish-open-menu-btn" class="f1-modal-action-sec" type="button">Menu Sessione</button>
           <button id="restart-race-btn" class="f1-modal-action-pri" type="button" data-modal-primary>Ricomincia Sessione</button>
         </div>
@@ -765,6 +791,7 @@
           <span><kbd data-key-role="back">Esc</kbd>Menu</span>
         </div>
         <div class="finish-actions">
+          <button id="quali-telemetry-btn" class="f1-modal-action-sec" type="button">📈 Giri &amp; Telemetria</button>
           <button id="quali-skip-to-race-btn" class="f1-modal-action-sec" type="button">Salta Qualifiche → Gara</button>
           <button id="quali-next-btn" class="f1-modal-action-quali" type="button" data-modal-primary>Avanza a Q2</button>
         </div>
@@ -809,6 +836,10 @@
             <span>IMPOSTAZIONI &amp; METEO</span>
             <span>⚙</span>
           </button>
+          <button id="pause-telemetry-btn" class="f1-pause-action-btn f1-pause-action-btn--telemetry" type="button">
+            <span>GIRI &amp; TELEMETRIA <em id="pause-telemetry-count" class="f1-pause-lap-pill">0 giri</em></span>
+            <span>📈</span>
+          </button>
           <button id="pause-menu-btn" class="f1-pause-action-btn is-danger" type="button">
             <span>TORNA AL MENU PRINCIPALE</span>
             <span>✕</span>
@@ -832,8 +863,9 @@
     <header class="f1-header-bar">
       <nav class="f1-top-tabs" aria-label="Navigazione Principale">
         <button type="button" class="f1-tab-btn is-active" data-gp-tab="home">HOME</button>
-        <button type="button" class="f1-tab-btn" data-gp-tab="team">TEAM SELECT</button>
+        <button type="button" class="f1-tab-btn" data-gp-tab="team">GARAGE</button>
         <button type="button" class="f1-tab-btn" data-gp-tab="track">TRACK SELECT</button>
+        <button type="button" class="f1-tab-btn" data-gp-tab="telemetry">TELEMETRIA</button>
         <button type="button" class="f1-tab-btn" data-gp-tab="trophies">TROFEI &amp; STORICO</button>
         <button type="button" class="f1-tab-btn" data-gp-tab="multiplayer">MULTIPLAYER</button>
         <button type="button" class="f1-tab-btn" data-gp-tab="settings">IMPOSTAZIONI</button>
@@ -846,10 +878,11 @@
           <span class="gp-stat-row">VITT <span id="gp-wins-val">0</span></span>
         </div>
 
-        <button id="gp-profile-trigger" class="gp-top-box gp-profile-box" type="button" title="Modifica Nome Pilota &amp; Salvataggio Carriera">
+        <button id="gp-profile-trigger" class="gp-top-box gp-profile-box" type="button" title="Account Cloud Multi-PC, Nome Pilota &amp; Carriera">
           <span class="gp-profile-meta">
             <span id="gp-profile-name">Pilota F1</span>
             <span id="gp-profile-sub">SCUDERIA FERRARI</span>
+            <span id="gp-cloud-status-pill" class="f1-cloud-pill is-local">● Locale</span>
           </span>
           <span class="gp-profile-helmet-badge" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
@@ -986,6 +1019,47 @@
               <select id="quick-sky-select" aria-label="Cielo e Meteo Sessione Rapida"></select>
             </div>
 
+            <div class="menu-section f1-wind-control-box" data-wind-box="quick">
+              <div class="f1-wind-box-head">
+                <div class="menu-section-label" style="margin:0;">Vento &amp; Aerodinamica</div>
+                <button type="button" class="f1-wind-map-peek-btn" data-wind-map-toggle="quick" aria-expanded="false">🗺 Mappa Vento</button>
+              </div>
+              <div class="menu-btn-group f1-wind-preset-group">
+                <button type="button" class="menu-choice-btn is-selected" data-wind-preset="off">OFF</button>
+                <button type="button" class="menu-choice-btn" data-wind-preset="light">15</button>
+                <button type="button" class="menu-choice-btn" data-wind-preset="moderate">30</button>
+                <button type="button" class="menu-choice-btn" data-wind-preset="strong">48</button>
+                <button type="button" class="menu-choice-btn" data-wind-preset="storm">70 km/h</button>
+              </div>
+              <div class="f1-wind-dir-row">
+                <span class="f1-wind-dir-lbl">Dir: <strong data-wind-dir-label>270° O</strong></span>
+                <input type="range" min="0" max="359" step="1" value="270" data-wind-dir-range aria-label="Direzione Vento Gradi" />
+                <input type="number" min="0" max="359" step="1" value="270" data-wind-dir-num class="f1-wind-deg-input" aria-label="Direzione Vento Numerica" />
+              </div>
+              <div class="f1-wind-cardinals">
+                <button type="button" class="f1-wind-card-btn" data-wind-cardinal="0">N</button>
+                <button type="button" class="f1-wind-card-btn" data-wind-cardinal="45">NE</button>
+                <button type="button" class="f1-wind-card-btn" data-wind-cardinal="90">E</button>
+                <button type="button" class="f1-wind-card-btn" data-wind-cardinal="135">SE</button>
+                <button type="button" class="f1-wind-card-btn" data-wind-cardinal="180">S</button>
+                <button type="button" class="f1-wind-card-btn" data-wind-cardinal="225">SO</button>
+                <button type="button" class="f1-wind-card-btn" data-wind-cardinal="270">O</button>
+                <button type="button" class="f1-wind-card-btn" data-wind-cardinal="315">NO</button>
+              </div>
+              <label class="f1-wind-evo-toggle">
+                <input type="checkbox" data-wind-dynamic checked />
+                <span>Raffiche &amp; evoluzione naturale in sessione</span>
+              </label>
+              <div class="f1-lobby-wind-map-wrap" data-wind-map-wrap="quick" style="display:none;">
+                <canvas class="f1-lobby-wind-map-canvas" data-wind-map-canvas="quick" width="248" height="170"></canvas>
+                <div class="wind-map-legend" aria-hidden="true">
+                  <span><i style="background:#22c55e;"></i>Riparato</span>
+                  <span><i style="background:#facc15;"></i>Aero</span>
+                  <span><i style="background:#ef4444;"></i>Critico</span>
+                </div>
+              </div>
+            </div>
+
             <div class="f1-quick-adv-wrap">
               <button id="home-quick-advanced-toggle" class="f1-adv-toggle-btn" type="button" aria-expanded="false">
                 <span>Svolgimento Avanzato (Griglia • Gomme • IA)</span>
@@ -1043,8 +1117,8 @@
                 <path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm0 4.5l4 1.5v3.5c0 2.86-1.72 5.61-4 6.66-2.28-1.05-4-3.8-4-6.66V8l4-1.5z"/>
               </svg>
             </span>
-            <span class="f1-quick-card-tag">SCUDERIA &amp; PILOTI</span>
-            <span class="f1-quick-card-title">TEAM SELECT</span>
+            <span class="f1-quick-card-tag">F1 • WEC • GT3 • STRADALI</span>
+            <span class="f1-quick-card-title">GARAGE</span>
             <span id="quick-team-val" class="f1-quick-card-sub">Scuderia Ferrari • 11 Team 2026</span>
           </button>
 
@@ -1084,13 +1158,26 @@
         </div>
       </section>
 
-      <!-- SCHERMATA 2: TEAM SELECT -->
-      <section id="f1-screen-team" aria-label="Team Select">
+      <!-- SCHERMATA 2: GARAGE (Category Hub -> Carousel) -->
+      <section id="f1-screen-team" class="is-garage-categories" aria-label="Garage">
+        <div id="f1-garage-category-hub" class="f1-garage-hub" role="region" aria-label="Categorie Garage">
+          <div class="f1-garage-hub-header">
+            <div class="f1-team-label">GARAGE</div>
+            <div class="f1-team-rule"></div>
+            <h2 class="f1-garage-hub-title">SCEGLI CATEGORIA VETTURE</h2>
+            <p class="f1-garage-hub-sub">Seleziona una categoria per accedere al carosello scuderie, costruttori e modelli.</p>
+          </div>
+          <div id="f1-garage-category-grid" class="f1-garage-hub-grid"></div>
+        </div>
+
         <div id="f1-team-orbit-zone" title="Trascina per ruotare a 360° • Rotella per zoom"></div>
 
         <div class="f1-team-hero-overlay">
           <div class="f1-team-hero-left">
-            <div class="f1-team-label">TEAM SELECT</div>
+            <div class="f1-garage-eyebrow-row">
+              <button id="garage-back-categories-btn" type="button" class="f1-garage-back-btn" title="Torna alle categorie del Garage">← CATEGORIE</button>
+              <div id="team-garage-label" class="f1-team-label">GARAGE • FORMULA 1</div>
+            </div>
             <div class="f1-team-rule"></div>
 
             <div id="team-career-lock-banner" class="f1-team-lock-banner" style="display: none;"></div>
@@ -1103,8 +1190,13 @@
               </div>
             </div>
 
+            <div id="team-ferrari-model-picker" class="f1-ferrari-model-picker" style="display: none;" role="group" aria-label="Modello Vettura">
+              <span class="f1-ferrari-model-label">MODELLO</span>
+              <div id="team-model-picker-btns" class="f1-ferrari-model-btns"></div>
+            </div>
+
             <div>
-              <div class="menu-section-label" style="margin-bottom: 5px; border-bottom-color: rgba(56,189,248,0.4);">Piloti Ufficiali 2026</div>
+              <div id="team-drivers-section-label" class="menu-section-label" style="margin-bottom: 5px; border-bottom-color: rgba(56,189,248,0.4);">Piloti Ufficiali 2026</div>
               <div id="team-drivers-list" class="f1-drivers-row"></div>
             </div>
           </div>
@@ -1123,6 +1215,10 @@
 
       <!-- SCHERMATA 3: TRACK SELECT -->
       <section id="f1-screen-track" aria-label="Track Select">
+        <div id="f1-track-slideshow" class="f1-track-slideshow" aria-hidden="true">
+          <img id="f1-track-slide-a" class="f1-track-slide is-active" alt="" decoding="async" />
+          <img id="f1-track-slide-b" class="f1-track-slide" alt="" decoding="async" />
+        </div>
         <div class="f1-track-scrim" aria-hidden="true"></div>
 
         <div class="f1-track-layout">
@@ -1150,12 +1246,24 @@
           <div class="f1-track-body-row">
             <aside id="f1-track-info-panel">
               <div class="f1-track-map-hero">
-                <div class="f1-sector-legend">
+                <div class="f1-track-map-mode-bar">
+                  <button type="button" class="f1-map-mode-btn is-selected" data-track-hero-mode="sectors">Settori</button>
+                  <button type="button" class="f1-map-mode-btn" data-track-hero-mode="wind">💨 Mappa Vento</button>
+                </div>
+                <div class="f1-sector-legend" id="track-hero-sector-legend">
                   <span><i class="f1-sector-dot" style="background: #e10600;"></i>S1</span>
                   <span><i class="f1-sector-dot" style="background: #38bdf8;"></i>S2</span>
                   <span><i class="f1-sector-dot" style="background: #facc15;"></i>S3</span>
                 </div>
                 <div id="track-detail-svg"></div>
+                <div id="track-hero-wind-wrap" style="display: none;">
+                  <canvas id="track-hero-wind-canvas" class="f1-lobby-wind-map-canvas" data-wind-map-canvas="track" width="280" height="176"></canvas>
+                  <div class="wind-map-legend" aria-hidden="true">
+                    <span><i style="background:#22c55e;"></i>Riparato</span>
+                    <span><i style="background:#facc15;"></i>Aero</span>
+                    <span><i style="background:#ef4444;"></i>Critico</span>
+                  </div>
+                </div>
               </div>
 
               <div class="f1-track-info-bottom">
@@ -1183,6 +1291,38 @@
                 </div>
 
                 <div class="f1-track-records-box" aria-label="Record Assoluti Circuito">
+                  <button id="track-world-record-trigger" class="f1-wr-banner-btn" type="button" aria-expanded="false" aria-controls="track-world-leaderboard-dropdown" title="Clicca per aprire la Classifica Mondiale Top 20 e le telemetrie">
+                    <span class="f1-wr-banner-left">
+                      <span class="f1-wr-kicker">🌍 RECORD MONDIALE ASSOLUTO</span>
+                      <span id="track-wr-meta" class="f1-wr-meta">Nessun tempo registrato</span>
+                    </span>
+                    <span class="f1-wr-banner-right">
+                      <span id="track-wr-time" class="f1-wr-time">--:--.---</span>
+                      <span class="f1-wr-cta">TOP 20 ▾</span>
+                    </span>
+                  </button>
+
+                  <div id="track-world-leaderboard-dropdown" class="f1-wr-dropdown" aria-hidden="true">
+                    <div class="f1-wr-dd-head">
+                      <div>
+                        <div class="f1-wr-dd-title">🏆 Classifica Mondiale Top 20</div>
+                        <div id="track-wr-dd-subtitle" class="f1-wr-dd-sub">1 miglior tempo per giocatore • Clicca un tempo per telemetria e confronto</div>
+                      </div>
+                      <button id="track-wr-dd-close" class="f1-modal-close-btn" type="button" aria-label="Chiudi Top 20">✕</button>
+                    </div>
+                    <div class="f1-wr-filters" role="group" aria-label="Filtri classifica mondiale">
+                      <button type="button" class="f1-wr-filter-btn is-active" data-wr-filter="all">Tutti</button>
+                      <button type="button" class="f1-wr-filter-btn" data-wr-filter="dry">Asciutto</button>
+                      <button type="button" class="f1-wr-filter-btn" data-wr-filter="rain">Pioggia</button>
+                      <button type="button" class="f1-wr-filter-btn" data-wr-filter="qualifying">Qualifica</button>
+                      <button type="button" class="f1-wr-filter-btn" data-wr-filter="race">Gara</button>
+                      <button type="button" class="f1-wr-filter-btn" data-wr-filter="practice">Prove</button>
+                    </div>
+                    <div id="track-world-leaderboard-list" class="f1-wr-list">
+                      <div class="f1-wr-empty">Nessun giro valido registrato su questa pista.</div>
+                    </div>
+                  </div>
+
                   <div class="f1-track-records-head">
                     <span class="f1-track-records-title">Record Assoluti Pista</span>
                     <span id="track-rec-ideal" class="f1-track-records-ideal" style="display: none;">Ideale: --:--.---</span>
@@ -1322,12 +1462,54 @@
                   <div class="menu-section-label">Cielo &amp; Meteo (2K Pure Skies)</div>
                   <select id="track-flyout-sky-select" aria-label="Cielo e Meteo Track Select"></select>
                 </div>
+
+                <div class="menu-section f1-wind-control-box" data-wind-box="track">
+                  <div class="f1-wind-box-head">
+                    <div class="menu-section-label" style="margin:0;">Vento Circuito (0–360°)</div>
+                    <span class="f1-wind-live-pill" data-wind-summary-text>OFF • 270° O</span>
+                  </div>
+                  <div class="menu-btn-group f1-wind-preset-group">
+                    <button type="button" class="menu-choice-btn is-selected" data-wind-preset="off">OFF</button>
+                    <button type="button" class="menu-choice-btn" data-wind-preset="light">15</button>
+                    <button type="button" class="menu-choice-btn" data-wind-preset="moderate">30</button>
+                    <button type="button" class="menu-choice-btn" data-wind-preset="strong">48</button>
+                    <button type="button" class="menu-choice-btn" data-wind-preset="storm">70</button>
+                  </div>
+                  <div class="f1-wind-dir-row">
+                    <span class="f1-wind-dir-lbl">Dir: <strong data-wind-dir-label>270° O</strong></span>
+                    <input type="range" min="0" max="359" step="1" value="270" data-wind-dir-range aria-label="Direzione Vento Track Select" />
+                    <input type="number" min="0" max="359" step="1" value="270" data-wind-dir-num class="f1-wind-deg-input" aria-label="Gradi Vento Track Select" />
+                  </div>
+                  <div class="f1-wind-cardinals">
+                    <button type="button" class="f1-wind-card-btn" data-wind-cardinal="0">N</button>
+                    <button type="button" class="f1-wind-card-btn" data-wind-cardinal="45">NE</button>
+                    <button type="button" class="f1-wind-card-btn" data-wind-cardinal="90">E</button>
+                    <button type="button" class="f1-wind-card-btn" data-wind-cardinal="135">SE</button>
+                    <button type="button" class="f1-wind-card-btn" data-wind-cardinal="180">S</button>
+                    <button type="button" class="f1-wind-card-btn" data-wind-cardinal="225">SO</button>
+                    <button type="button" class="f1-wind-card-btn" data-wind-cardinal="270">O</button>
+                    <button type="button" class="f1-wind-card-btn" data-wind-cardinal="315">NO</button>
+                  </div>
+                  <label class="f1-wind-evo-toggle">
+                    <input type="checkbox" data-wind-dynamic checked />
+                    <span>Raffiche &amp; evoluzione naturale in sessione</span>
+                  </label>
+                </div>
               </div>
 
               <div class="f1-quick-session-footer">
                 <button id="track-flyout-start-btn" class="f1-primary-cta" type="button">SCENDI IN PISTA ▶</button>
               </div>
             </aside>
+          </div>
+
+          <div id="f1-track-slide-controls" class="f1-track-slide-controls" aria-label="Controlli Galleria Circuito">
+            <button id="track-slide-prev-btn" class="f1-slide-arrow-btn" type="button" title="Vista precedente">‹</button>
+            <div class="f1-slide-meta">
+              <span id="track-slide-label" class="f1-slide-label">Vista dall'alto</span>
+              <div id="track-slide-dots" class="f1-slide-dots" role="tablist" aria-label="Angolazioni circuito"></div>
+            </div>
+            <button id="track-slide-next-btn" class="f1-slide-arrow-btn" type="button" title="Vista successiva">›</button>
           </div>
 
           <div class="f1-carousel-dock" aria-label="Carosello Circuiti F1 2026">
@@ -1431,6 +1613,32 @@
         </div>
       </section>
 
+      <!-- SCHERMATA 5: TELEMETRIA & CONFRONTO MULTI-GIRO -->
+      <section id="f1-screen-telemetry" aria-label="Studio Confronto Telemetrie F1">
+        <div class="f1-tel-studio-shell">
+          <div class="f1-tel-studio-header">
+            <div>
+              <div class="f1-tel-studio-kicker">TELEMETRY LAB • CONFRONTO MULTI-GIRO</div>
+              <h2 class="f1-tel-studio-title">Analisi &amp; Confronto Telemetrie</h2>
+            </div>
+            <div class="f1-tel-studio-actions">
+              <button id="tel-comp-add-library-btn" class="f1-tel-action-btn" type="button">★ Aggiungi da Libreria / Sessione</button>
+              <button id="tel-comp-add-top20-btn" class="f1-tel-action-btn" type="button">🌍 Aggiungi da Top 20</button>
+              <button id="tel-comp-import-file-btn" class="f1-tel-action-btn is-primary" type="button">⬆ Importa File (.f1tel.json)</button>
+              <button id="tel-comp-clear-btn" class="f1-tel-action-btn is-danger" type="button" title="Rimuovi tutte le telemetrie caricate">Svuota</button>
+              <input id="tel-comp-file-input" type="file" accept="application/json,.json,.f1tel.json" multiple style="display: none;" />
+            </div>
+          </div>
+
+          <div id="tel-comp-dropzone" class="f1-tel-slots-bar" aria-label="Telemetrie caricate nel confronto">
+            <div id="tel-comp-slots-list" class="f1-tel-slots-list"></div>
+            <div class="f1-tel-drop-hint">Trascina qui uno o più file <code>.f1tel.json</code> per confrontarli istantaneamente</div>
+          </div>
+
+          <div id="telemetry-comparator-mount" class="f1-tel-studio-mount"></div>
+        </div>
+      </section>
+
     </div>
 
     <div id="f1-key-hints-bar" aria-label="Suggerimenti comandi"></div>
@@ -1461,6 +1669,57 @@
           <div id="career-stats-summary" class="career-stats-line">
             Gare: 0 • Vittorie: 0 • Podi: 0 • Pole: 0 • Punti: 0
           </div>
+          <div class="f1-cloud-card" id="cloud-auth-panel">
+            <div class="f1-cloud-card-head">
+              <div>
+                <div class="menu-section-label" style="margin: 0;">Account Cloud Multi-PC</div>
+                <div id="cloud-status-line" class="f1-cloud-status-line">Modalità Locale (accedi per sincronizzare tra PC diversi)</div>
+              </div>
+              <span id="cloud-mode-badge" class="f1-cloud-mode-badge">LOCALE</span>
+            </div>
+
+            <div id="cloud-signed-out-box" class="f1-cloud-form">
+              <div class="f1-cloud-auth-tabs" role="tablist">
+                <button type="button" class="f1-cloud-tab-btn is-active" role="tab" aria-selected="true" data-cloud-auth-tab="login">Accedi (Altro PC)</button>
+                <button type="button" class="f1-cloud-tab-btn" role="tab" aria-selected="false" data-cloud-auth-tab="register">Registrati</button>
+              </div>
+              <div class="f1-cloud-fields">
+                <input id="cloud-username-input" type="text" maxlength="24" placeholder="Username (es. matteo_f1)" autocomplete="username" />
+                <input id="cloud-password-input" type="password" maxlength="64" placeholder="Password (min. 4-6 caratteri)" autocomplete="current-password" />
+              </div>
+              <div id="cloud-auth-error" class="f1-cloud-error" style="display: none;"></div>
+              <div class="f1-cloud-btn-row">
+                <button id="cloud-auth-submit-btn" type="button" class="f1-primary-cta" style="padding: 8px 14px; font-size: 13px;">ACCEDI AL TUO ACCOUNT ▶</button>
+              </div>
+            </div>
+
+            <div id="cloud-signed-in-box" class="f1-cloud-signed-in" style="display: none;">
+              <div class="f1-cloud-user-summary">
+                <span>Connesso come <strong id="cloud-signed-username">@pilota</strong></span>
+                <span id="cloud-last-sync-label" class="f1-cloud-sync-time">Sincronizzato</span>
+              </div>
+              <div class="f1-cloud-btn-row">
+                <button id="cloud-sync-now-btn" type="button" class="career-sec-btn">☁ Sincronizza Ora</button>
+                <button id="cloud-logout-btn" type="button" class="career-sec-btn is-danger">Esci / Cambia Account</button>
+              </div>
+            </div>
+
+            <details class="f1-cloud-config-details">
+              <summary>⚙ Configurazione Server Cloud (Supabase)</summary>
+              <div class="f1-cloud-config-body">
+                <div class="f1-cloud-config-note">
+                  Senza chiavi Supabase il gioco usa un database multi-account locale. Per sincronizzare tra <strong>computer diversi online</strong>, incolla URL e Anon Key del tuo progetto Supabase (vedi <code>docs/SUPABASE_SETUP.md</code>).
+                </div>
+                <input id="supabase-url-input" type="url" placeholder="https://xxxx.supabase.co" />
+                <input id="supabase-key-input" type="password" placeholder="Supabase anon public key..." />
+                <div class="f1-cloud-btn-row">
+                  <button id="supabase-save-cfg-btn" type="button" class="career-sec-btn">Salva &amp; Connetti</button>
+                  <button id="supabase-clear-cfg-btn" type="button" class="career-sec-btn">Usa Fallback Locale</button>
+                </div>
+              </div>
+            </details>
+          </div>
+
           <div class="f1-account-mgr-box">
             <div class="menu-section-label" style="margin-top: 4px;">Cambia o Crea Account Personale (Tempi &amp; Carriera Isolati)</div>
             <div class="f1-account-switch-row">
@@ -1681,6 +1940,47 @@
               Valido per Sessione Rapida, Prove Libere e Multiplayer. In modalità Carriera il meteo viene sorteggiato automaticamente a ogni GP (Opzione A).
             </div>
           </div>
+
+          <div class="menu-section f1-wind-control-box" data-wind-box="settings">
+            <div class="f1-wind-box-head">
+              <div class="menu-section-label" style="margin:0;">Vento &amp; Esposizione Circuito</div>
+              <span class="f1-wind-live-pill" data-wind-summary-text>OFF • 270° O</span>
+            </div>
+            <div class="menu-btn-group f1-wind-preset-group">
+              <button type="button" class="menu-choice-btn is-selected" data-wind-preset="off">Assente (0)</button>
+              <button type="button" class="menu-choice-btn" data-wind-preset="light">Leggero (15)</button>
+              <button type="button" class="menu-choice-btn" data-wind-preset="moderate">Moderato (30)</button>
+              <button type="button" class="menu-choice-btn" data-wind-preset="strong">Forte (48)</button>
+              <button type="button" class="menu-choice-btn" data-wind-preset="storm">Tempesta (70)</button>
+            </div>
+            <div class="f1-wind-dir-row">
+              <span class="f1-wind-dir-lbl">Direzione (0–360°): <strong data-wind-dir-label>270° O</strong></span>
+              <input type="range" min="0" max="359" step="1" value="270" data-wind-dir-range aria-label="Direzione Vento Impostazioni" />
+              <input type="number" min="0" max="359" step="1" value="270" data-wind-dir-num class="f1-wind-deg-input" aria-label="Gradi Vento Impostazioni" />
+            </div>
+            <div class="f1-wind-cardinals">
+              <button type="button" class="f1-wind-card-btn" data-wind-cardinal="0">N</button>
+              <button type="button" class="f1-wind-card-btn" data-wind-cardinal="45">NE</button>
+              <button type="button" class="f1-wind-card-btn" data-wind-cardinal="90">E</button>
+              <button type="button" class="f1-wind-card-btn" data-wind-cardinal="135">SE</button>
+              <button type="button" class="f1-wind-card-btn" data-wind-cardinal="180">S</button>
+              <button type="button" class="f1-wind-card-btn" data-wind-cardinal="225">SO</button>
+              <button type="button" class="f1-wind-card-btn" data-wind-cardinal="270">O</button>
+              <button type="button" class="f1-wind-card-btn" data-wind-cardinal="315">NO</button>
+            </div>
+            <label class="f1-wind-evo-toggle">
+              <input type="checkbox" data-wind-dynamic checked />
+              <span>Raffiche dinamiche ed evoluzione naturale in sessione</span>
+            </label>
+            <div class="f1-lobby-wind-map-wrap" data-wind-map-wrap="settings">
+              <canvas class="f1-lobby-wind-map-canvas" data-wind-map-canvas="settings" width="280" height="176"></canvas>
+              <div class="wind-map-legend" aria-hidden="true">
+                <span><i style="background:#22c55e;"></i>Riparato</span>
+                <span><i style="background:#facc15;"></i>Impatto Aero</span>
+                <span><i style="background:#ef4444;"></i>Raffiche Critiche</span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
       <div class="f1-modal-footer">
@@ -1734,6 +2034,46 @@
           <select id="mp-track-select"></select>
           <div class="menu-section-label">Cielo &amp; Meteo Weekend Online</div>
           <select id="mp-sky-select" aria-label="Cielo e Meteo Weekend Online"></select>
+          <div class="f1-wind-control-box" data-wind-box="mp" style="margin-top:8px;">
+            <div class="f1-wind-box-head">
+              <div class="menu-section-label" style="margin:0;">Vento Weekend Online (0–360°)</div>
+              <button type="button" class="f1-wind-map-peek-btn" data-wind-map-toggle="mp" aria-expanded="false">🗺 Mappa Vento</button>
+            </div>
+            <div class="menu-btn-group f1-wind-preset-group">
+              <button type="button" class="menu-choice-btn is-selected" data-wind-preset="off">OFF</button>
+              <button type="button" class="menu-choice-btn" data-wind-preset="light">15</button>
+              <button type="button" class="menu-choice-btn" data-wind-preset="moderate">30</button>
+              <button type="button" class="menu-choice-btn" data-wind-preset="strong">48</button>
+              <button type="button" class="menu-choice-btn" data-wind-preset="storm">70</button>
+            </div>
+            <div class="f1-wind-dir-row">
+              <span class="f1-wind-dir-lbl">Dir: <strong data-wind-dir-label>270° O</strong></span>
+              <input type="range" min="0" max="359" step="1" value="270" data-wind-dir-range aria-label="Direzione Vento Online" />
+              <input type="number" min="0" max="359" step="1" value="270" data-wind-dir-num class="f1-wind-deg-input" aria-label="Gradi Vento Online" />
+            </div>
+            <div class="f1-wind-cardinals">
+              <button type="button" class="f1-wind-card-btn" data-wind-cardinal="0">N</button>
+              <button type="button" class="f1-wind-card-btn" data-wind-cardinal="45">NE</button>
+              <button type="button" class="f1-wind-card-btn" data-wind-cardinal="90">E</button>
+              <button type="button" class="f1-wind-card-btn" data-wind-cardinal="135">SE</button>
+              <button type="button" class="f1-wind-card-btn" data-wind-cardinal="180">S</button>
+              <button type="button" class="f1-wind-card-btn" data-wind-cardinal="225">SO</button>
+              <button type="button" class="f1-wind-card-btn" data-wind-cardinal="270">O</button>
+              <button type="button" class="f1-wind-card-btn" data-wind-cardinal="315">NO</button>
+            </div>
+            <label class="f1-wind-evo-toggle">
+              <input type="checkbox" data-wind-dynamic checked />
+              <span>Raffiche &amp; evoluzione naturale</span>
+            </label>
+            <div class="f1-lobby-wind-map-wrap" data-wind-map-wrap="mp" style="display:none;">
+              <canvas class="f1-lobby-wind-map-canvas" data-wind-map-canvas="mp" width="260" height="168"></canvas>
+              <div class="wind-map-legend" aria-hidden="true">
+                <span><i style="background:#22c55e;"></i>Riparato</span>
+                <span><i style="background:#facc15;"></i>Aero</span>
+                <span><i style="background:#ef4444;"></i>Critico</span>
+              </div>
+            </div>
+          </div>
           <div class="menu-section-label">Formato Weekend Online</div>
           <div class="menu-btn-group">
             <button type="button" class="menu-choice-btn is-selected" data-mp-format="qualifying">Qualifiche Q1–Q3 + Gara</button>
@@ -1895,27 +2235,137 @@
     </div>
   </div>
 
-  <!-- Modale Primo Accesso: Creazione Account Personale Isolato -->
+  <!-- Modale Primo Accesso: Creazione o Login Account Cloud Multi-PC -->
   <div id="account-onboarding-modal" class="f1-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="onboarding-modal-title" aria-hidden="true">
     <div class="f1-modal-dialog f1-modal-dialog--compact">
       <div class="f1-modal-header">
-        <span id="onboarding-modal-title" class="f1-modal-title">Account Personale F1 2026</span>
+        <span id="onboarding-modal-title" class="f1-modal-title">Account F1 2026 Multi-PC</span>
       </div>
       <div class="f1-modal-body" style="gap: 12px;">
         <div class="menu-desc-box">
-          Benvenuto! Crea il tuo <strong>profilo pilota personale</strong>: tutti i miglior tempi sul giro, record pista, trofei, carriera e statistiche saranno salvati esclusivamente per te su questo dispositivo.
+          Crea il tuo <strong>account personale</strong> o accedi da un altro computer con <strong>Username e Password</strong> per sincronizzare Carriera, Trofei, Record Pista, Telemetrie e partecipare alla Classifica Mondiale Top 20.
         </div>
-        <div class="menu-section">
-          <div class="menu-section-label">Il tuo Nome Pilota</div>
+        <div class="f1-cloud-auth-tabs" role="tablist">
+          <button type="button" class="f1-cloud-tab-btn is-active" role="tab" aria-selected="true" data-onboarding-tab="register">Nuovo Account</button>
+          <button type="button" class="f1-cloud-tab-btn" role="tab" aria-selected="false" data-onboarding-tab="login">Accedi (Altro PC)</button>
+        </div>
+        <div class="menu-section" id="onboarding-name-row">
+          <div class="menu-section-label">Nome Pilota in Pista</div>
           <div style="display: flex; gap: 8px; align-items: center;">
             <input id="onboarding-player-name" type="text" maxlength="24" placeholder="Es. Matteo Rossi" value="" style="flex: 1;" />
             <span id="onboarding-code-preview" class="f1-onboarding-code-pill">PIL</span>
           </div>
         </div>
+        <div class="menu-section">
+          <div class="menu-section-label">Credenziali Multi-PC (opzionali per ospite)</div>
+          <div class="f1-cloud-fields">
+            <input id="onboarding-username" type="text" maxlength="24" placeholder="Username (es. matteo_f1)" autocomplete="username" />
+            <input id="onboarding-password" type="password" maxlength="64" placeholder="Password (min. 4-6 caratteri)" autocomplete="new-password" />
+          </div>
+          <div id="onboarding-error" class="f1-cloud-error" style="display: none;"></div>
+        </div>
       </div>
       <div class="f1-modal-footer">
-        <button id="onboarding-skip-btn" type="button" class="career-sec-btn">Continua come Pilota F1</button>
+        <button id="onboarding-skip-btn" type="button" class="career-sec-btn">Continua come Ospite</button>
         <button id="onboarding-submit-btn" type="button" class="f1-primary-cta" style="width: auto; padding: 9px 18px; font-size: 14px;" data-modal-primary>CREA IL MIO ACCOUNT ▶</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modale Giri & Telemetria della Sessione (Pausa & Fine Sessione) -->
+  <div id="session-telemetry-modal" class="f1-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="session-tel-modal-title" aria-hidden="true">
+    <div class="f1-modal-dialog f1-modal-dialog--telemetry">
+      <div class="f1-modal-header">
+        <div>
+          <span id="session-tel-modal-title" class="f1-modal-title">Giri &amp; Telemetria Sessione</span>
+          <span id="session-tel-subtitle" class="f1-tel-modal-sub">Seleziona un giro per analizzare e scaricare la telemetria</span>
+        </div>
+        <button id="session-tel-close-btn" class="f1-modal-close-btn" type="button" data-modal-close title="Chiudi (Esc)" aria-label="Chiudi">✕</button>
+      </div>
+      <div class="f1-modal-body f1-tel-session-body">
+        <aside class="f1-tel-lap-sidebar">
+          <div class="f1-tel-sidebar-head">
+            <span>GIRI COMPLETATI</span>
+            <span id="session-tel-lap-count" class="f1-tab-count-pill">0</span>
+          </div>
+          <div id="session-tel-lap-list" class="f1-tel-lap-list">
+            <div class="f1-wr-empty">Completa almeno un giro cronometrato in questa sessione per vedere la telemetria.</div>
+          </div>
+        </aside>
+        <div class="f1-tel-detail-pane">
+          <div id="session-tel-actionbar" class="f1-tel-detail-actionbar" style="display: none;">
+            <div id="session-tel-selected-meta" class="f1-tel-selected-meta"></div>
+            <div class="f1-tel-detail-btns">
+              <button id="session-tel-download-json-btn" class="f1-tel-action-btn is-primary" type="button">⬇ Scarica (.f1tel.json)</button>
+              <button id="session-tel-download-csv-btn" class="f1-tel-action-btn" type="button">⬇ CSV Excel</button>
+              <button id="session-tel-save-lib-btn" class="f1-tel-action-btn" type="button">★ Salva in Libreria</button>
+              <button id="session-tel-open-comp-btn" class="f1-tel-action-btn" type="button">⇄ Confronta</button>
+            </div>
+          </div>
+          <div id="session-telemetry-chart-mount" class="f1-tel-modal-chart-mount"></div>
+        </div>
+      </div>
+      <div class="f1-modal-footer">
+        <div class="f1-modal-hints">
+          <span><kbd data-key-role="back">Esc</kbd>Chiudi</span>
+        </div>
+        <button type="button" class="f1-modal-action-sec" data-modal-close>Chiudi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modale Ispezione & Confronto Telemetria dalla Classifica Mondiale Top 20 -->
+  <div id="global-lap-telemetry-modal" class="f1-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="global-tel-modal-title" aria-hidden="true">
+    <div class="f1-modal-dialog f1-modal-dialog--telemetry">
+      <div class="f1-modal-header">
+        <div>
+          <span id="global-tel-modal-title" class="f1-modal-title">Telemetria Classifica Mondiale</span>
+          <span id="global-tel-subtitle" class="f1-tel-modal-sub"></span>
+        </div>
+        <button id="global-tel-close-btn" class="f1-modal-close-btn" type="button" data-modal-close title="Chiudi (Esc)" aria-label="Chiudi">✕</button>
+      </div>
+      <div class="f1-modal-body" style="gap: 10px;">
+        <div class="f1-tel-detail-actionbar">
+          <div class="f1-tel-compare-picker-row">
+            <label for="global-tel-my-select">Confronta con mia telemetria:</label>
+            <select id="global-tel-my-select">
+              <option value="">— Solo giro selezionato —</option>
+            </select>
+            <button id="global-tel-upload-btn" class="f1-tel-action-btn" type="button">⬆ Carica file (.f1tel.json)</button>
+            <input id="global-tel-upload-input" type="file" accept="application/json,.json,.f1tel.json" style="display: none;" />
+          </div>
+          <div class="f1-tel-detail-btns">
+            <button id="global-tel-download-btn" class="f1-tel-action-btn" type="button">⬇ Scarica (.f1tel.json)</button>
+            <button id="global-tel-open-studio-btn" class="f1-tel-action-btn is-primary" type="button">⇄ Apri in TELEMETRIA (2+ giri)</button>
+          </div>
+        </div>
+        <div id="global-telemetry-chart-mount" class="f1-tel-modal-chart-mount"></div>
+      </div>
+      <div class="f1-modal-footer">
+        <div class="f1-modal-hints">
+          <span><kbd data-key-role="back">Esc</kbd>Chiudi</span>
+        </div>
+        <button type="button" class="f1-modal-action-sec" data-modal-close>Chiudi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modale Selettore Telemetria per lo Studio Confronto (Libreria / Sessione / Top 20) -->
+  <div id="telemetry-picker-modal" class="f1-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="tel-picker-modal-title" aria-hidden="true">
+    <div class="f1-modal-dialog f1-modal-dialog--wide">
+      <div class="f1-modal-header">
+        <span id="tel-picker-modal-title" class="f1-modal-title">Aggiungi Telemetria al Confronto</span>
+        <button type="button" class="f1-modal-close-btn" data-modal-close title="Chiudi (Esc)" aria-label="Chiudi">✕</button>
+      </div>
+      <div class="f1-modal-body" style="gap: 10px;">
+        <div class="f1-tel-picker-controls">
+          <select id="tel-picker-track-filter" aria-label="Filtra per circuito"></select>
+          <span id="tel-picker-hint" class="f1-tel-modal-sub">Clicca un giro per aggiungerlo al grafico di confronto</span>
+        </div>
+        <div id="tel-picker-list" class="f1-wr-list" style="max-height: 400px;"></div>
+      </div>
+      <div class="f1-modal-footer">
+        <button type="button" class="f1-modal-action-sec" data-modal-close>Chiudi</button>
       </div>
     </div>
   </div>

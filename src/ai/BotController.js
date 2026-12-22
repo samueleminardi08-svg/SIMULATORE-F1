@@ -386,15 +386,26 @@ export function computeBotInput(botCar, worldState) {
   const isRain = weatherProps.id === 'rain' && rainPhysicsEnabled;
   const { totalLength, halfTrackWidth, isStreet } = trackSurface;
 
-  const query = queryTrackSurfaceInto(
-    trackSurface,
-    botCar.x,
-    botCar.z,
-    botCar.trackSampleIndex,
-    botCar._cachedTrackQuery || (botCar._cachedTrackQuery = {}),
-    null,
-    botCar.y ?? null
-  );
+  const cachedQ = botCar._cachedTrackQuery;
+  const query =
+    cachedQ &&
+    cachedQ._trackRef === trackSurface &&
+    cachedQ._qx === botCar.x &&
+    cachedQ._qz === botCar.z &&
+    Number.isFinite(cachedQ.arcDistance)
+      ? cachedQ
+      : queryTrackSurfaceInto(
+          trackSurface,
+          botCar.x,
+          botCar.z,
+          botCar.trackSampleIndex,
+          botCar._cachedTrackQuery || (botCar._cachedTrackQuery = {}),
+          null,
+          botCar.y ?? null
+        );
+  query._trackRef = trackSurface;
+  query._qx = botCar.x;
+  query._qz = botCar.z;
   botCar.trackSampleIndex = query.sampleIndex;
   const myDist = query.arcDistance;
   const localHalfWidth = query.halfTrackWidth ?? halfTrackWidth;
@@ -570,7 +581,7 @@ export function computeBotInput(botCar, worldState) {
 
   // --- LAYER 2a: Lettura Racing Line Ideale + Scansione Radar 360° leggera (zero allocazioni GC) ---
   const rlNow = sampleRacingLineAtArcDistance(trackSurface, myDist, _rlNow);
-  const laneLimit = Math.max(1.15, Math.min(rlNow.maxLat, localHalfWidth - (isStreet ? 1.55 : 1.48)));
+  const laneLimit = Math.max(1.15, Math.min(rlNow.maxLat, localHalfWidth - (isStreet ? 1.55 : 1.30)));
 
   const apexPrecision = profile.apexPrecision ?? profile.corneringConsistency ?? 0.85;
   const consistency = profile.consistency ?? profile.corneringConsistency ?? 0.85;
@@ -699,28 +710,32 @@ export function computeBotInput(botCar, worldState) {
     hasSideBySide
   );
 
-  // --- LAYER 3 (preparazione): Ritmo personalizzato + Profilo Velocità ---
+  // --- LAYER 3 (preparazione): Ritmo personalizzato + Profilo Velocità al limite fisico reale ---
   const rawSkill = botCar.skillFactor ?? 0.96;
   const skillNorm = clamp((rawSkill - 0.91) / 0.08, 0, 1);
-  const teamDriverScale = 0.978 + 0.032 * skillNorm; // ~0.978 backmarker .. ~1.010 top team
-  const aiPaceCurve = 0.82 + 0.195 * clamp((botPace - 0.75) / 0.25, 0, 1.25); // 75%->0.82, 94%->0.968, 100%->1.015, 105%->1.054
-  const straightPace = 0.955 + 0.045 * clamp((botPace - 0.75) / 0.30, 0, 1);
-  const rainCornerScale = isRain ? 0.80 + 0.11 * profile.rainMastery : 1.0;
-  const rainBrakeScale = isRain ? 0.72 + 0.10 * profile.rainMastery : 1.0;
-  const rainStraightScale = isRain ? 0.93 + 0.04 * profile.rainMastery : 1.0;
+  const teamDriverScale = 0.986 + 0.022 * skillNorm; // ~0.986 backmarker .. ~1.008 top team
+  const aiPaceCurve = 0.80 + 0.215 * clamp((botPace - 0.75) / 0.25, 0, 1.25); // 75%->0.80, 85%->0.886, 94%->0.963, 100%->1.015, 105%->1.058
+  const straightPace = 0.965 + 0.038 * clamp((botPace - 0.75) / 0.25, 0, 1.15);
+  const rainCornerScale = isRain ? 0.82 + 0.11 * profile.rainMastery : 1.0;
+  const rainBrakeScale = isRain ? 0.74 + 0.10 * profile.rainMastery : 1.0;
+  const rainStraightScale = isRain ? 0.94 + 0.04 * profile.rainMastery : 1.0;
   const tireGrip = botCar.aeroTire?.tireGripFactor ?? 1.0;
+  const windHeadMs = botCar.windTelemetry?.active ? (botCar.windTelemetry.headwindMs ?? 0) : 0;
+  const windCrossAbs = botCar.windTelemetry?.active ? Math.abs(botCar.windTelemetry.crosswindMs ?? 0) : 0;
+  const windBrakeAdapt = 1.0 + clamp(windHeadMs * 0.008 - windCrossAbs * 0.004, -0.10, 0.08);
+  const windCornerAdapt = 1.0 + clamp(windHeadMs * 0.004 - windCrossAbs * 0.0045, -0.07, 0.04);
 
   // Piccola variabilità di passo giro su giro inversamente proporzionale a `consistency`
   const lapNum = botCar.timing?.completedLaps ?? 0;
   const lapConsistencyBias =
     (deterministicHash01(botCar.driverId || botCar.id, lapNum * 53 + 11) - 0.5) *
-    0.010 *
+    0.008 *
     (1.0 - consistency);
 
   const paceScale = aiPaceCurve * teamDriverScale;
   const maxStraightSpeed =
     93.5 *
-    (0.988 + 0.012 * skillNorm) *
+    (0.992 + 0.010 * skillNorm) *
     straightPace *
     rainStraightScale *
     (1.0 + lapConsistencyBias + (botCar.botMistakeSpeedBias ?? 0));
@@ -728,16 +743,18 @@ export function computeBotInput(botCar, worldState) {
   const cornerSpeedScale =
     paceScale *
     rainCornerScale *
-    Math.sqrt(clamp(tireGrip, 0.76, 1.05)) *
-    (0.992 + 0.020 * apexPrecision) *
+    windCornerAdapt *
+    Math.sqrt(clamp(tireGrip, 0.76, 1.08)) *
+    (0.994 + 0.016 * apexPrecision) *
     (1.0 + lapConsistencyBias + (botCar.botMistakeSpeedBias ?? 0));
 
   const effectiveBrakeDecel =
-    (isStreet ? 28.0 : 31.5) *
+    (isStreet ? 31.2 : 35.4) *
     rainBrakeScale *
-    clamp(tireGrip, 0.76, 1.05) *
-    (0.94 + 0.08 * profile.brakingSkill) *
-    (0.93 + 0.07 * aiPaceCurve) *
+    windBrakeAdapt *
+    clamp(tireGrip, 0.76, 1.08) *
+    (0.95 + 0.07 * profile.brakingSkill) *
+    (0.92 + 0.08 * aiPaceCurve) *
     (1.0 - (botCar.botMistakeBrakePenalty ?? 0));
 
   // Profilo velocità ideale: integra la curva globale baseSpeed (1600 campioni) + 10 checkpoint dinamici
@@ -747,8 +764,8 @@ export function computeBotInput(botCar, worldState) {
   for (let c = 0; c < BRAKE_CHECK_DISTANCES.length; c++) {
     const distM = BRAKE_CHECK_DISTANCES[c];
     const pt = sampleRacingLineAtArcDistance(trackSurface, myDist + distM, _rlAhead);
-    const vCornerCap = clamp(pt.baseSpeed * cornerSpeedScale, 9.5, maxStraightSpeed);
-    const brakeDistAvail = Math.max(0, distM - 3.0);
+    const vCornerCap = clamp(pt.baseSpeed * cornerSpeedScale, 6.5, maxStraightSpeed);
+    const brakeDistAvail = Math.max(0, distM - 2.3);
     const vAllowed = Math.sqrt(vCornerCap * vCornerCap + 2.0 * effectiveBrakeDecel * brakeDistAvail);
     if (vAllowed < targetSpeed) {
       targetSpeed = vAllowed;
@@ -1036,12 +1053,12 @@ export function computeBotInput(botCar, worldState) {
 
   // --- LAYER 3: Controllo Pure-Pursuit su Racing Line + Damping Imbardata + Frenata Modulata ---
   const curvLookScale = clamp(1.0 - nearCurvature * 26.0, 0.42, 1.0);
-  const lookaheadMeters = clamp((10.5 + currentSpeed * 0.30) * curvLookScale, 7.5, 36.0);
+  const lookaheadMeters = clamp((9.8 + currentSpeed * 0.28) * curvLookScale, 7.2, 34.5);
   const targetSample = sampleRacingLineAtArcDistance(trackSurface, myDist + lookaheadMeters, _rlLook);
 
   // Applica l'offset tattico relativo rispetto alla racing line locale sul punto di lookahead
   const tacticalShift = botCar.tacticalShift;
-  const lookMaxLat = Math.max(1.15, Math.min(targetSample.maxLat, targetSample.halfWidth - (isStreet ? 1.55 : 1.48)));
+  const lookMaxLat = Math.max(1.15, Math.min(targetSample.maxLat, targetSample.halfWidth - (isStreet ? 1.55 : 1.30)));
   const targetIdealAtLook =
     startIdealBlend * targetSample.lateralOffset + (1.0 - startIdealBlend) * gridHoldLat;
   const finalLookLat = clamp(targetIdealAtLook + tacticalShift, -lookMaxLat, lookMaxLat);
@@ -1055,16 +1072,16 @@ export function computeBotInput(botCar, worldState) {
   const tangentHeading = Math.atan2(query.tx, query.tz);
   const tangentError = normalizeAngle(tangentHeading - botCar.heading);
 
-  const kp = 1.62 + currentSpeed * 0.021;
-  const kdYaw = 0.23 + currentSpeed * 0.0024;
+  const kp = 1.72 + currentSpeed * 0.022;
+  const kdYaw = 0.22 + currentSpeed * 0.0023;
   const rawSteer = clamp(
-    headingError * kp + tangentError * 0.30 - (botCar.yawRate ?? 0) * kdYaw,
+    headingError * kp + tangentError * 0.29 - (botCar.yawRate ?? 0) * kdYaw,
     -1,
     1
   );
 
   const prevSteer = botCar.prevSteerInput ?? 0;
-  const maxSteerStep = nearCurvature > 0.012 ? 0.16 : 0.115;
+  const maxSteerStep = nearCurvature > 0.012 ? 0.19 : 0.14;
   const limitedSteer = clamp(
     prevSteer + clamp(rawSteer - prevSteer, -maxSteerStep, maxSteerStep),
     -1,
@@ -1073,31 +1090,32 @@ export function computeBotInput(botCar, worldState) {
   const analogSteer = Math.abs(limitedSteer) < 0.007 ? 0 : limitedSteer;
   botCar.prevSteerInput = analogSteer;
 
-  // Controllo acceleratore / freno analogico stile F1 (threshold + trail braking anti-lockup)
+  // Controllo acceleratore / freno analogico stile F1 (threshold proattivo anti-lockup su picco Pacejka)
   const speedExcess = botCar.forwardSpeed - targetSpeed;
-  const brakeThreshold = 0.45 + (1.0 - profile.brakingSkill) * 0.45;
+  const brakeThreshold = 0.30 + (1.0 - profile.brakingSkill) * 0.32;
   const steerAbs = Math.abs(analogSteer);
+  const slipFl = botCar.aeroTire?.wheelSlipRatio?.fl ?? 0;
+  const slipFr = botCar.aeroTire?.wheelSlipRatio?.fr ?? 0;
+  const maxFrontSlip = Math.max(slipFl, slipFr);
 
   let analogBrake = 0;
   let analogThrottle = 0;
   if (speedExcess > brakeThreshold) {
-    // Trail braking: riduce pressione freno all'aumentare dell'angolo sterzo per evitare bloccaggi
-    const maxSafeBrake = clamp(
-      (isRain ? 0.76 : 0.90) + (profile.brakingSkill - 0.85) * 0.22 - steerAbs * 0.32,
-      0.42,
-      0.92
-    );
-    const demand = clamp(0.40 + (speedExcess - brakeThreshold) * 0.18, 0.40, 1.0);
+    // Threshold braking proattivo: resta sul picco Pacejka (~0.15 slip) azzerando i bloccaggi in staccata
+    const baseCap = (isRain ? 0.76 : 0.88) + (profile.brakingSkill - 0.85) * 0.10 - steerAbs * 0.34;
+    const slipMod = maxFrontSlip > 0.14 ? clamp(1.0 - (maxFrontSlip - 0.14) * 2.1, 0.40, 1.0) : 1.0;
+    const maxSafeBrake = clamp(baseCap * slipMod, 0.38, 0.90);
+    const demand = clamp(0.46 + (speedExcess - brakeThreshold) * 0.22, 0.46, 1.0);
     analogBrake = Math.min(demand, maxSafeBrake);
     if (botCar.aeroTire?.wheelLockup) {
-      analogBrake *= 0.45;
+      analogBrake *= 0.38;
     }
-  } else if (botCar.forwardSpeed < targetSpeed + 0.25) {
+  } else if (botCar.forwardSpeed < targetSpeed + 0.12) {
+    // Pieno gas fino al punto di staccata, modulando dolcemente quando si è al limite del target in curva/tornante
     const deficit = targetSpeed - botCar.forwardSpeed;
-    analogThrottle = deficit > 0.6 ? 1.0 : clamp(0.65 + deficit * 0.58, 0.45, 1.0);
-    // Riduce leggermente il gas in uscita di curva molto stretta su bagnato
+    analogThrottle = deficit > 0.25 ? 1.0 : clamp(0.68 + deficit * 1.25, 0.0, 1.0);
     if (isRain && steerAbs > 0.55 && currentSpeed < 35.0) {
-      analogThrottle *= 0.78 + 0.18 * profile.rainMastery;
+      analogThrottle *= 0.80 + 0.18 * profile.rainMastery;
     }
   }
 

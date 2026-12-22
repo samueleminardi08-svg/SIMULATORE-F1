@@ -17,10 +17,11 @@ import {
   ToneMappingMode,
   VignetteEffect,
 } from 'postprocessing';
-import { buildTrackMeshGroup } from '../tracks/TrackBuilder.js';
+import { buildTrackMeshGroup, buildTrackPreviewMeshGroup } from '../tracks/TrackBuilder.js';
 import { getTrackBiomeConfig } from '../tracks/TrackBiomes.js';
 import { TrackFloodlights } from '../tracks/TrackFloodlights.js';
 import { createF1CarMesh } from '../cars/CarModel3D.js';
+import { getDefaultModelForTeam, loadSavedTeamModelVariants } from '../config/classic_cars_data.js';
 import { assetManager3D } from './AssetManager3D.js';
 import { CameraController } from './CameraController.js';
 import { GarageScene3D } from './GarageScene3D.js';
@@ -1666,7 +1667,7 @@ export class SceneManager {
 
     this.garageScene.group.visible = this.isGarageMode && !isTrackPreview && !isTrophiesMode;
     this.trophyMuseumScene.group.visible = isTrophiesMode;
-    this.trackGroup.visible = !this.isGarageMode || isTrackPreview;
+    this.trackGroup.visible = !this.isGarageMode;
 
     if (appearance) {
       this.garageScene.updateAppearance(appearance);
@@ -1798,41 +1799,119 @@ export class SceneManager {
     this.garageScene.resetOrbit();
   }
 
+  _disposeTrackGroupResources(groupToDispose) {
+    if (!groupToDispose) return;
+    const disposed = new Set();
+    groupToDispose.traverse((obj) => {
+      if (obj.geometry && !disposed.has(obj.geometry)) {
+        disposed.add(obj.geometry);
+        obj.geometry.dispose();
+      }
+      const mats = Array.isArray(obj.material)
+        ? obj.material
+        : obj.material
+          ? [obj.material]
+          : [];
+      for (const mat of mats) {
+        for (const texKey of ['map', 'normalMap', 'roughnessMap', 'alphaMap', 'emissiveMap']) {
+          if (mat[texKey] && !mat[texKey].userData?.sharedCache && !disposed.has(mat[texKey])) {
+            disposed.add(mat[texKey]);
+            mat[texKey].dispose();
+          }
+        }
+        if (!disposed.has(mat)) {
+          disposed.add(mat);
+          mat.dispose();
+        }
+      }
+    });
+  }
+
+  /**
+   * Anteprima 3D istantanea (<25 ms, <1 ms da cache LRU) per lo scorrimento in Track Select.
+   * Non costruisce alberi, edifici, tribune o texture PBR pesanti finché non si avvia la sessione.
+   */
+  setTrackPreview(trackData, options = {}) {
+    if (!trackData) return;
+    if (this.trackData?.id === trackData.id && this.trackGroup) {
+      return;
+    }
+
+    if (!this._trackPreviewCache) {
+      this._trackPreviewCache = new Map();
+    }
+
+    if (this.trackGroup) {
+      if (this._isTrackPreview) {
+        this.scene.remove(this.trackGroup);
+      } else {
+        this._disposeTrackPbr?.();
+        this._disposeTrackPbr = null;
+        this.scene.remove(this.trackGroup);
+        this._disposeTrackGroupResources(this.trackGroup);
+      }
+    }
+
+    let builtPreview = this._trackPreviewCache.get(trackData.id);
+    if (builtPreview) {
+      // Aggiorna ordine LRU
+      this._trackPreviewCache.delete(trackData.id);
+      this._trackPreviewCache.set(trackData.id, builtPreview);
+    } else {
+      builtPreview = buildTrackPreviewMeshGroup(trackData, {
+        trackSurface: options?.trackSurface || null,
+      });
+      this._trackPreviewCache.set(trackData.id, builtPreview);
+      if (this._trackPreviewCache.size > 12) {
+        const oldestKey = this._trackPreviewCache.keys().next().value;
+        const oldestBuilt = this._trackPreviewCache.get(oldestKey);
+        this._trackPreviewCache.delete(oldestKey);
+        if (oldestBuilt?.group && oldestBuilt.group !== this.trackGroup) {
+          this._disposeTrackGroupResources(oldestBuilt.group);
+        }
+      }
+    }
+
+    this.trackData = trackData;
+    this.trackGroup = builtPreview.group;
+    this.trackSurface = builtPreview.trackSurface;
+    this.asphaltMaterial = builtPreview.asphaltMaterial;
+    this.pitAsphaltMaterial = null;
+    this.kerbMaterial = builtPreview.kerbMaterial || null;
+    this.edgeLineMaterial = builtPreview.edgeLineMaterial || null;
+    this.biomeConfig = builtPreview.biome || getTrackBiomeConfig(this.trackData);
+    this._disposeTrackPbr = null;
+    this._refreshAsphaltMask = null;
+    this._isTrackPreview = true;
+    this._hasPrevCamPos = false;
+
+    const isTrackPreview = this.isGarageMode && this._garageViewMode === 'track';
+    this.trackGroup.visible = !this.isGarageMode || isTrackPreview;
+    this.scene.add(this.trackGroup);
+    if (isTrackPreview) {
+      this._currentWeather = null;
+      this._updateWeatherVisuals(this._previewWeather || this._lastRenderedWeather || 'dry');
+      this.weatherFx?.setVisible(false);
+    }
+  }
+
   setTrack(trackData, options = {}) {
-    if (!trackData || (this.trackData?.id === trackData.id && this.trackGroup)) {
+    if (!trackData || (this.trackData?.id === trackData.id && this.trackGroup && !this._isTrackPreview)) {
       return;
     }
 
     if (this.trackGroup) {
-      this._disposeTrackPbr?.();
-      this._disposeTrackPbr = null;
-      this.scene.remove(this.trackGroup);
-      const disposed = new Set();
-      this.trackGroup.traverse((obj) => {
-        if (obj.geometry && !disposed.has(obj.geometry)) {
-          disposed.add(obj.geometry);
-          obj.geometry.dispose();
-        }
-        const mats = Array.isArray(obj.material)
-          ? obj.material
-          : obj.material
-            ? [obj.material]
-            : [];
-        for (const mat of mats) {
-          for (const texKey of ['map', 'normalMap', 'roughnessMap', 'alphaMap', 'emissiveMap']) {
-            if (mat[texKey] && !mat[texKey].userData?.sharedCache && !disposed.has(mat[texKey])) {
-              disposed.add(mat[texKey]);
-              mat[texKey].dispose();
-            }
-          }
-          if (!disposed.has(mat)) {
-            disposed.add(mat);
-            mat.dispose();
-          }
-        }
-      });
+      if (this._isTrackPreview) {
+        this.scene.remove(this.trackGroup);
+      } else {
+        this._disposeTrackPbr?.();
+        this._disposeTrackPbr = null;
+        this.scene.remove(this.trackGroup);
+        this._disposeTrackGroupResources(this.trackGroup);
+      }
     }
 
+    this._isTrackPreview = false;
     this.trackData = trackData;
     const builtTrack = buildTrackMeshGroup(this.trackData, {
       maxAnisotropy: this._maxAnisotropy,
@@ -1931,84 +2010,9 @@ export class SceneManager {
       this.pitGuide?.setVisible(false);
       this.dynamicRacingLine?.setVisible(false);
       if (this._garageViewMode === 'track') {
+        // Track Select uses full-screen in-game photo slideshow instead of rotating 3D track.
         this.garageScene.group.visible = false;
-        this.trackGroup.visible = true;
-        const b = this.trackSurface?.bounds || {
-          minX: -400,
-          maxX: 400,
-          minY: 0,
-          maxY: 10,
-          minZ: -400,
-          maxZ: 400,
-        };
-        const cx = (b.minX + b.maxX) * 0.5;
-        const cy = (b.minY + b.maxY) * 0.5;
-        const cz = (b.minZ + b.maxZ) * 0.5;
-        const span = Math.max(250, b.maxX - b.minX, b.maxZ - b.minZ);
-        const orbitRadius = Math.max(260, Math.min(920, span * 0.42));
-        const camHeight = Math.max(115, Math.min(340, span * 0.165));
-
-        this._trackOrbitAngle += renderDt * 0.08;
-        this._tmpTrackTargetPos.set(
-          cx + Math.cos(this._trackOrbitAngle) * orbitRadius,
-          cy + camHeight,
-          cz + Math.sin(this._trackOrbitAngle) * orbitRadius
-        );
-        this._tmpTrackTargetLook.set(cx, cy + 4, cz);
-        const lerpAlpha = Math.min(1, renderDt * 3.5);
-        this._trackCamPos.lerp(this._tmpTrackTargetPos, lerpAlpha);
-        this._trackCamLook.lerp(this._tmpTrackTargetLook, lerpAlpha);
-        this.menuCamera.up.set(0, 1, 0);
-        if (this.menuCamera.fov !== 60) {
-          this.menuCamera.fov = 60;
-          this.menuCamera.updateProjectionMatrix();
-        }
-        this.menuCamera.position.copy(this._trackCamPos);
-        this.menuCamera.lookAt(this._trackCamLook);
-
-        const isRainPreview =
-          (this._previewWeather || this._lastRenderedWeather || 'dry') === 'rain';
-        this._syncSunShadowProfile({
-          isOverview: true,
-          isNight: this._isNightActive,
-          isRain: isRainPreview,
-        });
-        updateSunLightDirection(this.sunLight, this._sunDir, 240);
-
-        if (this._isNightActive) {
-          this.nightSky?.update(this.menuCamera, this._nightElapsedSec);
-          if (this.moonLight && this.nightSky) {
-            const moonDir = this.nightSky.getMoonDirection();
-            this.moonLight.position.set(
-              cx + moonDir.x * 260,
-              cy + moonDir.y * 260,
-              cz + moonDir.z * 260
-            );
-            this.moonLight.target.position.set(cx, cy, cz);
-            this.moonLight.target.updateMatrixWorld();
-          }
-          const startSample = this.trackSurface?.samples?.[0];
-          this._floodlightFocusVec.set(
-            startSample ? startSample.x : cx,
-            startSample ? (startSample.y ?? 0) : cy,
-            startSample ? startSample.z : cz
-          );
-          this.floodlights?.update(this._floodlightFocusVec, 0, isRainPreview);
-        } else {
-          this.daySkyDome?.update(this.menuCamera);
-        }
-
-        if (isRainPreview || this._isRainActive) {
-          advanceAsphaltWetTime(renderDt);
-        }
-        this.trackGroup?.userData?.updateWater?.(renderDt);
-        this.trackGroup?.userData?.updatePitArchitecture?.(renderDt, {
-          worldState,
-          activeCar: null,
-          camera: this.menuCamera,
-          isNight: this._isNightActive,
-        });
-        this._renderFrame(this.menuCamera, usePresetPost, 'track', renderDt);
+        this.trackGroup.visible = false;
         return;
       }
 
@@ -2105,15 +2109,31 @@ export class SceneManager {
     const aiLod0Sq = aiLod0DistM > 0 ? aiLod0DistM * aiLod0DistM : 0;
     const aiLod1Sq = aiLod1DistM > 0 ? aiLod1DistM * aiLod1DistM : 0;
     const aiShadowSq = aiShadowDistM * aiShadowDistM;
+    if (!this._aiFrustum) {
+      this._aiFrustum = new THREE.Frustum();
+      this._aiProjScreenMat = new THREE.Matrix4();
+      this._aiBoundSphere = new THREE.Sphere(new THREE.Vector3(), 6.8);
+    }
+    this.camera.updateMatrixWorld();
+    this._aiProjScreenMat.multiplyMatrices(
+      this.camera.projectionMatrix,
+      this.camera.matrixWorldInverse
+    );
+    this._aiFrustum.setFromProjectionMatrix(this._aiProjScreenMat);
     for (const carId in carsMap) {
       const carState = carsMap[carId];
       const isPlayerCar = carId === followedCarId;
       let carModel = this.carMeshes.get(carId);
+      const desiredModelVariant =
+        isPlayerCar && getDefaultModelForTeam(carState.teamId)
+          ? (carState.modelVariant || loadSavedTeamModelVariants()[carState.teamId])
+          : null;
       if (
         carModel &&
         (carModel._teamId !== carState.teamId ||
           carModel._primaryColor !== carState.color ||
-          carModel._isPlayerCar !== isPlayerCar)
+          carModel._isPlayerCar !== isPlayerCar ||
+          (isPlayerCar && carModel._modelVariant !== desiredModelVariant))
       ) {
         carModel.dispose?.();
         this.scene.remove(carModel.root);
@@ -2123,6 +2143,7 @@ export class SceneManager {
       if (!carModel) {
         carModel = createF1CarMesh({
           teamId: carState.teamId,
+          modelVariant: desiredModelVariant,
           primaryColor: carState.color,
           accentColor: carState.secondaryColor,
           wingColor: carState.wingColor,
@@ -2132,6 +2153,7 @@ export class SceneManager {
           isPlayerCar,
         });
         carModel._teamId = carState.teamId;
+        carModel._modelVariant = desiredModelVariant;
         carModel._primaryColor = carState.color;
         carModel._driverNumber = carState.driverNumber;
         carModel._driverName = carState.driverName;
@@ -2151,6 +2173,14 @@ export class SceneManager {
         if (aiDistSq > aiCullSq) {
           carModel.root.visible = false;
           continue;
+        }
+        // Frustum culling per bot oltre 42m fuori dall'inquadratura camera (evita animazioni e draw-call inutili)
+        if (aiDistSq > 1764) {
+          this._aiBoundSphere.center.set(carState.x, (carState.y ?? 0) + 0.8, carState.z);
+          if (!this._aiFrustum.intersectsSphere(this._aiBoundSphere)) {
+            carModel.root.visible = false;
+            continue;
+          }
         }
       }
       carModel.root.visible = true;
@@ -2272,6 +2302,7 @@ export class SceneManager {
       isNight: this._isNightActive,
       fogColor: this.scene.fog?.color,
       fogDensity: this.scene.fog?.density ?? 0.0005,
+      windState: worldState.windState,
       dt: renderDt,
     });
 

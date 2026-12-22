@@ -84,7 +84,9 @@ export function computeGeometryFromOffsets(samples, N, stepLen, lateralOffset) {
     if (Math.abs(k1) > Math.abs(dominant)) dominant = k1;
     if (Math.abs(k5) > Math.abs(dominant)) dominant = k5;
     signedCurvature[i] = dominant;
-    curvature[i] = Math.max(Math.abs(k1), Math.abs(k2), Math.abs(k5));
+    // Evita picchi artificiali da micro-spezzate su curve medio-veloci ma preserva l'intera curvatura sui tornanti stretti
+    const dampedK1 = Math.abs(k1) > 0.020 ? Math.abs(k1) : Math.abs(k1) * 0.85;
+    curvature[i] = Math.max(dampedK1, Math.abs(k2), Math.abs(k5));
   }
 
   return { x, z, tx, tz, ds, curvature, signedCurvature };
@@ -96,12 +98,13 @@ export function computeGeometryFromOffsets(samples, N, stepLen, lateralOffset) {
 export function computeCornerSpeedCaps(N, curvature, isStreet = false) {
   const cornerSpeed = new Float32Array(N);
   const maxTopSpeed = 93.5; // ~336.6 km/h (gearTopSpeeds[8])
-  const maxEffSteer = CAR_PHYSICS_CONFIG.maxSteerAngle * 0.92;
+  const maxEffSteer = CAR_PHYSICS_CONFIG.maxSteerAngle * 0.95;
   const wheelbase = CAR_PHYSICS_CONFIG.wheelbase;
   const steerScale = CAR_PHYSICS_CONFIG.highSpeedSteerScale;
   const steerExp = CAR_PHYSICS_CONFIG.highSpeedSteerExponent;
 
-  const baseLatAccel = isStreet ? 32.0 : 36.2;
+  // Allineato al limite fisico effettivo di CarPhysics.js (maxYawByGrip = 0.94 * 40.5 = 38.07 m/s² + aero v²)
+  const baseLatAccel = isStreet ? 34.8 : 37.8;
   for (let i = 0; i < N; i++) {
     const k = curvature[i];
     if (k < 0.0007) {
@@ -114,15 +117,20 @@ export function computeCornerSpeedCaps(N, curvature, isStreet = false) {
     const aeroLatAccel = baseLatAccel * (1.0 + 0.48 * v0Ratio * v0Ratio);
     const vGrip = Math.sqrt(aeroLatAccel / k);
 
-    const reqSteer = Math.atan(k * wheelbase) * 1.18;
+    // Sui tornanti stretti (k > 0.020, es. Loews Monaco / La Source Spa) serve margine sterzo completo;
+    // sulle curve medio-veloci si sfrutta il limite fisico pieno per massimizzare il tempo sul giro.
+    const hairpinBlend = clamp((k - 0.016) / 0.018, 0, 1);
+    const baseMargin = isStreet ? 1.10 : 1.05;
+    const steerMargin = baseMargin + hairpinBlend * (isStreet ? 0.14 : 0.13);
+    const reqSteer = Math.atan(k * wheelbase) * steerMargin;
     let vSteer = maxTopSpeed;
     if (reqSteer >= maxEffSteer) {
-      vSteer = 9.5;
+      vSteer = 6.5;
     } else if (reqSteer > 0.001) {
       vSteer = steerScale * Math.pow(maxEffSteer / reqSteer - 1, 1 / steerExp);
     }
 
-    cornerSpeed[i] = clamp(Math.min(vGrip, vSteer), 9.5, maxTopSpeed);
+    cornerSpeed[i] = clamp(Math.min(vGrip, vSteer), 6.5, maxTopSpeed);
   }
   return cornerSpeed;
 }
@@ -135,7 +143,8 @@ export function computeSpeedProfileFromCurvature(N, curvature, ds, isStreet) {
   const baseSpeed = new Float32Array(cornerSpeed);
   const maxTopSpeed = 93.5;
 
-  const refBrakeDecel = isStreet ? 28.5 : 32.0;
+  // Decelerazione al limite di soglia anti-bloccaggio reale (zero lockup in staccata)
+  const refBrakeDecel = isStreet ? 31.8 : 35.8;
   for (let lap = 0; lap < 2; lap++) {
     for (let i = N - 1; i >= 0; i--) {
       const next = (i + 1) % N;
@@ -152,7 +161,7 @@ export function computeSpeedProfileFromCurvature(N, curvature, ds, isStreet) {
       const next = (i + 1) % N;
       const vCur = baseSpeed[i];
       const ratio = clamp(vCur / maxTopSpeed, 0, 1);
-      const aAccel = 4.8 + 18.2 * (1.0 - 0.56 * ratio * ratio);
+      const aAccel = 5.4 + 19.6 * (1.0 - 0.50 * ratio * ratio);
       const vNextMax = Math.sqrt(vCur * vCur + 2 * aAccel * ds[i]);
       if (vNextMax < baseSpeed[next]) {
         baseSpeed[next] = vNextMax;
@@ -164,14 +173,20 @@ export function computeSpeedProfileFromCurvature(N, curvature, ds, isStreet) {
 }
 
 function computeSolverLateralOffsets(samples, N, totalLength, maxLat) {
-  // 1. Ottimizzazione coarse adattiva (~18 m/nodo, max 360 nodi)
-  const M = Math.min(360, Math.max(140, Math.round(totalLength / 18)));
+  // 1. Griglia coarse adattiva (~16 m/nodo, 160..360 nodi) per catturare anche tornanti e chicane strette
+  const M = Math.min(360, Math.max(160, Math.round(totalLength / 16)));
   const stride = N / M;
+  const coarseStepM = totalLength / M;
   const cX = new Float32Array(M);
   const cZ = new Float32Array(M);
   const cNx = new Float32Array(M);
   const cNz = new Float32Array(M);
   const cMaxLat = new Float32Array(M);
+  const cTx = new Float32Array(M);
+  const cTz = new Float32Array(M);
+  const cSignedK = new Float32Array(M);
+  const cSmoothK = new Float32Array(M);
+  const cApexBias = new Float32Array(M);
   const cAlpha = new Float32Array(M);
 
   for (let k = 0; k < M; k++) {
@@ -182,31 +197,148 @@ function computeSolverLateralOffsets(samples, N, totalLength, maxLat) {
     cNx[k] = s.nx;
     cNz[k] = s.nz;
     cMaxLat[k] = maxLat[idx];
-    cAlpha[k] = 0;
   }
 
-  const coarseIters = 90;
-  const omega = 0.86;
-  for (let iter = 0; iter < coarseIters; iter++) {
-    for (let k = 0; k < M; k++) {
-      const prev = (k - 1 + M) % M;
-      const next = (k + 1) % M;
+  for (let k = 0; k < M; k++) {
+    const prev = (k - 1 + M) % M;
+    const next = (k + 1) % M;
+    const dx = cX[next] - cX[prev];
+    const dz = cZ[next] - cZ[prev];
+    const len = Math.max(1e-6, Math.hypot(dx, dz));
+    cTx[k] = dx / len;
+    cTz[k] = dz / len;
+  }
 
-      const px = cX[prev] + cNx[prev] * cAlpha[prev];
-      const pz = cZ[prev] + cNz[prev] * cAlpha[prev];
-      const nx = cX[next] + cNx[next] * cAlpha[next];
-      const nz = cZ[next] + cNz[next] * cAlpha[next];
+  // Curvatura con segno della centerline (convenzione: cross = tx_a*tz_b - tz_a*tx_b < 0 => interno su +n)
+  for (let k = 0; k < M; k++) {
+    const a1 = (k - 1 + M) % M;
+    const b1 = (k + 1) % M;
+    const k1 =
+      Math.atan2(cTx[a1] * cTz[b1] - cTz[a1] * cTx[b1], cTx[a1] * cTx[b1] + cTz[a1] * cTz[b1]) /
+      Math.max(1.0, 2 * coarseStepM);
+    const a2 = (k - 2 + M) % M;
+    const b2 = (k + 2) % M;
+    const k2 =
+      Math.atan2(cTx[a2] * cTz[b2] - cTz[a2] * cTx[b2], cTx[a2] * cTx[b2] + cTz[a2] * cTz[b2]) /
+      Math.max(1.0, 4 * coarseStepM);
+    cSignedK[k] = 0.6 * k1 + 0.4 * k2;
+  }
 
-      const mx = 0.5 * (px + nx);
-      const mz = 0.5 * (pz + nz);
+  for (let k = 0; k < M; k++) {
+    const kM1 = (k - 1 + M) % M;
+    const kP1 = (k + 1) % M;
+    cSmoothK[k] = 0.25 * cSignedK[kM1] + 0.5 * cSignedK[k] + 0.25 * cSignedK[kP1];
+  }
 
-      const targetAlpha = (mx - cX[k]) * cNx[k] + (mz - cZ[k]) * cNz[k];
-      const updated = cAlpha[k] + omega * (targetAlpha - cAlpha[k]);
-      cAlpha[k] = clamp(updated, -cMaxLat[k], cMaxLat[k]);
+  // 2. Costruzione guida "esterno -> punto di corda (cordolo interno) -> esterno" specifica per pista
+  const entryLeadNodes = Math.max(4, Math.round(74 / coarseStepM));
+  const exitTrailNodes = Math.max(4, Math.round(64 / coarseStepM));
+  const cornerStartK = 0.0012;
+  const cornerFullK = 0.0078;
+
+  for (let k = 0; k < M; k++) {
+    const absK = Math.abs(cSmoothK[k]);
+    const localStr = clamp((absK - cornerStartK) / (cornerFullK - cornerStartK), 0, 1);
+    const localInsideSign = cSmoothK[k] < 0 ? 1 : -1;
+
+    // Contributo apex: porta verso il cordolo interno nelle curve vere
+    let targetRatio = localInsideSign * localStr * 1.0;
+    let totalWeight = localStr * 1.5;
+
+    // Contributo ingresso (allargamento prima della curva) e uscita (apertura sul cordolo esterno)
+    let aheadBest = 0;
+    let aheadDir = 0;
+    for (let d = 1; d <= entryLeadNodes; d++) {
+      const idx = (k + d) % M;
+      const ak = Math.abs(cSmoothK[idx]);
+      if (ak <= cornerStartK) continue;
+      const str = clamp((ak - cornerStartK) / (cornerFullK - cornerStartK), 0, 1);
+      const t = d / entryLeadNodes;
+      // Picco di apertura esterna tra ~20% e ~80% prima della corda
+      const win = Math.sin(Math.PI * clamp((t - 0.05) / 0.95, 0, 1));
+      const score = str * win;
+      if (score > aheadBest) {
+        aheadBest = score;
+        // Lato esterno della curva in arrivo = opposto al lato interno
+        aheadDir = cSmoothK[idx] < 0 ? -1 : 1;
+      }
     }
+
+    let behindBest = 0;
+    let behindDir = 0;
+    for (let d = 1; d <= exitTrailNodes; d++) {
+      const idx = (k - d + M) % M;
+      const ak = Math.abs(cSmoothK[idx]);
+      if (ak <= cornerStartK) continue;
+      const str = clamp((ak - cornerStartK) / (cornerFullK - cornerStartK), 0, 1);
+      const t = d / exitTrailNodes;
+      const win = Math.sin(Math.PI * clamp((t - 0.04) / 0.96, 0, 1));
+      const score = str * win;
+      if (score > behindBest) {
+        behindBest = score;
+        behindDir = cSmoothK[idx] < 0 ? -1 : 1;
+      }
+    }
+
+    if (aheadBest > 0.01) {
+      const wEntry = aheadBest * (1.0 - localStr * 0.78) * 1.35;
+      targetRatio += aheadDir * wEntry;
+      totalWeight += wEntry;
+    }
+    if (behindBest > 0.01) {
+      const wExit = behindBest * (1.0 - localStr * 0.78) * 1.25;
+      targetRatio += behindDir * wExit;
+      totalWeight += wExit;
+    }
+
+    const normRatio = totalWeight > 0.05 ? clamp(targetRatio / Math.max(1.0, totalWeight), -1, 1) : 0;
+    cApexBias[k] = normRatio * cMaxLat[k];
+    cAlpha[k] = cApexBias[k];
   }
 
-  // 2. Upsampling cubico Catmull-Rom periodico su tutti gli N campioni + fine smoothing C2
+  // 3. Rilassamento ibrido a curvatura minima (biarmonico 4° ordine + tensione 2° ordine)
+  //    per raccordare fluidamente ingresso largo -> apex sul cordolo -> uscita larga.
+  const totalIters = 130;
+  const omega = 0.56;
+  const nextAlpha = new Float32Array(M);
+  for (let iter = 0; iter < totalIters; iter++) {
+    const progress = iter / totalIters;
+    const biharmWeight = 0.74;
+    const guideWeight = 0.10 * (1.0 - 0.88 * progress);
+
+    for (let k = 0; k < M; k++) {
+      const p2 = (k - 2 + M) % M;
+      const p1 = (k - 1 + M) % M;
+      const n1 = (k + 1) % M;
+      const n2 = (k + 2) % M;
+
+      const xP2 = cX[p2] + cNx[p2] * cAlpha[p2];
+      const zP2 = cZ[p2] + cNz[p2] * cAlpha[p2];
+      const xP1 = cX[p1] + cNx[p1] * cAlpha[p1];
+      const zP1 = cZ[p1] + cNz[p1] * cAlpha[p1];
+      const xN1 = cX[n1] + cNx[n1] * cAlpha[n1];
+      const zN1 = cZ[n1] + cNz[n1] * cAlpha[n1];
+      const xN2 = cX[n2] + cNx[n2] * cAlpha[n2];
+      const zN2 = cZ[n2] + cNz[n2] * cAlpha[n2];
+
+      // Target curvatura minima (stencil biarmonico) e target corda minima (punto medio)
+      const bX = (-xP2 + 4 * xP1 + 4 * xN1 - xN2) / 6;
+      const bZ = (-zP2 + 4 * zP1 + 4 * zN1 - zN2) / 6;
+      const mX = 0.5 * (xP1 + xN1);
+      const mZ = 0.5 * (zP1 + zN1);
+
+      const mixX = biharmWeight * bX + (1.0 - biharmWeight) * mX;
+      const mixZ = biharmWeight * bZ + (1.0 - biharmWeight) * mZ;
+
+      const smoothTarget = (mixX - cX[k]) * cNx[k] + (mixZ - cZ[k]) * cNz[k];
+      const targetAlpha = (1.0 - guideWeight) * smoothTarget + guideWeight * cApexBias[k];
+      const updated = cAlpha[k] + omega * (targetAlpha - cAlpha[k]);
+      nextAlpha[k] = clamp(updated, -cMaxLat[k], cMaxLat[k]);
+    }
+    cAlpha.set(nextAlpha);
+  }
+
+  // 4. Upsampling cubico Catmull-Rom periodico su tutti gli N campioni + fine smoothing C2
   const lateralOffset = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     const fk = (i / N) * M;
@@ -233,7 +365,7 @@ function computeSolverLateralOffsets(samples, N, totalLength, maxLat) {
   }
 
   const tmpOffset = new Float32Array(N);
-  for (let pass = 0; pass < 6; pass++) {
+  for (let pass = 0; pass < 4; pass++) {
     for (let i = 0; i < N; i++) {
       const iPrev = (i - 1 + N) % N;
       const iNext = (i + 1) % N;
@@ -257,7 +389,7 @@ export function computeTrackRacingLine(trackSurface, realRacelineData = undefine
   const N = sampleCount;
   const stepLen = totalLength / Math.max(1, N);
 
-  const edgeMargin = isStreet ? 1.55 : 1.48;
+  const edgeMargin = isStreet ? 1.25 : 1.05;
   const maxLat = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     const hw = samples[i].halfWidth ?? trackSurface.halfTrackWidth ?? 7.0;
@@ -269,10 +401,14 @@ export function computeTrackRacingLine(trackSurface, realRacelineData = undefine
       ? null
       : (realRacelineData ?? getCachedRealRacelineData(trackSurface?.id));
 
-  const hasValidReal =
+  const realRms = Number(resolvedReal?.alignmentRmsM ?? 0);
+  const useRealDirectly =
     resolvedReal &&
     resolvedReal.lateralOffset?.length > 0 &&
-    resolvedReal.vTarget?.length > 0;
+    resolvedReal.vTarget?.length > 0 &&
+    !(resolvedReal.source === 'openf1' && realRms > 2.8);
+
+  const hasValidReal = Boolean(useRealDirectly);
 
   let lateralOffset;
   const leftWidth = new Float32Array(N);

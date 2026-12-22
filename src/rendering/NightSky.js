@@ -125,11 +125,11 @@ const DOME_FRAGMENT_SHADER = /* glsl */ `
 
   float fbm(vec3 p) {
     float v = 0.0;
-    float amp = 0.52;
-    for (int i = 0; i < 4; i++) {
+    float amp = 0.56;
+    for (int i = 0; i < 2; i++) {
       v += amp * noise3(p);
-      p = p * 2.07 + vec3(13.7, -7.3, 5.1);
-      amp *= 0.5;
+      p = p * 2.13 + vec3(13.7, -7.3, 5.1);
+      amp *= 0.44;
     }
     return v;
   }
@@ -174,11 +174,10 @@ const DOME_FRAGMENT_SHADER = /* glsl */ `
       float bandWide = exp(-(gLat * gLat) / 0.16);
 
       float clouds = fbm(gCoord * 3.8 + vec3(1.2, 4.1, 0.7));
-      float fineDetail = fbm(gCoord * 9.5 + vec3(-3.4, 2.1, 6.2));
       float dustRift = smoothstep(0.36, 0.72, fbm(gCoord * 6.2 + vec3(7.1, -2.8, 1.9)))
         * exp(-(gLat * gLat) / 0.011);
 
-      float mw = (bandCore * (0.55 + 0.75 * clouds) + bandWide * 0.30 * fineDetail);
+      float mw = (bandCore * (0.58 + 0.80 * clouds) + bandWide * 0.24 * clouds);
       mw *= (1.0 - dustRift * uMilkyWayDust);
 
       // Estinzione atmosferica all'orizzonte e attenuazione da inquinamento luminoso + pioggia
@@ -327,11 +326,11 @@ const MOON_FRAGMENT_SHADER = /* glsl */ `
 
   float fbm2(vec2 p) {
     float v = 0.0;
-    float amp = 0.52;
-    for (int i = 0; i < 4; i++) {
+    float amp = 0.56;
+    for (int i = 0; i < 2; i++) {
       v += amp * noise2(p);
       p = p * 2.15 + vec2(4.7, -3.1);
-      amp *= 0.5;
+      amp *= 0.44;
     }
     return v;
   }
@@ -477,7 +476,7 @@ export class NightSky {
   }
 
   _buildSkyDome() {
-    const geo = new THREE.SphereGeometry(NIGHT_SKY_PARAMS.domeRadius, 48, 32);
+    const geo = new THREE.SphereGeometry(NIGHT_SKY_PARAMS.domeRadius, 24, 16);
     this._domeUniforms = {
       uZenithColor: { value: new THREE.Color(NIGHT_SKY_PARAMS.zenithColor) },
       uMidSkyColor: { value: new THREE.Color(NIGHT_SKY_PARAMS.midSkyColor) },

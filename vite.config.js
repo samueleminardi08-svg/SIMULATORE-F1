@@ -17,6 +17,9 @@ export default {
           if (id.includes('node_modules/peerjs')) {
             return 'peerjs';
           }
+          if (id.includes('node_modules/@supabase')) {
+            return 'supabase';
+          }
           if (id.includes('/src/tracks/calendar2026/') || id.includes('\\src\\tracks\\calendar2026\\')) {
             return 'tracks-calendar';
           }

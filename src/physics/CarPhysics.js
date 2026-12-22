@@ -19,6 +19,7 @@ import {
   updateAeroAndTires,
 } from './AeroAndTires.js';
 import { createInitialSuspensionState, updateSuspension } from './Suspension.js';
+import { sampleWindForCar } from './WindSystem.js';
 import { stepVirtualInput } from '../input/VirtualInputFilter.js';
 import { handleAutoPitBoxControl } from '../race/PitLaneManager.js';
 import { clamp } from '../utils/math.js';
@@ -40,6 +41,7 @@ export function createInitialCarState(
     code: meta.code ?? 'PIL',
     driverNumber: meta.driverNumber ?? 1,
     teamId: meta.teamId ?? 'ferrari',
+    modelVariant: meta.modelVariant ?? null,
     teamName: meta.teamName ?? 'Scuderia Ferrari',
     color: meta.color ?? '#dc0000',
     secondaryColor: meta.secondaryColor ?? '#111318',
@@ -123,6 +125,18 @@ export function createInitialCarState(
     collisionImpact: 0,                   // intensità ultimo urto (m/s)
     aeroTire: createInitialAeroTireState(meta.compound ?? 'M', Boolean(meta.isRain)),
     suspension: createInitialSuspensionState(),
+    windTelemetry: {
+      active: false,
+      localSpeedMs: 0,
+      localSpeedKmh: 0,
+      headwindMs: 0,
+      crosswindMs: 0,
+      exposure: 1,
+      gustShock: 0,
+      instability: 0,
+      zoneRisk: 0,
+      approachingCritical: false,
+    },
   };
 }
 
@@ -202,7 +216,8 @@ export function stepCarPhysics(
   dt,
   trackSurface = null,
   weatherId = 'dry',
-  difficultyId = 'realistic'
+  difficultyId = 'realistic',
+  windState = null
 ) {
   const cfg = CAR_PHYSICS_CONFIG;
   const adv = ADVANCED_PHYSICS_CONFIG;
@@ -212,11 +227,23 @@ export function stepCarPhysics(
   const forward = Boolean(input?.forward);
   const backward = Boolean(input?.backward);
 
-  // 0. Rilevamento superficie sotto la vettura (riusa buffer preallocato sulla vettura)
+  // 0. Rilevamento superficie sotto la vettura (riusa cache se già interrogata per questa esatta posa nel tick)
   let surfaceQuery = null;
   if (trackSurface) {
     const qBuf = car._cachedTrackQuery || (car._cachedTrackQuery = {});
-    surfaceQuery = queryTrackSurfaceInto(trackSurface, car.x, car.z, car.trackSampleIndex, qBuf, null, car.y ?? null);
+    if (
+      qBuf._trackRef === trackSurface &&
+      qBuf._qx === car.x &&
+      qBuf._qz === car.z &&
+      Number.isFinite(qBuf.arcDistance)
+    ) {
+      surfaceQuery = qBuf;
+    } else {
+      surfaceQuery = queryTrackSurfaceInto(trackSurface, car.x, car.z, car.trackSampleIndex, qBuf, null, car.y ?? null);
+      qBuf._trackRef = trackSurface;
+      qBuf._qx = car.x;
+      qBuf._qz = car.z;
+    }
     car.surface = surfaceQuery.surface;
     car.trackSampleIndex = surfaceQuery.sampleIndex;
   } else {
@@ -303,8 +330,9 @@ export function stepCarPhysics(
   let lateralSpeed = car.vx * leftOldX + car.vz * leftOldZ;
   const prevForwardSpeed = forwardSpeed;
 
-  // 2. Aerodinamica, mescole reali, carico per-ruota, contaminazione off-track e bloccaggio con isteresi
-  updateAeroAndTires(car, input, dt, surfaceProps, weatherProps, difficultyProps);
+  // 2. Vento locale & aerodinamica, mescole reali, carico per-ruota, contaminazione off-track e bloccaggio
+  const windSample = sampleWindForCar(trackSurface, car, windState);
+  updateAeroAndTires(car, input, dt, surfaceProps, weatherProps, difficultyProps, windSample);
 
   const rawWeatherGrip =
     car.surface === 'kerb' ? weatherProps.kerbGripMultiplier : weatherProps.gripMultiplier;
@@ -383,12 +411,16 @@ export function stepCarPhysics(
     car.wheelSpinSlip = Math.max(0, car.wheelSpinSlip - 6.8 * dt);
   }
 
-  // Forze longitudinali (trazione motore, frenata per-ruota mu_peak/mu_slide, drag aero)
+  // Forze longitudinali (trazione motore, frenata per-ruota mu_peak/mu_slide, drag aero con velocità relativa dell'aria)
   const effectiveDragCoeff =
     (aeroEnabled ? cfg.aeroDragCoeff : cfg.aeroDragCoeff * 0.65) +
     (rainPhysEnabled ? weatherProps.extraDrag * difficultyProps.rainGripPenaltyMultiplier : 0);
+  const relAirFwd =
+    aeroEnabled && windSample.active && forwardSpeed >= 0
+      ? forwardSpeed + windSample.headwindMs
+      : forwardSpeed;
   const aeroDrag =
-    -Math.sign(forwardSpeed) * effectiveDragCoeff * forwardSpeed * forwardSpeed;
+    -Math.sign(relAirFwd) * effectiveDragCoeff * relAirFwd * relAirFwd;
   const totalRollingRes = cfg.rollingResistance + effectiveExtraRollingDrag;
   const rollingDrag =
     absFwd > 0.05 ? -Math.sign(forwardSpeed) * totalRollingRes : 0;
@@ -483,7 +515,11 @@ export function stepCarPhysics(
     forwardSpeed = 0;
   }
 
-  const maxTopSpeed = cfg.gearTopSpeeds[8] * (car.maxSpeedMultiplier ?? 1.0);
+  const windTopSpeedOffset =
+    aeroEnabled && windSample.active
+      ? clamp(-windSample.headwindMs * 0.12, -3.8, 3.2)
+      : 0;
+  const maxTopSpeed = cfg.gearTopSpeeds[8] * (car.maxSpeedMultiplier ?? 1.0) + windTopSpeedOffset;
   const effectiveMaxSpeed = pitLimiterActive
     ? Math.min(maxTopSpeed, Math.max(pitLimitMs, forwardSpeed))
     : maxTopSpeed;
@@ -664,6 +700,33 @@ export function stepCarPhysics(
       }
     }
 
+    // Instabilità aerodinamica da vento laterale, raffiche in uscita riparo e vento in coda in curva veloce
+    if (aeroEnabled && windSample.active && speedForSteer > 6.0) {
+      const windDiffScale =
+        difficultyProps.id === 'beginner'
+          ? 0.45
+          : difficultyProps.id === 'intermediate'
+            ? 0.78
+            : 1.0;
+      const botWindScale = car.isBot ? 0.78 : 1.0;
+      const spdFactor = clamp((speedForSteer - 6.0) / 58.0, 0.08, 1.35);
+      const crossClamped = clamp(windSample.crosswindMs, -26, 26);
+      const shockBoost = 1.0 + (windSample.gustShock || 0) * 1.35;
+      // Coppia di imbardata indotta dal vento trasversale e dallo shock d'uscita dal riparo
+      const crosswindYaw =
+        -crossClamped * 0.0044 * spdFactor * shockBoost * windDiffScale * botWindScale;
+      car.yawRate += crosswindYaw;
+
+      // Sovrasterzo aerodinamico in curva medio-veloce con vento in coda (riduzione carico posteriore)
+      if (windSample.headwindMs < -2.2 && Math.abs(car.steerAngle) > 0.032) {
+        const tailRatio = clamp(Math.abs(windSample.headwindMs) / 16.0, 0, 1.2);
+        const steerSign = Math.sign(car.steerAngle);
+        const tailOversteer =
+          steerSign * tailRatio * 0.085 * spdFactor * windDiffScale * botWindScale;
+        car.yawRate += tailOversteer;
+      }
+    }
+
     car.heading += car.yawRate * dt;
   } else {
     car.yawRate = 0;
@@ -694,6 +757,23 @@ export function stepCarPhysics(
     effectiveMaxLateralAccel * 1.25 * latFrictionCircle
   );
   newLateralSpeed += lateralRestoreAccel * dt;
+
+  // Spinta aerodinamica laterale del vento trasversale (sposta la vettura sottovento nelle zone esposte)
+  if (aeroEnabled && windSample.active && Math.abs(newForwardSpeed) > 6.0) {
+    const windDiffScale =
+      difficultyProps.id === 'beginner'
+        ? 0.45
+        : difficultyProps.id === 'intermediate'
+          ? 0.78
+          : 1.0;
+    const botWindScale = car.isBot ? 0.75 : 1.0;
+    const spdFactor = clamp(Math.abs(newForwardSpeed) / 62.0, 0.15, 1.35);
+    const crossMs = clamp(windSample.crosswindMs, -26, 26);
+    const shockBoost = 1.0 + (windSample.gustShock || 0) * 0.95;
+    const crossPushAccel =
+      crossMs * Math.abs(crossMs) * 0.0145 * spdFactor * shockBoost * windDiffScale * botWindScale;
+    newLateralSpeed += crossPushAccel * dt;
+  }
 
   // Stabilizzazione aerodinamica dell'angolo di deriva F1 (tiene conto di contaminazione, bloccaggio e wheelspin)
   if (car.surface !== 'grass' && newForwardSpeed > 18.0) {
@@ -758,6 +838,9 @@ export function stepCarPhysics(
   if (trackSurface) {
     const qBuf = car._cachedTrackQuery || (car._cachedTrackQuery = {});
     const postQuery = queryTrackSurfaceInto(trackSurface, car.x, car.z, car.trackSampleIndex, qBuf, null, car.y ?? null);
+    qBuf._trackRef = trackSurface;
+    qBuf._qx = car.x;
+    qBuf._qz = car.z;
     car.surface = postQuery.surface;
     car.y = postQuery.elevation ?? 0;
     car.trackSampleIndex = postQuery.sampleIndex;

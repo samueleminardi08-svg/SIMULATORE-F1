@@ -564,6 +564,7 @@ export class GarageScene3D {
     if (this.mainCar) {
       this.mainCar.setAppearance({
         teamId: appearance.teamId,
+        modelVariant: appearance.modelVariant,
         primaryColor: appearance.primaryColor,
         secondaryColor: appearance.secondaryColor,
         wingColor: appearance.wingColor,

@@ -153,7 +153,7 @@ export const F1_2026_DRIVERS = [
   { id: 'colapinto', name: 'Franco Colapinto', code: 'COL', number: 43, teamId: 'alpine', helmetColor: '#38bdf8', skill: 0.96 },
   { id: 'lawson', name: 'Liam Lawson', code: 'LAW', number: 30, teamId: 'racing_bulls', helmetColor: '#f8fafc', skill: 0.965 },
   { id: 'lindblad', name: 'Arvid Lindblad', code: 'LIN', number: 41, teamId: 'racing_bulls', helmetColor: '#f59e0b', skill: 0.952 },
-  { id: 'ocon', name: 'Esteban Ocon', code: 'OCO', number: 31, teamId: 'haas', helmetColor: '#ef4444', skill: 0.968 },
+  { id: 'camara', name: 'Rafael Câmara', code: 'CAM', number: 50, teamId: 'haas', helmetColor: '#facc15', skill: 0.964 },
   { id: 'bearman', name: 'Oliver Bearman', code: 'BEA', number: 87, teamId: 'haas', helmetColor: '#fb7185', skill: 0.962 },
   { id: 'hulkenberg', name: 'Nico Hülkenberg', code: 'HUL', number: 27, teamId: 'audi', helmetColor: '#f8fafc', skill: 0.968 },
   { id: 'bortoleto', name: 'Gabriel Bortoleto', code: 'BOR', number: 5, teamId: 'audi', helmetColor: '#22c55e', skill: 0.958 },

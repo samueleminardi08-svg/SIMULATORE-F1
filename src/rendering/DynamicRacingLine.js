@@ -373,6 +373,7 @@ export class DynamicRacingLine {
 
     this.trackSurface = null;
     this._builtTrackKey = null;
+    this._builtRacingLineRef = null;
     this._mesh = null;
     this._geometry = null;
     this._cornerWeights = new Float32Array(0);
@@ -448,6 +449,7 @@ export class DynamicRacingLine {
     if (!trackSurface || !trackSurface.racingLine || !trackSurface.samples?.length) {
       this.trackSurface = null;
       this._builtTrackKey = null;
+      this._builtRacingLineRef = null;
       this._cornerWeights = new Float32Array(0);
       this._smoothedCurvature = new Float32Array(0);
       this._playerSpeedProfile = new Float32Array(0);
@@ -457,13 +459,19 @@ export class DynamicRacingLine {
       return;
     }
 
-    const trackKey = `${trackSurface.id}:${Math.round(trackSurface.totalLength)}:${trackSurface.sampleCount}`;
-    if (this.trackSurface === trackSurface && this._builtTrackKey === trackKey && this._mesh) {
+    const trackKey = `${trackSurface.id}:${Math.round(trackSurface.totalLength)}:${trackSurface.sampleCount}:${trackSurface.racingLine.source || 'solver'}`;
+    if (
+      this.trackSurface === trackSurface &&
+      this._builtTrackKey === trackKey &&
+      this._builtRacingLineRef === trackSurface.racingLine &&
+      this._mesh
+    ) {
       return;
     }
 
     this.trackSurface = trackSurface;
     this._builtTrackKey = trackKey;
+    this._builtRacingLineRef = trackSurface.racingLine;
     this._clearMesh();
     this._clearAllTexels();
     this._smoothedCurvature = buildSmoothedCurvature(trackSurface.racingLine.curvature);

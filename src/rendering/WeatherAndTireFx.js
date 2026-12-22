@@ -23,14 +23,14 @@ export const WEATHER_FX_CONFIG = {
     farBox: { halfX: 46, height: 32, halfZ: 62, forwardBias: 20 },
     baseFallSpeedNear: 29.0,
     baseFallSpeedFar: 24.0,
-    windSideNear: 2.2,
-    windSideFar: 3.1,
-    minStreakLenNear: 0.42,
-    maxStreakLenNear: 2.45,
-    minStreakLenFar: 0.65,
-    maxStreakLenFar: 3.10,
-    speedSlantFactorNear: 0.48,
-    speedSlantFactorFar: 0.32,
+    windSideNear: 0.0,
+    windSideFar: 0.0,
+    minStreakLenNear: 0.52,
+    maxStreakLenNear: 1.35,
+    minStreakLenFar: 0.72,
+    maxStreakLenFar: 1.65,
+    speedSlantFactorNear: 0.0,
+    speedSlantFactorFar: 0.0,
     cockpitMinClearance: 1.35,
     dayColor: 0xcbd5e1,
     nightColor: 0x9fb8d8,
@@ -38,23 +38,23 @@ export const WEATHER_FX_CONFIG = {
     farOpacity: 0.34,
   },
   spray: {
-    poolSize: 160,
-    maxCarDistance: 65.0,
+    poolSize: 360,
+    maxCarDistance: 85.0,
     maxTrackedBots: 8,
-    minSpeedMs: 11.0,
-    diffuserMinSpeedMs: 22.0,
+    minSpeedMs: 9.0,
+    diffuserMinSpeedMs: 18.0,
     refSpeedMs: 83.33,
-    baseEmitRatePlayer: 46,
-    baseEmitRateBot: 26,
-    roosterTailStartSize: 0.34,
-    roosterTailEndSize: 2.45,
-    diffuserStartSize: 0.52,
-    diffuserEndSize: 3.65,
-    lifeMin: 0.48,
-    lifeMax: 0.92,
-    dayColor: 0xcdd9e6,
-    heavyRainColor: 0x9eb0c4,
-    nightColor: 0x6f86a6,
+    baseEmitRatePlayer: 92,
+    baseEmitRateBot: 54,
+    roosterTailStartSize: 0.42,
+    roosterTailEndSize: 3.15,
+    diffuserStartSize: 0.68,
+    diffuserEndSize: 4.85,
+    lifeMin: 0.62,
+    lifeMax: 1.32,
+    dayColor: 0xd8e4f0,
+    heavyRainColor: 0xb2c4d8,
+    nightColor: 0x7c95b6,
     grassColor: 0x8b867a,
   },
   smoke: {
@@ -123,8 +123,8 @@ function createSoftPuffTexture(variant = 'spray') {
 
   ctx.clearRect(0, 0, size, size);
 
-  // Nucleo morbido centrale (fumo bloccaggio più denso e luminoso rispetto allo spray)
-  const coreRadius = isSmoke ? size * 0.44 : size * 0.38;
+  // Nucleo morbido centrale (spray d'acqua F1 denso e volumetrico + fumo gomme ad alto contrasto)
+  const coreRadius = isSmoke ? size * 0.44 : size * 0.43;
   const coreGrad = ctx.createRadialGradient(center, center, 2, center, center, coreRadius);
   if (isSmoke) {
     coreGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.94)');
@@ -132,23 +132,24 @@ function createSoftPuffTexture(variant = 'spray') {
     coreGrad.addColorStop(0.72, 'rgba(232, 237, 245, 0.28)');
     coreGrad.addColorStop(1.0, 'rgba(220, 228, 240, 0.0)');
   } else {
-    coreGrad.addColorStop(0.0, 'rgba(242, 247, 255, 0.54)');
-    coreGrad.addColorStop(0.45, 'rgba(232, 240, 250, 0.28)');
-    coreGrad.addColorStop(1.0, 'rgba(220, 228, 240, 0.0)');
+    coreGrad.addColorStop(0.0, 'rgba(246, 250, 255, 0.78)');
+    coreGrad.addColorStop(0.38, 'rgba(236, 244, 252, 0.52)');
+    coreGrad.addColorStop(0.70, 'rgba(224, 234, 246, 0.22)');
+    coreGrad.addColorStop(1.0, 'rgba(216, 226, 240, 0.0)');
   }
   ctx.fillStyle = coreGrad;
   ctx.fillRect(0, 0, size, size);
 
-  // Lobi sfalsati per profilo organico turbolento (12 lobi ad alto contrasto per fumo gomme)
-  const lobeCount = isSmoke ? 12 : 9;
+  // Lobi sfalsati per profilo organico turbolento (12 lobi densi sia per fumo sia per nuvola spray)
+  const lobeCount = 12;
   for (let i = 0; i < lobeCount; i++) {
     const angle = (i / lobeCount) * Math.PI * 2 + (rand() - 0.5) * 0.45;
-    const dist = (isSmoke ? 0.07 + rand() * 0.18 : 0.08 + rand() * 0.16) * size;
+    const dist = (isSmoke ? 0.07 + rand() * 0.18 : 0.06 + rand() * 0.17) * size;
     const lx = center + Math.cos(angle) * dist;
     const ly = center + Math.sin(angle) * dist;
-    const lr = (isSmoke ? 0.19 + rand() * 0.12 : 0.15 + rand() * 0.11) * size;
-    const shade = isSmoke ? Math.round(230 + rand() * 25) : Math.round(218 + rand() * 36);
-    const alphaPeak = isSmoke ? 0.52 + rand() * 0.24 : 0.25 + rand() * 0.16;
+    const lr = (isSmoke ? 0.19 + rand() * 0.12 : 0.18 + rand() * 0.12) * size;
+    const shade = isSmoke ? Math.round(230 + rand() * 25) : Math.round(224 + rand() * 30);
+    const alphaPeak = isSmoke ? 0.52 + rand() * 0.24 : 0.36 + rand() * 0.20;
 
     const lobe = ctx.createRadialGradient(lx, ly, lr * 0.08, lx, ly, lr);
     lobe.addColorStop(0.0, `rgba(${shade}, ${Math.min(255, shade + 2)}, ${Math.min(255, shade + 5)}, ${alphaPeak.toFixed(3)})`);
@@ -668,12 +669,14 @@ export class WeatherAndTireFx {
     return chosen;
   }
 
-  _stepBillboardPool(pool, dt) {
+  _stepBillboardPool(pool, dt, windVx = 0, windVz = 0) {
     const particles = pool.particles;
     const len = pool.poolSize;
     const offsetArr = pool.offsetArr;
     const paramsArr = pool.paramsArr;
     const colorArr = pool.colorArr;
+    const hasWind = Math.abs(windVx) > 0.05 || Math.abs(windVz) > 0.05;
+    const windAdvect = hasWind ? Math.min(1, 1.35 * dt) : 0;
 
     let writeIdx = 0;
     for (let i = 0; i < len; i++) {
@@ -689,6 +692,10 @@ export class WeatherAndTireFx {
       const damp = Math.exp(-p.drag * dt);
       p.vx *= damp;
       p.vz *= damp;
+      if (hasWind) {
+        p.vx += (windVx * 0.72 - p.vx) * windAdvect;
+        p.vz += (windVz * 0.72 - p.vz) * windAdvect;
+      }
       p.vy = p.vy * damp + p.gravity * dt;
 
       p.x += p.vx * dt;
@@ -854,7 +861,7 @@ export class WeatherAndTireFx {
     this._lastDebugStats.lastSmokeWheels.rr = 0;
   }
 
-  _updateRainLayer(layer, activeCar, cameraPos, rainIntensity, dt, isNear, teleported) {
+  _updateRainLayer(layer, activeCar, cameraPos, rainIntensity, dt, isNear, teleported, windState = null) {
     const ratio = clamp(rainIntensity / WEATHER_FX_CONFIG.rain.heavyIntensity, 0, 1);
     const activeCount = Math.max(1, Math.round(layer.maxDrops * ratio));
     layer.activeDrops = activeCount;
@@ -867,14 +874,6 @@ export class WeatherAndTireFx {
     const focusX = (activeCar.x || 0) + sinH * box.forwardBias;
     const focusY = activeCar.y || 0;
     const focusZ = (activeCar.z || 0) + cosH * box.forwardBias;
-
-    const carVx = Number.isFinite(activeCar.vx)
-      ? activeCar.vx
-      : sinH * (activeCar.forwardSpeed || 0);
-    const carVz = Number.isFinite(activeCar.vz)
-      ? activeCar.vz
-      : cosH * (activeCar.forwardSpeed || 0);
-    const speedMs = Math.hypot(carVx, carVz);
 
     if (!layer.initialized || teleported) {
       layer.prevFocusX = focusX;
@@ -896,23 +895,24 @@ export class WeatherAndTireFx {
       dzFocus = 0;
     }
 
-    const fallSpeed = layer.baseFallSpeed * (0.92 + 0.16 * rainIntensity);
-    const windX = layer.windSide * (0.85 + 0.25 * rainIntensity);
-    const windZ = layer.windSide * 0.45 * (0.85 + 0.25 * rainIntensity);
+    // Pioggia realistica: cade rigorosamente perpendicolare al terreno a meno che non ci sia vento reale
+    const fallSpeed = layer.baseFallSpeed * (0.94 + 0.14 * rainIntensity);
+    const hasWind = Boolean(windState?.active && (windState.speedMs || 0) > 0.05);
+    const windX = hasWind ? (windState.windVx || 0) : 0;
+    const windZ = hasWind ? (windState.windVz || 0) : 0;
 
-    // Velocità relativa della pioggia rispetto all'osservatore/vettura
-    const relVx = windX - carVx * layer.speedSlantFactor;
+    const relVx = windX;
     const relVy = -fallSpeed;
-    const relVz = windZ - carVz * layer.speedSlantFactor;
+    const relVz = windZ;
     const relMag = Math.hypot(relVx, relVy, relVz) || 1;
     const dirX = relVx / relMag;
     const dirY = relVy / relMag;
     const dirZ = relVz / relMag;
 
-    const speedNorm = clamp(speedMs / 85.0, 0, 1);
+    const windNorm = clamp(Math.hypot(windX, windZ) / 22.0, 0, 1);
     const baseStreakLen =
-      (layer.minLen + (layer.maxLen - layer.minLen) * Math.pow(speedNorm, 0.85)) *
-      (0.9 + 0.14 * rainIntensity);
+      (layer.minLen + (layer.maxLen - layer.minLen) * (0.28 + 0.72 * windNorm)) *
+      (0.92 + 0.14 * rainIntensity);
 
     const minClearSq = isNear
       ? WEATHER_FX_CONFIG.rain.cockpitMinClearance * WEATHER_FX_CONFIG.rain.cockpitMinClearance
@@ -1031,7 +1031,7 @@ export class WeatherAndTireFx {
 
     const prevAccum = this._emitAccumMap.get(carId) || 0;
     const nextAccum = prevAccum + totalRate * dt;
-    const count = Math.min(6, Math.floor(nextAccum));
+    const count = Math.min(10, Math.floor(nextAccum));
     this._emitAccumMap.set(carId, nextAccum - count);
     if (count <= 0) return;
 
@@ -1073,34 +1073,34 @@ export class WeatherAndTireFx {
       }
 
       if (stream === 'diffuser') {
-        const latJitter = (Math.random() - 0.5) * 0.36;
-        const backOffset = rearZ - 0.58 - Math.random() * 0.28;
-        const maxLife = sCfg.lifeMin + 0.14 + Math.random() * (sCfg.lifeMax - sCfg.lifeMin);
-        const startSize = sCfg.diffuserStartSize + Math.random() * 0.14;
-        const endSize = 2.45 + 1.20 * Math.min(1.15, vNormSq);
+        const latJitter = (Math.random() - 0.5) * 0.46;
+        const backOffset = rearZ - 0.55 - Math.random() * 0.35;
+        const maxLife = sCfg.lifeMin + 0.20 + Math.random() * (sCfg.lifeMax - sCfg.lifeMin);
+        const startSize = sCfg.diffuserStartSize + Math.random() * 0.18;
+        const endSize = 3.15 + 1.75 * Math.min(1.25, vNormSq);
         const peakAlpha = clamp(
-          (0.15 + 0.22 * vNormSq) * clamp(rainIntensity, 0.8, 1.55) * (isPlayer ? 1.0 : 0.85),
-          0.12,
-          0.42
+          (0.28 + 0.32 * vNormSq) * clamp(rainIntensity, 0.85, 1.6) * (isPlayer ? 1.0 : 0.92),
+          0.22,
+          0.66
         );
 
         this._spawnBillboard(this._sprayPool, {
           isPlayer,
           maxLife,
           x: car.x + leftX * latJitter + sinH * backOffset,
-          y: carY + 0.18 + Math.random() * 0.16,
+          y: carY + 0.20 + Math.random() * 0.22,
           z: car.z + leftZ * latJitter + cosH * backOffset,
-          minY: carY + 0.05,
-          vx: carVx * 0.34 + leftX * (Math.random() - 0.5) * 1.4 - sinH * (1.5 + 2.2 * vNormSq),
-          vy: 2.1 + 4.6 * vNormSq + Math.random() * 0.9,
-          vz: carVz * 0.34 + leftZ * (Math.random() - 0.5) * 1.4 - cosH * (1.5 + 2.2 * vNormSq),
-          drag: 2.8,
-          gravity: -1.9,
+          minY: carY + 0.06,
+          vx: carVx * 0.30 + leftX * (Math.random() - 0.5) * 1.8 - sinH * (1.8 + 2.6 * vNormSq),
+          vy: 2.4 + 5.2 * vNormSq + Math.random() * 1.1,
+          vz: carVz * 0.30 + leftZ * (Math.random() - 0.5) * 1.8 - cosH * (1.8 + 2.6 * vNormSq),
+          drag: 2.35,
+          gravity: -1.45,
           startSize,
           endSize,
-          growthPower: 0.72,
+          growthPower: 0.68,
           rot: Math.random() * Math.PI * 2,
-          rotSpeed: (Math.random() - 0.5) * 1.6,
+          rotSpeed: (Math.random() - 0.5) * 1.7,
           peakAlpha,
           r,
           g,
@@ -1113,31 +1113,31 @@ export class WeatherAndTireFx {
         const baseX = isLeft ? rlX : rrX;
         const baseZ = isLeft ? rlZ : rrZ;
         const sideSign = isLeft ? 1 : -1;
-        const backOffset = baseZ - 0.38 - Math.random() * 0.22;
-        const maxLife = sCfg.lifeMin + Math.random() * (sCfg.lifeMax - sCfg.lifeMin) * 0.85;
-        const startSize = sCfg.roosterTailStartSize + Math.random() * 0.12;
-        const endSize = (2.05 + 0.65 * speedRatio) * (rainIntensity > 1.3 ? 1.1 : 1.0);
+        const backOffset = baseZ - 0.36 - Math.random() * 0.24;
+        const maxLife = sCfg.lifeMin + Math.random() * (sCfg.lifeMax - sCfg.lifeMin) * 0.92;
+        const startSize = sCfg.roosterTailStartSize + Math.random() * 0.14;
+        const endSize = (2.55 + 0.95 * speedRatio) * (rainIntensity > 1.3 ? 1.14 : 1.0);
         const peakAlpha = clamp(
-          (0.16 + 0.18 * speedRatio) * clamp(rainIntensity, 0.8, 1.5) * (isPlayer ? 1.0 : 0.82),
-          0.14,
-          0.38
+          (0.28 + 0.26 * speedRatio) * clamp(rainIntensity, 0.85, 1.55) * (isPlayer ? 1.0 : 0.90),
+          0.22,
+          0.60
         );
 
         this._spawnBillboard(this._sprayPool, {
           isPlayer,
           maxLife,
-          x: car.x + leftX * (baseX + (Math.random() - 0.5) * 0.14) + sinH * backOffset,
-          y: carY + 0.16 + Math.random() * 0.26,
-          z: car.z + leftZ * (baseX + (Math.random() - 0.5) * 0.14) + cosH * backOffset,
-          minY: carY + 0.04,
-          vx: carVx * 0.38 + leftX * sideSign * (0.45 + Math.random() * 0.75) - sinH * (1.2 + speedRatio * 1.6),
-          vy: 1.7 + 2.4 * speedRatio + Math.random() * 0.85,
-          vz: carVz * 0.38 + leftZ * sideSign * (0.45 + Math.random() * 0.75) - cosH * (1.2 + speedRatio * 1.6),
-          drag: 3.3,
-          gravity: -2.4,
+          x: car.x + leftX * (baseX + (Math.random() - 0.5) * 0.16) + sinH * backOffset,
+          y: carY + 0.16 + Math.random() * 0.30,
+          z: car.z + leftZ * (baseX + (Math.random() - 0.5) * 0.16) + cosH * backOffset,
+          minY: carY + 0.05,
+          vx: carVx * 0.34 + leftX * sideSign * (0.55 + Math.random() * 0.85) - sinH * (1.4 + speedRatio * 1.9),
+          vy: 1.95 + 2.9 * speedRatio + Math.random() * 0.95,
+          vz: carVz * 0.34 + leftZ * sideSign * (0.55 + Math.random() * 0.85) - cosH * (1.4 + speedRatio * 1.9),
+          drag: 2.75,
+          gravity: -1.95,
           startSize,
           endSize,
-          growthPower: 0.76,
+          growthPower: 0.72,
           rot: Math.random() * Math.PI * 2,
           rotSpeed: sideSign * (0.9 + Math.random() * 1.2),
           peakAlpha,
@@ -1494,6 +1494,7 @@ export class WeatherAndTireFx {
     isNight = false,
     fogColor = null,
     fogDensity = null,
+    windState = null,
     dt = 1 / 60,
   } = {}) {
     if (!this.group.visible) return;
@@ -1548,7 +1549,8 @@ export class WeatherAndTireFx {
       }
     }
 
-    // 1. Pioggia 3D su 2 livelli di profondità
+    // 1. Pioggia 3D su 2 livelli di profondità (verticale a vento=0, inclinata dal vento reale)
+    const activeWind = windState || worldState?.windState || null;
     if (isRain && activeCar) {
       const cameraPos = camera?.position ?? null;
       this._updateRainLayer(
@@ -1558,7 +1560,8 @@ export class WeatherAndTireFx {
         effectiveRainIntensity,
         safeDt,
         true,
-        teleported
+        teleported,
+        activeWind
       );
       this._updateRainLayer(
         this._rainFar,
@@ -1567,7 +1570,8 @@ export class WeatherAndTireFx {
         effectiveRainIntensity,
         safeDt,
         false,
-        teleported
+        teleported,
+        activeWind
       );
     } else {
       this._rainNear.lines.visible = false;
@@ -1637,9 +1641,11 @@ export class WeatherAndTireFx {
       }
     }
 
-    // 4. Integrazione particelle & upload GPU
-    this._stepBillboardPool(this._sprayPool, safeDt);
-    this._stepBillboardPool(this._smokePool, safeDt);
+    // 4. Integrazione particelle & upload GPU (con deriva vento reale su spray e fumo)
+    const windVx = activeWind?.active ? (activeWind.windVx || 0) : 0;
+    const windVz = activeWind?.active ? (activeWind.windVz || 0) : 0;
+    this._stepBillboardPool(this._sprayPool, safeDt, windVx, windVz);
+    this._stepBillboardPool(this._smokePool, safeDt, windVx * 0.55, windVz * 0.55);
 
     this._lastDebugStats.activeRainNear = this._rainNear.lines.visible ? this._rainNear.activeDrops : 0;
     this._lastDebugStats.activeRainFar = this._rainFar.lines.visible ? this._rainFar.activeDrops : 0;

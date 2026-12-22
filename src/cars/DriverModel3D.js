@@ -3426,7 +3426,8 @@ export function createAnimatedDriverArmsAssembly(initialOptions = {}) {
   let lastWheelRotZ = 0;
   let hasEvaluatedSteer = false;
   let lastWheelRotX = 0;
-  let lastCalibration = { scaleXY: 1.0, offsetZ: 0.0, pitchDeltaX: 0.0 };
+  let lastCalibration = { scaleXY: 1.0, offsetX: 0.0, offsetY: 0.0, offsetZ: 0.0, pitchDeltaX: 0.0 };
+  let customCalibration = null;
   let lastGripMetrics = {
     gripHalfX: clamp(Number(initialOptions.steeringGripHalfX) || REF_WHEEL_GRIP_HALF_X, 0.106, 0.134),
     gripY: Number.isFinite(initialOptions.steeringGripY) ? initialOptions.steeringGripY : REF_WHEEL_GRIP_Y,
@@ -3443,12 +3444,29 @@ export function createAnimatedDriverArmsAssembly(initialOptions = {}) {
       const gz = Number.isFinite(metrics.gripZ) ? metrics.gripZ : REF_WHEEL_GRIP_Z;
       const wp = Number.isFinite(metrics.wheelPitchRad) ? metrics.wheelPitchRad : REF_WHEEL_PITCH_RAD;
       lastGripMetrics = { gripHalfX: gx, gripY: gy, gripZ: gz, wheelPitchRad: wp };
+      if (metrics.customCalibration && typeof metrics.customCalibration === 'object') {
+        customCalibration = metrics.customCalibration;
+      }
+    }
+
+    // Calibrazione esplicita per modelli storici / WEC che riusano le livree guanti 2026
+    if (customCalibration) {
+      const s = Number.isFinite(customCalibration.scaleXY) ? customCalibration.scaleXY : 1.0;
+      const ox = Number.isFinite(customCalibration.offsetX) ? customCalibration.offsetX : 0.0;
+      const oy = Number.isFinite(customCalibration.offsetY) ? customCalibration.offsetY : 0.0;
+      const oz = Number.isFinite(customCalibration.offsetZ) ? customCalibration.offsetZ : 0.0;
+      const px = Number.isFinite(customCalibration.pitchDeltaX) ? customCalibration.pitchDeltaX : 0.0;
+      lastCalibration = { scaleXY: s, offsetX: ox, offsetY: oy, offsetZ: oz, pitchDeltaX: px };
+      calibrationGroup.scale.set(s, s, 1.0);
+      calibrationGroup.position.set(ox, oy, oz);
+      calibrationGroup.rotation.set(px, 0, 0);
+      return;
     }
 
     // Quando la scuderia usa la propria clip dedicata (`steer_<teamId>`) calibrata 1:1 in Blender
     // sulla mesh reale di quel volante, NON applichiamo nessuno stretching o offset artificiale!
     if (hasDedicatedTeamClip) {
-      lastCalibration = { scaleXY: 1.0, offsetZ: 0.0, pitchDeltaX: 0.0 };
+      lastCalibration = { scaleXY: 1.0, offsetX: 0.0, offsetY: 0.0, offsetZ: 0.0, pitchDeltaX: 0.0 };
       calibrationGroup.scale.set(1.0, 1.0, 1.0);
       calibrationGroup.position.set(0, 0, 0);
       calibrationGroup.rotation.set(0, 0, 0);
@@ -3459,7 +3477,7 @@ export function createAnimatedDriverArmsAssembly(initialOptions = {}) {
     const scaleXY = clamp(lastGripMetrics.gripHalfX / REF_WHEEL_GRIP_HALF_X, 0.91, 1.08);
     const offsetZ = clamp(lastGripMetrics.gripZ - REF_WHEEL_GRIP_Z, -0.008, 0.008);
     const pitchDeltaX = clamp((lastGripMetrics.wheelPitchRad - REF_WHEEL_PITCH_RAD) * 0.18, -0.0785, 0.0785);
-    lastCalibration = { scaleXY, offsetZ, pitchDeltaX };
+    lastCalibration = { scaleXY, offsetX: 0.0, offsetY: 0.0, offsetZ, pitchDeltaX };
 
     calibrationGroup.scale.set(scaleXY, scaleXY, 1.0);
     calibrationGroup.position.set(0, 0, offsetZ);
@@ -3518,6 +3536,8 @@ export function createAnimatedDriverArmsAssembly(initialOptions = {}) {
       steerAction.setLoop(THREE.LoopOnce, 1);
       steerAction.clampWhenFinished = true;
       steerAction.play();
+      const initNorm = clamp((lastWheelRotZ + maxAnimRad) / (2 * maxAnimRad), 0, 1);
+      mixer.setTime(initNorm * steerClip.duration);
       steerAction.paused = true;
     } else if (nextClip && !steerAction) {
       mixer = mixer || new THREE.AnimationMixer(rigRoot);
@@ -3528,6 +3548,8 @@ export function createAnimatedDriverArmsAssembly(initialOptions = {}) {
       steerAction.setLoop(THREE.LoopOnce, 1);
       steerAction.clampWhenFinished = true;
       steerAction.play();
+      const initNorm = clamp((lastWheelRotZ + maxAnimRad) / (2 * maxAnimRad), 0, 1);
+      mixer.setTime(initNorm * steerClip.duration);
       steerAction.paused = true;
     }
     applyCalibration(null);
@@ -3542,8 +3564,11 @@ export function createAnimatedDriverArmsAssembly(initialOptions = {}) {
     hasEvaluatedSteer = true;
     const norm = clamp((lastWheelRotZ + maxAnimRad) / (2 * maxAnimRad), 0, 1);
     const targetTime = norm * steerClip.duration;
-    steerAction.time = targetTime;
-    mixer.update(0);
+    steerAction.paused = false;
+    steerAction.enabled = true;
+    steerAction.setEffectiveWeight(1.0);
+    mixer.setTime(targetTime);
+    steerAction.paused = true;
     rigRoot.updateMatrixWorld(true);
   };
 
@@ -3893,6 +3918,7 @@ export function createCockpitDriverAssembly(initialOptions = {}) {
       steeringGripY: currentGripMetrics.gripY,
       steeringGripZ: currentGripMetrics.gripZ,
       steeringWheelPitchRad: currentGripMetrics.wheelPitchRad,
+      customCalibration: initialOptions.handCalibration || null,
     });
     root.add(animatedArmsAssembly.group);
   }
@@ -3931,6 +3957,7 @@ export function createCockpitDriverAssembly(initialOptions = {}) {
           wheelPitchRad: Number.isFinite(metrics.wheelPitchRad)
             ? metrics.wheelPitchRad
             : currentGripMetrics.wheelPitchRad,
+          customCalibration: metrics.customCalibration || currentGripMetrics.customCalibration || null,
         };
         animatedArmsAssembly.setGripMetrics(currentGripMetrics);
       }

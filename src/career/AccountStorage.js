@@ -24,6 +24,19 @@ export const LEGACY_GLOBAL_STORAGE_KEYS = Object.freeze([
   'f1_2026_night_quality_v1',
   'f1_2026_sky_preset_v1',
   'f1_game_audio_muted_v1',
+  'f1_2026_telemetry_library_v1',
+]);
+
+export const ACCOUNT_SCOPED_SETTINGS_KEYS = Object.freeze([
+  'f1_game_hud_layout_v1',
+  'f1_game_keybindings_v1',
+  'f1_game_physics_settings_v1',
+  'f1_game_default_camera_v1',
+  'f1_game_dynamic_racing_line_v1',
+  'f1_2026_graphics_quality_v1',
+  'f1_2026_night_quality_v1',
+  'f1_2026_sky_preset_v1',
+  'f1_game_audio_muted_v1',
 ]);
 
 let memoryRegistryJson = null;
@@ -111,6 +124,17 @@ function normalizeAccountEntry(raw, fallbackIdx = 0) {
     createdAt: typeof src.createdAt === 'string' && src.createdAt ? src.createdAt : nowIso,
     lastActiveAt: typeof src.lastActiveAt === 'string' && src.lastActiveAt ? src.lastActiveAt : nowIso,
     quickStats: createEmptyAccountQuickStats(src.quickStats),
+    username:
+      typeof src.username === 'string' && src.username.trim()
+        ? src.username.trim().slice(0, 24)
+        : '',
+    cloudUserId:
+      typeof src.cloudUserId === 'string' && src.cloudUserId.trim()
+        ? src.cloudUserId.trim()
+        : '',
+    authMode: src.authMode === 'cloud' ? 'cloud' : 'local',
+    lastSyncedAt:
+      typeof src.lastSyncedAt === 'string' && src.lastSyncedAt ? src.lastSyncedAt : null,
   };
 }
 
@@ -342,6 +366,12 @@ export function updateActiveAccountProfile(updates = {}, explicitStorage = null)
       ...(updates.quickStats
         ? { quickStats: createEmptyAccountQuickStats(updates.quickStats) }
         : {}),
+      ...(typeof updates.username === 'string' ? { username: updates.username } : {}),
+      ...(typeof updates.cloudUserId === 'string' ? { cloudUserId: updates.cloudUserId } : {}),
+      ...(updates.authMode === 'cloud' || updates.authMode === 'local'
+        ? { authMode: updates.authMode }
+        : {}),
+      ...(updates.lastSyncedAt !== undefined ? { lastSyncedAt: updates.lastSyncedAt } : {}),
       lastActiveAt: new Date().toISOString(),
     });
   });
@@ -486,4 +516,164 @@ export function deletePersonalAccount(accountId, explicitStorage = null) {
     },
     explicitStorage
   );
+}
+
+/**
+ * Crea o aggiorna un account collegato al Cloud nel registro locale e lo imposta come attivo.
+ */
+export function upsertCloudAccountInRegistry(
+  {
+    cloudUserId,
+    username = '',
+    name = 'Pilota F1',
+    code = '',
+    preferredTeamId = 'ferrari',
+    preferredDriverId = 'leclerc',
+    quickStats = null,
+    authMode = 'cloud',
+    lastSyncedAt = null,
+  } = {},
+  explicitStorage = null
+) {
+  const reg = loadAccountsRegistry(explicitStorage);
+  const safeId = cloudUserId
+    ? `cloud_${String(cloudUserId).replace(/[^a-zA-Z0-9_-]/g, '')}`
+    : generateAccountId();
+  const cleanName =
+    typeof name === 'string' && name.trim() ? name.trim().slice(0, 24) : username || 'Pilota F1';
+  const existingIdx = reg.accounts.findIndex(
+    (a) => a.id === safeId || (cloudUserId && a.cloudUserId === cloudUserId)
+  );
+  const nowIso = new Date().toISOString();
+
+  const entry = normalizeAccountEntry({
+    ...(existingIdx >= 0 ? reg.accounts[existingIdx] : {}),
+    id: existingIdx >= 0 ? reg.accounts[existingIdx].id : safeId,
+    name: cleanName,
+    code: code || deriveAccountCode(cleanName),
+    preferredTeamId: preferredTeamId || 'ferrari',
+    preferredDriverId: preferredDriverId || 'leclerc',
+    quickStats: quickStats || (existingIdx >= 0 ? reg.accounts[existingIdx].quickStats : null),
+    username: String(username || '').trim().slice(0, 24),
+    cloudUserId: String(cloudUserId || ''),
+    authMode: authMode === 'cloud' ? 'cloud' : 'local',
+    lastSyncedAt: lastSyncedAt || nowIso,
+    lastActiveAt: nowIso,
+  });
+
+  let nextAccounts;
+  if (existingIdx >= 0) {
+    nextAccounts = reg.accounts.map((a, i) => (i === existingIdx ? entry : a));
+  } else {
+    // Se l'account attivo era un profilo ospite locale senza cloudUserId (con lo stesso nome o iniziale),
+    // lo sostituiamo per evitare duplicati nel menu a tendina "Seleziona account personale"
+    const activeGuest = reg.accounts.find((a) => a.id === reg.activeAccountId);
+    const shouldReplaceGuest =
+      (reg.needsOnboarding && reg.accounts.length === 1 && !reg.accounts[0].cloudUserId) ||
+      (activeGuest &&
+        !activeGuest.cloudUserId &&
+        activeGuest.name.trim().toLowerCase() === cleanName.trim().toLowerCase());
+    if (shouldReplaceGuest) {
+      nextAccounts = reg.accounts.map((a) => (a.id === activeGuest.id ? entry : a));
+    } else {
+      nextAccounts = [...reg.accounts, entry];
+    }
+  }
+
+  const nextReg = saveAccountsRegistry(
+    {
+      ...reg,
+      needsOnboarding: false,
+      activeAccountId: entry.id,
+      accounts: nextAccounts,
+    },
+    explicitStorage
+  );
+  return {
+    registry: nextReg,
+    account: nextReg.accounts.find((a) => a.id === entry.id) || entry,
+  };
+}
+
+/**
+ * Esporta l'intero snapshot serializzabile di un account (Carriera, Record Pista,
+ * tutte le Impostazioni scoped e Libreria Telemetrie) per la sincronizzazione Cloud multi-PC.
+ */
+export function exportAccountFullSnapshot(accountId = null, explicitStorage = null) {
+  const storage = resolveStorage(explicitStorage);
+  const reg = loadAccountsRegistry(explicitStorage);
+  const targetId = accountId || reg.activeAccountId;
+  const account = reg.accounts.find((a) => a.id === targetId) || reg.accounts[0];
+
+  const readJsonSafe = (baseKey, fallback) => {
+    if (!storage || typeof storage.getItem !== 'function') return fallback;
+    try {
+      const raw = storage.getItem(getAccountScopedKey(account.id, baseKey));
+      return raw ? JSON.parse(raw) : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+
+  const settings = {};
+  if (storage && typeof storage.getItem === 'function') {
+    for (const baseKey of ACCOUNT_SCOPED_SETTINGS_KEYS) {
+      const val = storage.getItem(getAccountScopedKey(account.id, baseKey));
+      if (val !== null && val !== undefined) {
+        settings[baseKey] = val;
+      }
+    }
+  }
+
+  return {
+    profile: {
+      name: account.name,
+      code: account.code,
+      username: account.username || '',
+      preferredTeamId: account.preferredTeamId,
+      preferredDriverId: account.preferredDriverId,
+      quickStats: createEmptyAccountQuickStats(account.quickStats),
+    },
+    career_state: readJsonSafe('f1_game_career_v1', null),
+    track_records: readJsonSafe('f1_game_track_records_v1', {}),
+    settings,
+    saved_telemetries: readJsonSafe('f1_2026_telemetry_library_v1', []),
+    updated_at: new Date().toISOString(),
+  };
+}
+
+/**
+ * Ripristina nel namespace locale di un account l'intero snapshot scaricato dal Cloud.
+ */
+export function importAccountFullSnapshot(accountId, snapshot = {}, explicitStorage = null) {
+  const storage = resolveStorage(explicitStorage);
+  if (!storage || typeof storage.setItem !== 'function' || !accountId || !snapshot) {
+    return false;
+  }
+  const writeSafe = (baseKey, val) => {
+    try {
+      storage.setItem(getAccountScopedKey(accountId, baseKey), val);
+    } catch {
+      // Ignore quota errors
+    }
+  };
+
+  if (snapshot.career_state && typeof snapshot.career_state === 'object' && Object.keys(snapshot.career_state).length > 0) {
+    writeSafe('f1_game_career_v1', JSON.stringify(snapshot.career_state));
+  }
+  if (snapshot.track_records && typeof snapshot.track_records === 'object') {
+    writeSafe('f1_game_track_records_v1', JSON.stringify(snapshot.track_records));
+    writeSafe('f1_game_track_records_s2_fix_v1', '1');
+  }
+  if (snapshot.settings && typeof snapshot.settings === 'object') {
+    for (const baseKey of ACCOUNT_SCOPED_SETTINGS_KEYS) {
+      if (typeof snapshot.settings[baseKey] === 'string') {
+        writeSafe(baseKey, snapshot.settings[baseKey]);
+      }
+    }
+  }
+  if (Array.isArray(snapshot.saved_telemetries)) {
+    writeSafe('f1_2026_telemetry_library_v1', JSON.stringify(snapshot.saved_telemetries));
+  }
+  return true;
 }

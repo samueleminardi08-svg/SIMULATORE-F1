@@ -12,15 +12,15 @@
     "semantic_hash": "dfe5fa7939121e96d61b54077cc9ab84"
   },
   "package.json": {
-    "mtime": 1797401374.2995706,
-    "seen": 1797401417.6837282,
-    "ast_hash": "439026deed39ebb1e11a82fee7542c81",
+    "mtime": 1797967119.187392,
+    "seen": 1797968425.7995691,
+    "ast_hash": "2b1685f6f9beaf472b23901df0f897e5",
     "semantic_hash": ""
   },
   "src/cars/CarModel3D.js": {
-    "mtime": 1797416393.0510607,
-    "seen": 1797417163.4517703,
-    "ast_hash": "85098c89e931cc65dc1268bcd2284a45",
+    "mtime": 1797962964.270995,
+    "seen": 1797963084.9461877,
+    "ast_hash": "ae5709ac5f14a2bfc8584227497f947e",
     "semantic_hash": ""
   },
   "src/config/constants.js": {
@@ -36,39 +36,39 @@
     "semantic_hash": ""
   },
   "src/core/WorldState.js": {
-    "mtime": 1797403333.5514188,
-    "seen": 1797403546.9500096,
-    "ast_hash": "4839b298013bac58cc8e8da39a2a222c",
+    "mtime": 1797956742.4714427,
+    "seen": 1797957230.0739872,
+    "ast_hash": "22ef0767ecd8fe2e17015c15ace6e99d",
     "semantic_hash": ""
   },
   "src/input/InputManager.js": {
-    "mtime": 1797401374.3204522,
-    "seen": 1797401417.683865,
-    "ast_hash": "dfc63aee71e68130964a8ff6a5b4d538",
+    "mtime": 1797942878.6014135,
+    "seen": 1797943380.0946903,
+    "ast_hash": "03a11687200facc48bbe0dc67fdac653",
     "semantic_hash": ""
   },
   "src/main.js": {
-    "mtime": 1797516123.3612468,
-    "seen": 1797516404.5769918,
-    "ast_hash": "42a75afecdd2faf31cb02d990311de5b",
+    "mtime": 1797967703.3849726,
+    "seen": 1797968425.8151305,
+    "ast_hash": "aa2882b4169be14631ae464183c73942",
     "semantic_hash": ""
   },
   "src/physics/CarPhysics.js": {
-    "mtime": 1797402531.3618438,
-    "seen": 1797402664.415749,
-    "ast_hash": "22753ec3e20ce9c584c41444e0d01ecd",
+    "mtime": 1797956734.9033885,
+    "seen": 1797957230.0739973,
+    "ast_hash": "7958af23b9fbc4e357cda35ca4224b56",
     "semantic_hash": ""
   },
   "src/rendering/SceneManager.js": {
-    "mtime": 1797425124.9586587,
-    "seen": 1797425208.6146944,
-    "ast_hash": "7bfe7bd3520a9e925eae73387d878ce8",
+    "mtime": 1797956662.685383,
+    "seen": 1797957230.0740235,
+    "ast_hash": "de13b44ed056c5f9e87ab899500c1f60",
     "semantic_hash": ""
   },
   "src/tracks/TrackBuilder.js": {
-    "mtime": 1797446451.7373843,
-    "seen": 1797449068.8829975,
-    "ast_hash": "73d509cc8c9857837519ec4703917d43",
+    "mtime": 1797942743.20057,
+    "seen": 1797943380.0948708,
+    "ast_hash": "56a83038f22afc839e61ea41d86ee778",
     "semantic_hash": ""
   },
   "src/tracks/test_track.js": {
@@ -84,9 +84,9 @@
     "semantic_hash": ""
   },
   "index.html": {
-    "mtime": 1797515948.919899,
-    "seen": 1797516404.5771,
-    "ast_hash": "f84493a0e066ec3acf3b6db10cc04aac",
+    "mtime": 1797968095.63627,
+    "seen": 1797968425.8293977,
+    "ast_hash": "371795ed8669942fbc8476086d423c9d",
     "semantic_hash": ""
   },
   "src/rendering/CameraController.js": {
@@ -96,15 +96,15 @@
     "semantic_hash": ""
   },
   "src/physics/Collisions.js": {
-    "mtime": 1797402531.011587,
-    "seen": 1797402664.4157507,
-    "ast_hash": "79e45fcf042296d6c89def532a2ad1df",
+    "mtime": 1797942590.473765,
+    "seen": 1797943380.0947158,
+    "ast_hash": "105a5f384068d08cc0129365a739838c",
     "semantic_hash": ""
   },
   "src/tracks/TrackSurface.js": {
-    "mtime": 1797408047.4088094,
-    "seen": 1797408834.9974148,
-    "ast_hash": "028ec81dc96fd99ed2763ac655f27e62",
+    "mtime": 1797942708.0225286,
+    "seen": 1797943380.0948873,
+    "ast_hash": "1b538f85815f98a0603ac04ea6fc787e",
     "semantic_hash": ""
   },
   "src/tracks/calendar2026/monza.js": {
@@ -120,21 +120,21 @@
     "semantic_hash": ""
   },
   "src/race/TimingSystem.js": {
-    "mtime": 1797403431.4714198,
-    "seen": 1797403546.9500246,
-    "ast_hash": "095de73928672dc1a758ba90e9b8a259",
+    "mtime": 1797938789.3310413,
+    "seen": 1797943380.0947487,
+    "ast_hash": "5779fb1608adc928be9bc5cd0366391a",
     "semantic_hash": ""
   },
   "src/ui/HudOverlay.js": {
-    "mtime": 1797516122.9598408,
-    "seen": 1797516404.5770674,
-    "ast_hash": "149c05f659916f16be2155a5db8fdf61",
+    "mtime": 1797785993.1512272,
+    "seen": 1797786092.7465348,
+    "ast_hash": "d5d43041321aecda723968f54422d047",
     "semantic_hash": ""
   },
   "src/physics/AeroAndTires.js": {
-    "mtime": 1796725887.1193,
-    "seen": 1796727481.0970285,
-    "ast_hash": "79150a2170ccc97ff2c8a0ddeb445c3e",
+    "mtime": 1797942149.7892985,
+    "seen": 1797943380.094706,
+    "ast_hash": "e2cdda0f2061a2e9af22a0153a81e73a",
     "semantic_hash": ""
   },
   "src/physics/Suspension.js": {
@@ -144,15 +144,15 @@
     "semantic_hash": ""
   },
   "src/ai/BotController.js": {
-    "mtime": 1797437976.1640139,
-    "seen": 1797438154.2032497,
-    "ast_hash": "0b504f267bbfc15fd373f19f9111f20e",
+    "mtime": 1797942590.3351262,
+    "seen": 1797943380.0946107,
+    "ast_hash": "e87014e93a0263532436bc7a6ac31ff3",
     "semantic_hash": ""
   },
   "src/config/f1_2026_data.js": {
-    "mtime": 1795643203.0260663,
-    "seen": 1795643426.176515,
-    "ast_hash": "c218e60c3d44c27ccd45126ca244b7a2",
+    "mtime": 1797943031.2898932,
+    "seen": 1797943380.0946572,
+    "ast_hash": "3ea954b2f9818c87c8e348ee9e27e3a2",
     "semantic_hash": ""
   },
   "src/race/RaceManager.js": {
@@ -168,9 +168,9 @@
     "semantic_hash": ""
   },
   "src/ui/MenuManager.js": {
-    "mtime": 1797516674.977922,
-    "seen": 1797516773.2809293,
-    "ast_hash": "ac15ec6603144f9aae7133efa7d9ebe6",
+    "mtime": 1797967659.6177828,
+    "seen": 1797968425.826055,
+    "ast_hash": "ee82d93d90d83ea1e73e65b7f76d0c54",
     "semantic_hash": ""
   },
   "src/race/QualifyingManager.js": {
@@ -186,21 +186,21 @@
     "semantic_hash": ""
   },
   "src/rendering/GarageScene3D.js": {
-    "mtime": 1797515904.543514,
-    "seen": 1797516404.5770087,
-    "ast_hash": "0f770720a6c1d5431e0642429a719519",
+    "mtime": 1797953295.4841738,
+    "seen": 1797953852.0476136,
+    "ast_hash": "a74de24b1548584e62f5484a569874f0",
     "semantic_hash": ""
   },
   "src/network/RoomManager.js": {
-    "mtime": 1797515851.881741,
-    "seen": 1797516404.5769928,
-    "ast_hash": "ea26c6d2fcfaa46e5bc986fcd9988bdc",
+    "mtime": 1797786021.5171554,
+    "seen": 1797786092.746461,
+    "ast_hash": "7282e0f3e4eef796e364ae31d76b120e",
     "semantic_hash": ""
   },
   "vite.config.js": {
-    "mtime": 1797372372.8104494,
-    "seen": 1797372659.8561876,
-    "ast_hash": "214a779416abc51fc4449078cde2afc5",
+    "mtime": 1797967119.2755606,
+    "seen": 1797968425.8267486,
+    "ast_hash": "8c3c4d949fd12b7803424319b30c1b8a",
     "semantic_hash": ""
   },
   "src/tracks/calendar2026/index.js": {
@@ -354,9 +354,9 @@
     "semantic_hash": ""
   },
   "src/ui/UiTheme.js": {
-    "mtime": 1797515904.9628036,
-    "seen": 1797516404.5770729,
-    "ast_hash": "2f3138fc41bd675595bbb773968c2d5c",
+    "mtime": 1797962964.42413,
+    "seen": 1797963084.946426,
+    "ast_hash": "42def51675332c494bae9a663b1b1486",
     "semantic_hash": ""
   },
   "PROMPT/prompt-antigravity-gioco-f1-modifiche.md": {
@@ -462,9 +462,9 @@
     "semantic_hash": ""
   },
   "public/assets/3d/manifest.json": {
-    "mtime": 1797401374.2995706,
-    "seen": 1797401417.683732,
-    "ast_hash": "3ca2211cbf995200083245d6526a9bdd",
+    "mtime": 1797962230.5883434,
+    "seen": 1797963084.945919,
+    "ast_hash": "5682341b80cbc949d7b9c22cd51298b5",
     "semantic_hash": ""
   },
   "public/draco/draco_decoder.js": {
@@ -492,9 +492,9 @@
     "semantic_hash": ""
   },
   "scripts/import-and-optimize-glbs.mjs": {
-    "mtime": 1796825490.1248238,
-    "seen": 1796826675.1557508,
-    "ast_hash": "6a2973a5c847596283c71d0652e330f8",
+    "mtime": 1797944248.325464,
+    "seen": 1797944319.4706752,
+    "ast_hash": "3dba7de9b0597d6dbe4776fb6183987d",
     "semantic_hash": ""
   },
   "src/rendering/AssetManager3D.js": {
@@ -504,9 +504,9 @@
     "semantic_hash": ""
   },
   "CREDITS_ASSETS.md": {
-    "mtime": 1797401373.9838538,
-    "seen": 1797401417.6839497,
-    "ast_hash": "c8cfcdc521d03ad84462e944f71d0a18",
+    "mtime": 1797962230.5888789,
+    "seen": 1797963084.9464393,
+    "ast_hash": "37445c0d3a0f66a257f59f0a72dfc64d",
     "semantic_hash": ""
   },
   "assets_import/sketchfab/README.md": {
@@ -540,9 +540,9 @@
     "semantic_hash": ""
   },
   "src/rendering/NightSky.js": {
-    "mtime": 1796826029.5436845,
-    "seen": 1796826675.1558034,
-    "ast_hash": "8d98b35597ac581386335202341229a9",
+    "mtime": 1797787342.5849934,
+    "seen": 1797889352.6836033,
+    "ast_hash": "99491e5d5274e663d157593496c7eabd",
     "semantic_hash": ""
   },
   "src/tracks/TrackFloodlights.js": {
@@ -702,9 +702,9 @@
     "semantic_hash": ""
   },
   "src/rendering/DaySkyDome.js": {
-    "mtime": 1797401374.32607,
-    "seen": 1797401417.683882,
-    "ast_hash": "249e46f2d799cdc6e63fe1e81406c07a",
+    "mtime": 1797787332.1072378,
+    "seen": 1797889352.6835947,
+    "ast_hash": "b3fe181e96cf9ae3af8e1f8edf6b293d",
     "semantic_hash": ""
   },
   "PROMPT/prompt-APP-F1-grafica asfalto.md": {
@@ -714,9 +714,9 @@
     "semantic_hash": ""
   },
   "src/rendering/WeatherAndTireFx.js": {
-    "mtime": 1796726717.824448,
-    "seen": 1796727481.0970523,
-    "ast_hash": "c85c037e8bba2186114ddf51de8aa56d",
+    "mtime": 1797942207.3097672,
+    "seen": 1797943380.0948498,
+    "ast_hash": "07ca2573973f10d153b7d5412bcae4d3",
     "semantic_hash": ""
   },
   "scripts/build-custom-asphalt-pbr.mjs": {
@@ -774,15 +774,15 @@
     "semantic_hash": ""
   },
   "src/ai/DriverProfiles.js": {
-    "mtime": 1796151387.7901258,
-    "seen": 1796151673.255637,
-    "ast_hash": "e1b3e02ccc4b1c637d196e6cb67f99d5",
+    "mtime": 1797943031.4918134,
+    "seen": 1797943380.0946136,
+    "ast_hash": "af0bc2dbc3d41a6fa270072993a5173d",
     "semantic_hash": ""
   },
   "src/ai/RacingLineSolver.js": {
-    "mtime": 1796825576.6397376,
-    "seen": 1796826675.1557617,
-    "ast_hash": "8dd2611ee4dd4b88c72a7befe9c7ed3a",
+    "mtime": 1797942535.4452586,
+    "seen": 1797943380.0946152,
+    "ast_hash": "c2d611b37e8cbdb1a75ddf2bae89bc8a",
     "semantic_hash": ""
   },
   "src/config/physicsSettings.js": {
@@ -798,9 +798,9 @@
     "semantic_hash": ""
   },
   "src/config/keybindings.js": {
-    "mtime": 1797515819.3084779,
-    "seen": 1797516404.5769846,
-    "ast_hash": "80f493dfd84b07eea5ccb8d9e7044394",
+    "mtime": 1797942801.2599113,
+    "seen": 1797943380.094667,
+    "ast_hash": "6eeb89bccab014b0537ca86ab465403e",
     "semantic_hash": ""
   },
   "PROMPT/prompt-modifiche-random.md": {
@@ -1014,9 +1014,9 @@
     "semantic_hash": ""
   },
   "src/rendering/DynamicRacingLine.js": {
-    "mtime": 1797515822.4622536,
-    "seen": 1797516404.5770075,
-    "ast_hash": "26e3b0ffd50c8f0b073de0c4886b778e",
+    "mtime": 1797785945.9317803,
+    "seen": 1797786092.7464757,
+    "ast_hash": "e8a95d14ab8d67b19a4e13b21ac5b905",
     "semantic_hash": ""
   },
   "PROMPT/prompt-correzzione-traiettorie.md": {
@@ -1044,9 +1044,9 @@
     "semantic_hash": ""
   },
   "src/tracks/TrackProps3D.js": {
-    "mtime": 1797448300.1149633,
-    "seen": 1797449068.8830004,
-    "ast_hash": "6479b0ec2be993f6d7a96774dc93a2ee",
+    "mtime": 1797889286.5182283,
+    "seen": 1797889352.6836221,
+    "ast_hash": "199f7f979aebf2e34f01bc1d59061887",
     "semantic_hash": ""
   },
   "scripts/verify-step4-cars.mjs": {
@@ -1056,9 +1056,9 @@
     "semantic_hash": ""
   },
   "src/cars/CarLiveryAndNumbers.js": {
-    "mtime": 1796163054.9224908,
-    "seen": 1796163665.8269868,
-    "ast_hash": "035aabacbeb71cc5be6602b6801cb73f",
+    "mtime": 1797956643.1592538,
+    "seen": 1797957230.0739691,
+    "ast_hash": "1945670ecac756cbb0233b6b03627b63",
     "semantic_hash": ""
   },
   "scripts/verify-step5-drivers.mjs": {
@@ -1068,9 +1068,9 @@
     "semantic_hash": ""
   },
   "src/cars/DriverModel3D.js": {
-    "mtime": 1797401374.3182087,
-    "seen": 1797401417.6838543,
-    "ast_hash": "13484021af2a9e6cf32f23b1766e9117",
+    "mtime": 1797959391.149948,
+    "seen": 1797959686.5883124,
+    "ast_hash": "68e1c218cd20c332f50fe3fc707dd2c9",
     "semantic_hash": ""
   },
   "PROMPT/prompt-modifiche-finali.md": {
@@ -1362,9 +1362,9 @@
     "semantic_hash": ""
   },
   "scripts/run-tests.mjs": {
-    "mtime": 1797516321.2049434,
-    "seen": 1797516404.5769598,
-    "ast_hash": "3a338444aed22d90322f0ab95afdec95",
+    "mtime": 1797967814.8138587,
+    "seen": 1797968425.811218,
+    "ast_hash": "9e54cb0f8c9dea628048940ffc72b154",
     "semantic_hash": ""
   },
   "src/ai/RealRacelineLoader.js": {
@@ -2166,9 +2166,9 @@
     "semantic_hash": ""
   },
   "src/rendering/GraphicsQualityConfig.js": {
-    "mtime": 1797515820.7053897,
-    "seen": 1797516404.5770106,
-    "ast_hash": "44e64baad244b07a29942e4bf9843957",
+    "mtime": 1797942590.2823844,
+    "seen": 1797943380.0947876,
+    "ast_hash": "a9584a69d8853f320688503ed6c4801e",
     "semantic_hash": ""
   },
   "src/rendering/Gt7ToneMapping.js": {
@@ -2250,105 +2250,105 @@
     "semantic_hash": ""
   },
   "scripts/fetch-driver-photos.mjs": {
-    "mtime": 1797515866.516965,
-    "seen": 1797516404.5769465,
-    "ast_hash": "7aee688129cab205adcb2d68830615e5",
+    "mtime": 1797943145.4578938,
+    "seen": 1797943380.0945735,
+    "ast_hash": "205a00496a0581717b3a1541c1bf2139",
     "semantic_hash": ""
   },
   "src/career/AccountStorage.js": {
-    "mtime": 1797515779.870569,
-    "seen": 1797516404.5769708,
-    "ast_hash": "39dbc7270168b31b5becaf4b39f0ce0e",
+    "mtime": 1797968090.4503634,
+    "seen": 1797968425.8122497,
+    "ast_hash": "d62c5ee929dff9a02ec623c75e42e968",
     "semantic_hash": ""
   },
   "public/assets/drivers/albon.webp": {
-    "mtime": 1797515879.521,
-    "seen": 1797516404.5772536,
-    "ast_hash": "c79fbb3258c546e0ca71bb79cb3fcbb7",
+    "mtime": 1797943070.046,
+    "seen": 1797943380.0955288,
+    "ast_hash": "89c1d8fbc71d2e9c89f6988e1b168a8a",
     "semantic_hash": ""
   },
   "public/assets/drivers/alonso.webp": {
-    "mtime": 1797515878.519,
-    "seen": 1797516404.5772548,
-    "ast_hash": "d32d316201020797111803c026c02a3a",
+    "mtime": 1797943067.698,
+    "seen": 1797943380.0955315,
+    "ast_hash": "e504e3fe52e9ae05a80b5c0aee819049",
     "semantic_hash": ""
   },
   "public/assets/drivers/antonelli.webp": {
-    "mtime": 1797515878.141,
-    "seen": 1797516404.5772557,
-    "ast_hash": "76ef85384ccf0de54c5f108126e0a085",
+    "mtime": 1797943066.383,
+    "seen": 1797943380.0955336,
+    "ast_hash": "ee4608220b5a84aa89192b0eb0b245d0",
     "semantic_hash": ""
   },
   "public/assets/drivers/bearman.webp": {
-    "mtime": 1797515882.712,
-    "seen": 1797516404.5772564,
-    "ast_hash": "498a540e7a1d8511f8ee3aa591e1690a",
+    "mtime": 1797943076.16,
+    "seen": 1797943380.0955362,
+    "ast_hash": "a06a3c3490c0bf09406a3452d701f0cc",
     "semantic_hash": ""
   },
   "public/assets/drivers/bortoleto.webp": {
-    "mtime": 1797515883.904,
-    "seen": 1797516404.5772572,
-    "ast_hash": "021947f61fca457cfccb03a2f9cdd68e",
+    "mtime": 1797943077.782,
+    "seen": 1797943380.0955384,
+    "ast_hash": "ad72b44c2e81c482e86d0d91d9070f13",
     "semantic_hash": ""
   },
   "public/assets/drivers/bottas.webp": {
-    "mtime": 1797515884.617,
-    "seen": 1797516404.5772579,
-    "ast_hash": "565555d0567ec3216586ef05645d2d91",
+    "mtime": 1797943080.048,
+    "seen": 1797943380.095541,
+    "ast_hash": "8f7bbdfa33c70c483594584fe5d10a77",
     "semantic_hash": ""
   },
   "public/assets/drivers/colapinto.webp": {
-    "mtime": 1797515880.882,
-    "seen": 1797516404.5772588,
-    "ast_hash": "c1f49d053a6706549af6e3dd7f1d2fe8",
+    "mtime": 1797943072.67,
+    "seen": 1797943380.0955453,
+    "ast_hash": "61f4fdfbcf997280c56acc0611db12b6",
     "semantic_hash": ""
   },
   "public/assets/drivers/gasly.webp": {
-    "mtime": 1797515880.382,
-    "seen": 1797516404.5772595,
-    "ast_hash": "801d2c64289e54a40471342b10388e05",
+    "mtime": 1797943071.68,
+    "seen": 1797943380.0955474,
+    "ast_hash": "23b766ae9d3e3decaf3323b8edc8e63f",
     "semantic_hash": ""
   },
   "public/assets/drivers/hadjar.webp": {
-    "mtime": 1797515876.991,
-    "seen": 1797516404.5772605,
-    "ast_hash": "9a43c77e1987986ba1fe83b59d4258d7",
+    "mtime": 1797943064.516,
+    "seen": 1797943380.0955496,
+    "ast_hash": "3ad340bf7aa5b6282d88c327ca00853e",
     "semantic_hash": ""
   },
   "public/assets/drivers/hamilton.webp": {
-    "mtime": 1797515876.247,
-    "seen": 1797516404.5772617,
-    "ast_hash": "cef9bd06c220e2a28f4159b82687480d",
+    "mtime": 1797943062.492,
+    "seen": 1797943380.0955517,
+    "ast_hash": "248f6634956ec0f540d0e3d3b96248f0",
     "semantic_hash": ""
   },
   "public/assets/drivers/hulkenberg.webp": {
-    "mtime": 1797515883.065,
-    "seen": 1797516404.5772624,
-    "ast_hash": "9be01dc8c6a124ed3b203856d6437ad1",
+    "mtime": 1797943077.06,
+    "seen": 1797943380.0955544,
+    "ast_hash": "87222bb571ed98a501be1e8f82403811",
     "semantic_hash": ""
   },
   "public/assets/drivers/lawson.webp": {
-    "mtime": 1797515881.257,
-    "seen": 1797516404.5772634,
-    "ast_hash": "54413dc75b5f321a2027a3c2b74775dd",
+    "mtime": 1797943073.437,
+    "seen": 1797943380.0955563,
+    "ast_hash": "e36f015b8a74291f1b63d50e311e5ce6",
     "semantic_hash": ""
   },
   "public/assets/drivers/leclerc.webp": {
-    "mtime": 1797515875.87,
-    "seen": 1797516404.577264,
-    "ast_hash": "d7674f4b50865e98c8c3246ce6c2a6a2",
+    "mtime": 1797943061.339,
+    "seen": 1797943380.0955594,
+    "ast_hash": "5b9f5edad2bdd468364c0449d91a2879",
     "semantic_hash": ""
   },
   "public/assets/drivers/lindblad.webp": {
-    "mtime": 1797515881.973,
-    "seen": 1797516404.5772648,
-    "ast_hash": "cc17bb43f143bb2d8d3cf034a2b97ac3",
+    "mtime": 1797943074.469,
+    "seen": 1797943380.0955617,
+    "ast_hash": "cbddea61d74dacb84ec4810a6d02bb71",
     "semantic_hash": ""
   },
   "public/assets/drivers/norris.webp": {
-    "mtime": 1797515875.101,
-    "seen": 1797516404.577266,
-    "ast_hash": "d719d0fae85df4a03befb5047dd6b281",
+    "mtime": 1797943059.289,
+    "seen": 1797943380.0955641,
+    "ast_hash": "2a7ca29d96dd8a7ac1dba4ea9590d916",
     "semantic_hash": ""
   },
   "public/assets/drivers/ocon.webp": {
@@ -2358,45 +2358,1077 @@
     "semantic_hash": ""
   },
   "public/assets/drivers/perez.webp": {
-    "mtime": 1797515884.237,
-    "seen": 1797516404.5772676,
-    "ast_hash": "edd48e0cea5bc61e9bd763a68a738595",
+    "mtime": 1797943078.631,
+    "seen": 1797943380.0955687,
+    "ast_hash": "27f6ec48f47daa86d9cb7dfc77dcf636",
     "semantic_hash": ""
   },
   "public/assets/drivers/piastri.webp": {
-    "mtime": 1797515875.473,
-    "seen": 1797516404.5772684,
-    "ast_hash": "c918884c4f14df9b4dcfa6a551abe28c",
+    "mtime": 1797943060.281,
+    "seen": 1797943380.0955703,
+    "ast_hash": "2880190346790f1e7c73219ed0cf9b79",
     "semantic_hash": ""
   },
   "public/assets/drivers/russell.webp": {
-    "mtime": 1797515877.732,
-    "seen": 1797516404.5772693,
-    "ast_hash": "5b0d3f395153434bd78c521c9b58a20e",
+    "mtime": 1797943065.564,
+    "seen": 1797943380.0955732,
+    "ast_hash": "a9ceee4eba1049f72a4b58ce08e75954",
     "semantic_hash": ""
   },
   "public/assets/drivers/sainz.webp": {
-    "mtime": 1797515879.875,
-    "seen": 1797516404.57727,
-    "ast_hash": "3798e4f2c372c21337cc6b98fb7118d9",
+    "mtime": 1797943070.962,
+    "seen": 1797943380.0955753,
+    "ast_hash": "5ecc29589d7b85c2a482f53d274bd6b2",
     "semantic_hash": ""
   },
   "public/assets/drivers/stroll.webp": {
-    "mtime": 1797515878.913,
-    "seen": 1797516404.5772707,
-    "ast_hash": "cd876c871af33611f754017f639054e5",
+    "mtime": 1797943069.189,
+    "seen": 1797943380.0955791,
+    "ast_hash": "eb48f5cacbf6779cd3c11c19a9d11967",
     "semantic_hash": ""
   },
   "public/assets/drivers/verstappen.webp": {
-    "mtime": 1797515876.635,
-    "seen": 1797516404.5772717,
-    "ast_hash": "7c56c4ead4b7ac385f987e8dd16e257e",
+    "mtime": 1797943063.599,
+    "seen": 1797943380.0955825,
+    "ast_hash": "761616376695220cd2f34533caec1143",
+    "semantic_hash": ""
+  },
+  "src/physics/WindSystem.js": {
+    "mtime": 1797942103.0902603,
+    "seen": 1797943380.094728,
+    "ast_hash": "ae0f4fa3839798129b83a8a0bf2bff11",
+    "semantic_hash": ""
+  },
+  "src/ui/WindMapHud.js": {
+    "mtime": 1797942801.185665,
+    "seen": 1797943380.0950282,
+    "ast_hash": "8203a92e67797cb6b3cc12f68f7c6001",
+    "semantic_hash": ""
+  },
+  "public/assets/drivers/camara.webp": {
+    "mtime": 1797943145.396,
+    "seen": 1797943380.0955427,
+    "ast_hash": "86d1a6bceffd54d9fc7cd3b01a06fb72",
+    "semantic_hash": ""
+  },
+  "scripts/capture-track-photos.mjs": {
+    "mtime": 1797945725.5455735,
+    "seen": 1797952830.77514,
+    "ast_hash": "6c1a4a819525897c1babb530b1855a83",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/albert_park_2026/overview.webp": {
+    "mtime": 1797945890.462,
+    "seen": 1797952830.775546,
+    "ast_hash": "dba78815f89aaf8cd42b1559d8eeb7ac",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/albert_park_2026/pit_straight.webp": {
+    "mtime": 1797945902.352,
+    "seen": 1797952830.775547,
+    "ast_hash": "04a9665b86b333fc0caae32b5011a986",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/albert_park_2026/sector_final.webp": {
+    "mtime": 1797945918.086,
+    "seen": 1797952830.775548,
+    "ast_hash": "05099a48f9977a532cf600cb85481288",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/albert_park_2026/sector_mid.webp": {
+    "mtime": 1797945909.065,
+    "seen": 1797952830.775549,
+    "ast_hash": "5702332206a6a9db2d5591ca7eb1296c",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/austin_2026/overview.webp": {
+    "mtime": 1797952652.794,
+    "seen": 1797952830.7755497,
+    "ast_hash": "6722d9d36ba9c489f4217e697d1e7072",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/austin_2026/pit_straight.webp": {
+    "mtime": 1797952659.548,
+    "seen": 1797952830.7755504,
+    "ast_hash": "d7e385189effbf46fb6be1c6b31e6e60",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/austin_2026/sector_final.webp": {
+    "mtime": 1797952663.025,
+    "seen": 1797952830.7755516,
+    "ast_hash": "9a3d2a2009e65769df782d3558f19677",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/austin_2026/sector_mid.webp": {
+    "mtime": 1797952661.104,
+    "seen": 1797952830.7755523,
+    "ast_hash": "5ce6032fef4247d8aa80286cf27f3a2a",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/bahrain_2026/overview.webp": {
+    "mtime": 1797946040.375,
+    "seen": 1797952830.775553,
+    "ast_hash": "95f07d7bf28538f8b981b7ca85f9f872",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/bahrain_2026/pit_straight.webp": {
+    "mtime": 1797946046.629,
+    "seen": 1797952830.7755537,
+    "ast_hash": "60372bb882058cd7db7bb02b500dc68f",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/bahrain_2026/sector_final.webp": {
+    "mtime": 1797946052.167,
+    "seen": 1797952830.7755547,
+    "ast_hash": "edd9d5ec0a4438245ad407549d6fa899",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/bahrain_2026/sector_mid.webp": {
+    "mtime": 1797946049.031,
+    "seen": 1797952830.7755554,
+    "ast_hash": "f7935a8dd92a897135d9949d5c96fc4f",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/baku_2026/overview.webp": {
+    "mtime": 1797952606.191,
+    "seen": 1797952830.7755563,
+    "ast_hash": "a863d8693a7d2327c07f76e137327101",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/baku_2026/pit_straight.webp": {
+    "mtime": 1797952614.453,
+    "seen": 1797952830.775557,
+    "ast_hash": "6539697da257d6a0f1b978bfeba85583",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/baku_2026/sector_final.webp": {
+    "mtime": 1797952618.424,
+    "seen": 1797952830.7755582,
+    "ast_hash": "af089ec4d52f9c07a0a3230e013b05da",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/baku_2026/sector_mid.webp": {
+    "mtime": 1797952616.584,
+    "seen": 1797952830.7755592,
+    "ast_hash": "062ae698f5f35d5e9922af0659385aba",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/barcelona_2026/overview.webp": {
+    "mtime": 1797946150.445,
+    "seen": 1797952830.77556,
+    "ast_hash": "106f4e2a5080d43dc43b02a3a1c1bcba",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/barcelona_2026/pit_straight.webp": {
+    "mtime": 1797946158.375,
+    "seen": 1797952830.7755606,
+    "ast_hash": "666e666432536178ec9600b59956d7ba",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/barcelona_2026/sector_final.webp": {
+    "mtime": 1797946165.023,
+    "seen": 1797952830.7755616,
+    "ast_hash": "a0103ab826a9ee8d2bffab2b84588da5",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/barcelona_2026/sector_mid.webp": {
+    "mtime": 1797946161.642,
+    "seen": 1797952830.7755623,
+    "ast_hash": "c52e67af4295decc798218d568de07be",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/hungaroring_2026/overview.webp": {
+    "mtime": 1797946217.983,
+    "seen": 1797952830.775563,
+    "ast_hash": "9db11d06b085c8dc43fbee5ed1c62d92",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/hungaroring_2026/pit_straight.webp": {
+    "mtime": 1797946225.372,
+    "seen": 1797952830.7755637,
+    "ast_hash": "a70265abaadefb3cd1a1753794912ee9",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/hungaroring_2026/sector_final.webp": {
+    "mtime": 1797946230.763,
+    "seen": 1797952830.7755644,
+    "ast_hash": "d61195b38cc136ca830e1c1829abe459",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/hungaroring_2026/sector_mid.webp": {
+    "mtime": 1797946227.36,
+    "seen": 1797952830.7755654,
+    "ast_hash": "b0c2d8c9b2de7f8a37ce241927d0a024",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/interlagos_2026/overview.webp": {
+    "mtime": 1797952699.684,
+    "seen": 1797952830.775566,
+    "ast_hash": "d7f6cd9ec30f22c95c57c9dc10fefe2b",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/interlagos_2026/pit_straight.webp": {
+    "mtime": 1797952707.62,
+    "seen": 1797952830.775567,
+    "ast_hash": "410902d43c34b09f3ff9232df4a69eac",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/interlagos_2026/sector_final.webp": {
+    "mtime": 1797952716.228,
+    "seen": 1797952830.7755678,
+    "ast_hash": "7d7067066f8eaa413dbf01be3a54268d",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/interlagos_2026/sector_mid.webp": {
+    "mtime": 1797952713.139,
+    "seen": 1797952830.7755687,
+    "ast_hash": "078eb7072a1efdcbd83a513a8d860a9c",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/jeddah_2026/overview.webp": {
+    "mtime": 1797946063.345,
+    "seen": 1797952830.7755694,
+    "ast_hash": "c31ccf93edb0f9001c048fa519a65008",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/jeddah_2026/pit_straight.webp": {
+    "mtime": 1797946067.899,
+    "seen": 1797952830.7755704,
+    "ast_hash": "f73f2f564c7c9592cd87c3fdff9c6d42",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/jeddah_2026/sector_final.webp": {
+    "mtime": 1797946072.389,
+    "seen": 1797952830.775571,
+    "ast_hash": "c6262cbd2bf1ee435d77246221315a53",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/jeddah_2026/sector_mid.webp": {
+    "mtime": 1797946070.284,
+    "seen": 1797952830.775572,
+    "ast_hash": "51038526e2c1e1d1fab59ef0ed58238e",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/las_vegas_2026/overview.webp": {
+    "mtime": 1797952729.332,
+    "seen": 1797952830.7755728,
+    "ast_hash": "34ac8244ab9b837ec9d319726d08b935",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/las_vegas_2026/pit_straight.webp": {
+    "mtime": 1797952733.692,
+    "seen": 1797952830.7755735,
+    "ast_hash": "b6157b3d214a01c1059921c6c1e86377",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/las_vegas_2026/sector_final.webp": {
+    "mtime": 1797952737.626,
+    "seen": 1797952830.7755744,
+    "ast_hash": "6b07558054aa97327e9de6d220e16033",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/las_vegas_2026/sector_mid.webp": {
+    "mtime": 1797952735.708,
+    "seen": 1797952830.7755754,
+    "ast_hash": "6f044b2873bcdb7c736e908e5cc64222",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/madrid_2026/overview.webp": {
+    "mtime": 1797946285.278,
+    "seen": 1797952830.775576,
+    "ast_hash": "544c66b54f9b4dcf34efd44fe907c01d",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/madrid_2026/pit_straight.webp": {
+    "mtime": 1797946291.472,
+    "seen": 1797952830.7755768,
+    "ast_hash": "e8ff7d66a4a5d74547d15097d8851487",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/madrid_2026/sector_final.webp": {
+    "mtime": 1797946294.423,
+    "seen": 1797952830.7755778,
+    "ast_hash": "4244c70e2c9fd134dbed59c9f768e74b",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/madrid_2026/sector_mid.webp": {
+    "mtime": 1797946293.262,
+    "seen": 1797952830.7755787,
+    "ast_hash": "cb8354227df69978c3d41f31d8189cf1",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/mexico_2026/overview.webp": {
+    "mtime": 1797952674.18,
+    "seen": 1797952830.7755795,
+    "ast_hash": "e5e96d54fcabd2ab177f2f46e89d5adb",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/mexico_2026/pit_straight.webp": {
+    "mtime": 1797952682.348,
+    "seen": 1797952830.7755802,
+    "ast_hash": "a814ef0ba15357c73abf13c27edd74c4",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/mexico_2026/sector_final.webp": {
+    "mtime": 1797952687.703,
+    "seen": 1797952830.775581,
+    "ast_hash": "8ea40692edbccf4445a161aaacae6327",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/mexico_2026/sector_mid.webp": {
+    "mtime": 1797952685.37,
+    "seen": 1797952830.7755816,
+    "ast_hash": "5f5ee1d0918572d210b964e3104413ea",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/miami_2026/overview.webp": {
+    "mtime": 1797946084.029,
+    "seen": 1797952830.7755828,
+    "ast_hash": "d219e662e60d4c21fb7c39bed0f2269a",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/miami_2026/pit_straight.webp": {
+    "mtime": 1797946090.366,
+    "seen": 1797952830.7755835,
+    "ast_hash": "537b95bd0ba3ceabd690defec54e1a21",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/miami_2026/sector_final.webp": {
+    "mtime": 1797946095.07,
+    "seen": 1797952830.7755845,
+    "ast_hash": "82c40e6ead27c5b1165aab51e6a5aada",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/miami_2026/sector_mid.webp": {
+    "mtime": 1797946092.124,
+    "seen": 1797952830.7755852,
+    "ast_hash": "ad49a839ec98776c3cacdf609da7022c",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/monaco_2026/overview.webp": {
+    "mtime": 1797946128.508,
+    "seen": 1797952830.775586,
+    "ast_hash": "b0e0b721227691fd9edb07e511e6affb",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/monaco_2026/pit_straight.webp": {
+    "mtime": 1797946135.801,
+    "seen": 1797952830.7755868,
+    "ast_hash": "f44540108ac92b7314dc08e0a164fbd1",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/monaco_2026/sector_final.webp": {
+    "mtime": 1797946140.602,
+    "seen": 1797952830.7755876,
+    "ast_hash": "bbf33c44d17395fe859c0db33eff750b",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/monaco_2026/sector_mid.webp": {
+    "mtime": 1797946138.391,
+    "seen": 1797952830.7755883,
+    "ast_hash": "7ba58f50b7e747b5e453cea4dddcb159",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/montreal_2026/overview.webp": {
+    "mtime": 1797946105.593,
+    "seen": 1797952830.7755892,
+    "ast_hash": "aa6b8b1eada4cfe4dca80f065924613f",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/montreal_2026/pit_straight.webp": {
+    "mtime": 1797946112.741,
+    "seen": 1797952830.77559,
+    "ast_hash": "29694b4121c3505c2cb8ce852f5a9660",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/montreal_2026/sector_final.webp": {
+    "mtime": 1797946118.817,
+    "seen": 1797952830.775591,
+    "ast_hash": "64a0fc22ceedc18278a7ddecdf9c5d64",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/montreal_2026/sector_mid.webp": {
+    "mtime": 1797946116.225,
+    "seen": 1797952830.7755916,
+    "ast_hash": "5d55d19a98eaa3378fedf3766dab6d0b",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/monza_2026/overview.webp": {
+    "mtime": 1797946261.988,
+    "seen": 1797952830.7755926,
+    "ast_hash": "9ba80f7427800c625bc87e3e9f7b3045",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/monza_2026/pit_straight.webp": {
+    "mtime": 1797946271.416,
+    "seen": 1797952830.7755935,
+    "ast_hash": "661ee7a81580bc8593128b299024df08",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/monza_2026/sector_final.webp": {
+    "mtime": 1797946274.962,
+    "seen": 1797952830.7755945,
+    "ast_hash": "ee8db7b74b1ba54a9b8d8160095fa486",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/monza_2026/sector_mid.webp": {
+    "mtime": 1797946272.929,
+    "seen": 1797952830.7755952,
+    "ast_hash": "7487fe4e3beb9d8a5a41d65cb20ae909",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/qatar_2026/overview.webp": {
+    "mtime": 1797952750.606,
+    "seen": 1797952830.7755961,
+    "ast_hash": "2e4fe6e27bd9b95afa9e480ced8f3290",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/qatar_2026/pit_straight.webp": {
+    "mtime": 1797952755.177,
+    "seen": 1797952830.7755969,
+    "ast_hash": "f9c4f4c0cca020e7b13329b0106d6e9d",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/qatar_2026/sector_final.webp": {
+    "mtime": 1797952759.745,
+    "seen": 1797952830.7755976,
+    "ast_hash": "acb4417e55f6265a663ca315084c257d",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/qatar_2026/sector_mid.webp": {
+    "mtime": 1797952757.103,
+    "seen": 1797952830.7755985,
+    "ast_hash": "6bb379966e90beb8907172402311211f",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/red_bull_ring_2026/overview.webp": {
+    "mtime": 1797952570.036,
+    "seen": 1797952830.7755992,
+    "ast_hash": "8a18112ec62de8f5c583c5e875ad555e",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/red_bull_ring_2026/pit_straight.webp": {
+    "mtime": 1797952584.005,
+    "seen": 1797952830.7756004,
+    "ast_hash": "384d3836ccb7d7212281a80ecb8d44ca",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/red_bull_ring_2026/sector_final.webp": {
+    "mtime": 1797952595.135,
+    "seen": 1797952830.7756011,
+    "ast_hash": "0d3499b4fec28b255478dd32931ab12b",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/red_bull_ring_2026/sector_mid.webp": {
+    "mtime": 1797952588.237,
+    "seen": 1797952830.775602,
+    "ast_hash": "1b30adc3681034099a365d0673c9e9b9",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/shanghai_2026/overview.webp": {
+    "mtime": 1797945976.142,
+    "seen": 1797952830.775603,
+    "ast_hash": "b5bcc955222da8621b101f453482112a",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/shanghai_2026/pit_straight.webp": {
+    "mtime": 1797945982.282,
+    "seen": 1797952830.775604,
+    "ast_hash": "7dbe420faa30667b525ff753e32122c8",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/shanghai_2026/sector_final.webp": {
+    "mtime": 1797945998.288,
+    "seen": 1797952830.7756047,
+    "ast_hash": "5ef1f7a39d2085663a589d00376bf982",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/shanghai_2026/sector_mid.webp": {
+    "mtime": 1797945992.564,
+    "seen": 1797952830.7756054,
+    "ast_hash": "cda84c46b1a0eea3d5f7fed37ad5cbf1",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/silverstone_2026/overview.webp": {
+    "mtime": 1797946175.565,
+    "seen": 1797952830.7756062,
+    "ast_hash": "b40ca64170bfbca801ec48ad956c1210",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/silverstone_2026/pit_straight.webp": {
+    "mtime": 1797946182.941,
+    "seen": 1797952830.775607,
+    "ast_hash": "9841ee732424533c58fcacdb865990ae",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/silverstone_2026/sector_final.webp": {
+    "mtime": 1797946186.781,
+    "seen": 1797952830.7756078,
+    "ast_hash": "3b6e5eb35d2a42e2824daac1a13aa1f8",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/silverstone_2026/sector_mid.webp": {
+    "mtime": 1797946185.012,
+    "seen": 1797952830.7756085,
+    "ast_hash": "5fccf50297656aa67132013003bb35ad",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/singapore_2026/overview.webp": {
+    "mtime": 1797952629.611,
+    "seen": 1797952830.7756095,
+    "ast_hash": "33a3812f7a846717f587adb84e6bc87f",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/singapore_2026/pit_straight.webp": {
+    "mtime": 1797952634.801,
+    "seen": 1797952830.7756104,
+    "ast_hash": "6b1daae6c20d9343842c862e3a3b95f2",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/singapore_2026/sector_final.webp": {
+    "mtime": 1797952641.262,
+    "seen": 1797952830.7756112,
+    "ast_hash": "75172dd67f11544b22cc7666f9af80d0",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/singapore_2026/sector_mid.webp": {
+    "mtime": 1797952638.183,
+    "seen": 1797952830.7756119,
+    "ast_hash": "1e55cb851f059f4599d0bf4ee63f1a93",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/spa_2026/overview.webp": {
+    "mtime": 1797946197.139,
+    "seen": 1797952830.7756128,
+    "ast_hash": "cb659f96711966482065179217bfdd50",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/spa_2026/pit_straight.webp": {
+    "mtime": 1797946203.715,
+    "seen": 1797952830.7756138,
+    "ast_hash": "11ac549d9e44f49e7c243cdb1b27b1ba",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/spa_2026/sector_final.webp": {
+    "mtime": 1797946207.892,
+    "seen": 1797952830.7756147,
+    "ast_hash": "365964103886a6506c7e9a8e11048fa5",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/spa_2026/sector_mid.webp": {
+    "mtime": 1797946206.402,
+    "seen": 1797952830.7756155,
+    "ast_hash": "6227f5a733ddf91066779a6a71a2d4c4",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/suzuka_2026/overview.webp": {
+    "mtime": 1797946012.04,
+    "seen": 1797952830.7756162,
+    "ast_hash": "4b8ae877260d5c9c94a1a19fa95c13ab",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/suzuka_2026/pit_straight.webp": {
+    "mtime": 1797946021.883,
+    "seen": 1797952830.7756171,
+    "ast_hash": "9f29bd4e83817503d4d8ff9277e74b0b",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/suzuka_2026/sector_final.webp": {
+    "mtime": 1797946027.99,
+    "seen": 1797952830.7756178,
+    "ast_hash": "90875adbe2abc212ac4844cc500b2fc4",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/suzuka_2026/sector_mid.webp": {
+    "mtime": 1797946023.94,
+    "seen": 1797952830.7756186,
+    "ast_hash": "c99e28be06645cf8800b29154713e619",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/yas_marina_2026/overview.webp": {
+    "mtime": 1797952780.157,
+    "seen": 1797952830.7756193,
+    "ast_hash": "f6a31ee958200c9d26c5506e21dddd24",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/yas_marina_2026/pit_straight.webp": {
+    "mtime": 1797952788.37,
+    "seen": 1797952830.77562,
+    "ast_hash": "2562e498c8dc6780ba71ef4c5fae1116",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/yas_marina_2026/sector_final.webp": {
+    "mtime": 1797952794.448,
+    "seen": 1797952830.7756212,
+    "ast_hash": "5af79fa96b0c0f3e8957d97dc289d68f",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/yas_marina_2026/sector_mid.webp": {
+    "mtime": 1797952791.184,
+    "seen": 1797952830.775622,
+    "ast_hash": "3999c1c9e5d5f284e81136a4f57707a7",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/zandvoort_2026/overview.webp": {
+    "mtime": 1797946241.787,
+    "seen": 1797952830.7756228,
+    "ast_hash": "b4eac6dc0d59ba6160d7a291f989e5ab",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/zandvoort_2026/pit_straight.webp": {
+    "mtime": 1797946249.347,
+    "seen": 1797952830.7756238,
+    "ast_hash": "6a75d02cc23e531e1a0e0f8df4bd302f",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/zandvoort_2026/sector_final.webp": {
+    "mtime": 1797946251.679,
+    "seen": 1797952830.7756245,
+    "ast_hash": "ed2ebdcbe5372ea5698577c85c45ca9f",
+    "semantic_hash": ""
+  },
+  "public/assets/tracks/zandvoort_2026/sector_mid.webp": {
+    "mtime": 1797946250.425,
+    "seen": 1797952830.7756252,
+    "ast_hash": "3077fe8e347eee469be22809a3009f4c",
+    "semantic_hash": ""
+  },
+  "F60/Textures/08BRID_S.png": {
+    "mtime": 1796469918.6573908,
+    "seen": 1797953852.0477087,
+    "ast_hash": "1dfa561b27a1f609f74e8ef69cc9ba07",
+    "semantic_hash": ""
+  },
+  "F60/Textures/CarbFer_DIFF.jpg": {
+    "mtime": 1796469918.6646335,
+    "seen": 1797953852.0477097,
+    "ast_hash": "e604a82376bce5f82738ac7e76ee056c",
+    "semantic_hash": ""
+  },
+  "F60/Textures/CarbFer_metallic.jpg": {
+    "mtime": 1796469918.6715567,
+    "seen": 1797953852.0477107,
+    "ast_hash": "dcf34a422e744dd25dbd071095c27587",
+    "semantic_hash": ""
+  },
+  "F60/Textures/CarbFer_normal.png": {
+    "mtime": 1796469918.719764,
+    "seen": 1797953852.047712,
+    "ast_hash": "cc70fc5eebd1886f667f31b235c1dae5",
+    "semantic_hash": ""
+  },
+  "F60/Textures/CarbFer_roughness.jpg": {
+    "mtime": 1796469918.726786,
+    "seen": 1797953852.047713,
+    "ast_hash": "84186b86d00b5b0ff1f63a138040d66f",
+    "semantic_hash": ""
+  },
+  "F60/Textures/F60_cockpit.png": {
+    "mtime": 1796469918.7498083,
+    "seen": 1797953852.0477138,
+    "ast_hash": "0a293cee5291c5265dc0406ec6df703b",
+    "semantic_hash": ""
+  },
+  "F60/Textures/F60_cockpit_b.png": {
+    "mtime": 1796469918.7569766,
+    "seen": 1797953852.0477145,
+    "ast_hash": "644423e7507511e12a38812a0317a4cc",
+    "semantic_hash": ""
+  },
+  "F60/Textures/F60_cockpit_s.png": {
+    "mtime": 1796469918.7633011,
+    "seen": 1797953852.0477157,
+    "ast_hash": "aad8b713cf68b6d2582f1c77fceed334",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERCOVLF.png": {
+    "mtime": 1796469918.7767735,
+    "seen": 1797953852.0477164,
+    "ast_hash": "81cc8cc0eb7df371cef8f1ed6ac5edd5",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERRARI_LEFT_DIFF.png": {
+    "mtime": 1796469918.8125834,
+    "seen": 1797953852.047717,
+    "ast_hash": "b9abfb8ad554ac4c8f32bf6c047a0d75",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERRARI_LEFT_Spec.png": {
+    "mtime": 1796469918.8206186,
+    "seen": 1797953852.047718,
+    "ast_hash": "2c5e427350e84fa573de2378a1e7385d",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERRARI_RIGHT_BUMP.png": {
+    "mtime": 1796469918.827839,
+    "seen": 1797953852.047719,
+    "ast_hash": "003889c3ae0121b4d2258058e0fda51d",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERRARI_RIGHT_DIFF.png": {
+    "mtime": 1796469918.842491,
+    "seen": 1797953852.0477197,
+    "ast_hash": "dd7bc09f5892405b3250d48ffc059a5d",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERRARI_RIGHT_Metallic.png": {
+    "mtime": 1796469918.8501062,
+    "seen": 1797953852.047721,
+    "ast_hash": "91531a5b4a62ca618c46d6266a033e59",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERRARI_RIGHT_Normal.PNG": {
+    "mtime": 1796469918.8568428,
+    "seen": 1797953852.047722,
+    "ast_hash": "1746e50e12d0e1d58744f6772b50a671",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERRARI_RIGHT_Roughness.PNG": {
+    "mtime": 1796469918.862522,
+    "seen": 1797953852.0477266,
+    "ast_hash": "5f39765a32393c62db6754576d47116d",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERRARI_RIGHT_Spec.png": {
+    "mtime": 1796469918.869404,
+    "seen": 1797953852.0477278,
+    "ast_hash": "a220c2b3b8ed86b3b069e2c97977b6e7",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERRARI_TOP_BUMP.png": {
+    "mtime": 1796469918.875639,
+    "seen": 1797953852.0477288,
+    "ast_hash": "ed54fb31b2a08a69c0d0dedc6f405678",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERRARI_TOP_DIFF.png": {
+    "mtime": 1796469918.891108,
+    "seen": 1797953852.0477302,
+    "ast_hash": "ae2a00f27a765e0f4b90e1fc2149d075",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERRARI_TOP_Metallic.png": {
+    "mtime": 1796469918.8972096,
+    "seen": 1797953852.0477312,
+    "ast_hash": "fd2083575557b51cfeb8369caa1f124e",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERRARI_TOP_NORMAL.png": {
+    "mtime": 1796469918.903229,
+    "seen": 1797953852.047732,
+    "ast_hash": "056f0d8bd263ca00071288f0d1180e48",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERRARI_TOP_Roughness.png": {
+    "mtime": 1796469918.9115124,
+    "seen": 1797953852.0477335,
+    "ast_hash": "f01a4c35234c9add5f444a0b9ebb9ec4",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERRARI_TOP_Spec.png": {
+    "mtime": 1796469918.918579,
+    "seen": 1797953852.0477345,
+    "ast_hash": "67a1263859747d768d330c61024eb430",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERWHBK.png": {
+    "mtime": 1796469918.9263463,
+    "seen": 1797953852.0477355,
+    "ast_hash": "c8c199b040605c8c87c0025ec8636723",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERWHBK_B.png": {
+    "mtime": 1796469918.9339435,
+    "seen": 1797953852.0477364,
+    "ast_hash": "c32e441a3067f0828175910a589df556",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERWHBTN.png": {
+    "mtime": 1796469918.9408789,
+    "seen": 1797953852.0477371,
+    "ast_hash": "4b941c78b43602a760ff3f36fdb046d8",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERWHEEL.png": {
+    "mtime": 1796469918.9515991,
+    "seen": 1797953852.047738,
+    "ast_hash": "73637d669f59e3a751477ed19e7c21d9",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERWHEEL_B.png": {
+    "mtime": 1796469918.9692278,
+    "seen": 1797953852.0477388,
+    "ast_hash": "5ff46b40de20ee3e62081575a4d7c685",
+    "semantic_hash": ""
+  },
+  "F60/Textures/FERWHHDL.png": {
+    "mtime": 1796469918.97566,
+    "seen": 1797953852.0477402,
+    "ast_hash": "bd2d34c9e3b5653dd814ceaec768cdde",
+    "semantic_hash": ""
+  },
+  "F60/Textures/Fer_Brake_Diff.jpg": {
+    "mtime": 1796469918.9838645,
+    "seen": 1797953852.047741,
+    "ast_hash": "e01f1e6343c99275e9b70acd1542a14c",
+    "semantic_hash": ""
+  },
+  "F60/Textures/RIM_FER.png": {
+    "mtime": 1796469919.0034645,
+    "seen": 1797953852.0477421,
+    "ast_hash": "cfedeeb6bca3fb7a272b1a28e8770870",
+    "semantic_hash": ""
+  },
+  "F60/Textures/RIM_S.png": {
+    "mtime": 1796469919.0090485,
+    "seen": 1797953852.047743,
+    "ast_hash": "26df5c44e642e8b84ec481d2aabcc414",
+    "semantic_hash": ""
+  },
+  "F60/Textures/RING_B.png": {
+    "mtime": 1796469919.0159166,
+    "seen": 1797953852.047744,
+    "ast_hash": "3ff5c5fd43d7291f5830b7a39f55481e",
+    "semantic_hash": ""
+  },
+  "F60/Textures/RING_FER.png": {
+    "mtime": 1796469919.0234811,
+    "seen": 1797953852.0477448,
+    "ast_hash": "515d3ccbde7e91ddfa24bc844877bbf3",
+    "semantic_hash": ""
+  },
+  "F60/Textures/RING_S.png": {
+    "mtime": 1796469919.0301073,
+    "seen": 1797953852.0477455,
+    "ast_hash": "e8877b3ec89978974648a93da92df554",
+    "semantic_hash": ""
+  },
+  "F60/Textures/SHAFT.png": {
+    "mtime": 1796469919.0381615,
+    "seen": 1797953852.0477464,
+    "ast_hash": "97ac538a6da3469eb4d76a67f88fce16",
+    "semantic_hash": ""
+  },
+  "F60/Textures/SHAFT_S.png": {
+    "mtime": 1796469919.0439005,
+    "seen": 1797953852.0477471,
+    "ast_hash": "208bb55cc46ca3ac8cc24816646c4495",
+    "semantic_hash": ""
+  },
+  "F60/Textures/TIreBS_Diff.png": {
+    "mtime": 1796469919.0503507,
+    "seen": 1797953852.047748,
+    "ast_hash": "cc2b125bced38e862d005ca07ecbeb9a",
+    "semantic_hash": ""
+  },
+  "F60/Textures/TIreBS_Normal.png": {
+    "mtime": 1796469919.0615275,
+    "seen": 1797953852.047749,
+    "ast_hash": "06a1f6a5bc71f26b65f97ba526edb32f",
+    "semantic_hash": ""
+  },
+  "F60/Textures/TIreBS_Roughness.png": {
+    "mtime": 1796469919.0687072,
+    "seen": 1797953852.04775,
+    "ast_hash": "14f4bc2e6b30e80fff26857a2605c921",
+    "semantic_hash": ""
+  },
+  "F60/Textures/fer_rim.png": {
+    "mtime": 1796469918.9915128,
+    "seen": 1797953852.0477507,
+    "ast_hash": "6cd27ba9488d599b530f0e618681a0da",
+    "semantic_hash": ""
+  },
+  "F60/Textures/fercovf_s.png": {
+    "mtime": 1796469918.7694838,
+    "seen": 1797953852.0477514,
+    "ast_hash": "9b4f699d93227a59927ec4405831cd67",
+    "semantic_hash": ""
+  },
+  "F60/Textures/fercovr.png": {
+    "mtime": 1796469918.7843156,
+    "seen": 1797953852.0477524,
+    "ast_hash": "429e3603703f46abf65ef31b3e83e61a",
+    "semantic_hash": ""
+  },
+  "F60/Textures/fercovr_s.png": {
+    "mtime": 1796469918.7985263,
+    "seen": 1797953852.0477533,
+    "ast_hash": "bd4ac6531a881eb9f15dbe10ddca3eae",
+    "semantic_hash": ""
+  },
+  "F60/Textures/fercovrf.png": {
+    "mtime": 1796469918.7923493,
+    "seen": 1797953852.047754,
+    "ast_hash": "0348d5a06ef0978690a38251a9f58e25",
+    "semantic_hash": ""
+  },
+  "F60/Textures/rim_b.png": {
+    "mtime": 1796469918.9972076,
+    "seen": 1797953852.047755,
+    "ast_hash": "d8921396ef9b92afa062287bbecc38c0",
+    "semantic_hash": ""
+  },
+  "F60/Textures/tirewall.png": {
+    "mtime": 1796469919.0750363,
+    "seen": 1797953852.0477557,
+    "ast_hash": "992902c5b692878624695c5cfb1a2577",
+    "semantic_hash": ""
+  },
+  "F60/Textures/tirewall_BUMP.png": {
+    "mtime": 1796469919.0898697,
+    "seen": 1797953852.0477564,
+    "ast_hash": "980836b4f474c6ff0d2741fd282ef8de",
+    "semantic_hash": ""
+  },
+  "F60/Textures/tirewall_b.png": {
+    "mtime": 1796469919.0820162,
+    "seen": 1797953852.0477574,
+    "ast_hash": "d2425ed8e8615da4ca7a607c03a015d9",
+    "semantic_hash": ""
+  },
+  "F60/Textures/tirewall_normal.png": {
+    "mtime": 1796469919.0959158,
+    "seen": 1797953852.047758,
+    "ast_hash": "93b755c3363351bb85a745adcf8cb78d",
+    "semantic_hash": ""
+  },
+  "F60/Textures/tirewall_s.png": {
+    "mtime": 1796469919.1022866,
+    "seen": 1797953852.0477588,
+    "ast_hash": "0319c122529e81ccdbe2c875fa16da10",
+    "semantic_hash": ""
+  },
+  "scripts/optimize-classic-cars.mjs": {
+    "mtime": 1797956565.0633035,
+    "seen": 1797957230.0739424,
+    "ast_hash": "e8ab6725fec9c425a91041413a3bc641",
+    "semantic_hash": ""
+  },
+  "src/config/classic_cars_data.js": {
+    "mtime": 1797962314.7847834,
+    "seen": 1797963084.946195,
+    "ast_hash": "475e11f970e556dc5c86cb2d12274784",
+    "semantic_hash": ""
+  },
+  "public/assets/drivers/barrichello.webp": {
+    "mtime": 1797956606.055,
+    "seen": 1797957230.0743227,
+    "ast_hash": "debc4ec74f4763a3957de5bb4a6901e6",
+    "semantic_hash": ""
+  },
+  "public/assets/drivers/fisichella.webp": {
+    "mtime": 1797956606.272,
+    "seen": 1797957230.0743291,
+    "ast_hash": "2b6d275da7b4732d8bc353f582272494",
+    "semantic_hash": ""
+  },
+  "public/assets/drivers/fuoco.webp": {
+    "mtime": 1797956614.781,
+    "seen": 1797957230.0743303,
+    "ast_hash": "e60e326bfc97bf13014597aecdad9413",
+    "semantic_hash": ""
+  },
+  "public/assets/drivers/massa.webp": {
+    "mtime": 1797956605.458,
+    "seen": 1797957230.0743394,
+    "ast_hash": "d4d318dbc8f614726b66d13dcc91c406",
+    "semantic_hash": ""
+  },
+  "public/assets/drivers/molina.webp": {
+    "mtime": 1797956617.601,
+    "seen": 1797957230.0743406,
+    "ast_hash": "58966095e820714fca5f452325964b62",
+    "semantic_hash": ""
+  },
+  "public/assets/drivers/nielsen.webp": {
+    "mtime": 1797956620.749,
+    "seen": 1797957230.0743415,
+    "ast_hash": "8dc200569be2c5b133d8424fe03bf070",
+    "semantic_hash": ""
+  },
+  "public/assets/drivers/raikkonen.webp": {
+    "mtime": 1797956605.203,
+    "seen": 1797957230.074347,
+    "ast_hash": "4f662cf5732bec40c2dfd8cb9f3df7f4",
+    "semantic_hash": ""
+  },
+  "public/assets/drivers/schumacher.webp": {
+    "mtime": 1797956605.62,
+    "seen": 1797957230.0743499,
+    "ast_hash": "9f0a7d65e6727fea124b37ec48d964f2",
+    "semantic_hash": ""
+  },
+  "public/assets/drivers/vettel.webp": {
+    "mtime": 1797956604.95,
+    "seen": 1797957230.074353,
+    "ast_hash": "4b49369b06144aafeda4067a80240bfe",
+    "semantic_hash": ""
+  },
+  "src/assets/logos/renault.svg": {
+    "mtime": 1797956598.0734732,
+    "seen": 1797957230.074502,
+    "ast_hash": "d24ec721e00ec2a07ae25613032f3afd",
+    "semantic_hash": ""
+  },
+  "scripts/optimize-vetture2.mjs": {
+    "mtime": 1797962211.5194006,
+    "seen": 1797963084.9461465,
+    "ast_hash": "3107e7b20a97d9217aa163707654177e",
+    "semantic_hash": ""
+  },
+  "src/cloud/CloudSyncService.js": {
+    "mtime": 1797967288.8794858,
+    "seen": 1797968425.8131552,
+    "ast_hash": "cbf42d5a523d623a59cf1f1b27513ed9",
+    "semantic_hash": ""
+  },
+  "src/config/supabaseConfig.js": {
+    "mtime": 1797967119.348506,
+    "seen": 1797968425.8143654,
+    "ast_hash": "ee16f2ff26a509483114c0c73a53bd94",
+    "semantic_hash": ""
+  },
+  "src/telemetry/LapTelemetryRecorder.js": {
+    "mtime": 1797967198.721114,
+    "seen": 1797968425.8192809,
+    "ast_hash": "cda884daa9f498f8ebbd51959201f5ab",
+    "semantic_hash": ""
+  },
+  "src/telemetry/TelemetryFormat.js": {
+    "mtime": 1797967161.4518278,
+    "seen": 1797968425.8192844,
+    "ast_hash": "ebb2e8a46c8fa56814118cc7d5b970c4",
+    "semantic_hash": ""
+  },
+  "src/telemetry/TelemetryLibraryStorage.js": {
+    "mtime": 1797967172.523826,
+    "seen": 1797968425.8192863,
+    "ast_hash": "87d43a138f6afc6251b46d397f98034c",
+    "semantic_hash": ""
+  },
+  "src/ui/TelemetryAndCloudController.js": {
+    "mtime": 1797968095.9488342,
+    "seen": 1797968425.8262613,
+    "ast_hash": "acf52b3da55beb1401e4c9d9fd77d337",
+    "semantic_hash": ""
+  },
+  "src/ui/TelemetryChartView.js": {
+    "mtime": 1797968285.5467575,
+    "seen": 1797968425.826263,
+    "ast_hash": "7c45f3522c36c2284e341d27cfaf1c6b",
+    "semantic_hash": ""
+  },
+  "docs/SUPABASE_SETUP.md": {
+    "mtime": 1797967119.5182557,
+    "seen": 1797968425.8293953,
+    "ast_hash": "cef0bb918480d1699b0af3f6377a4a43",
     "semantic_hash": ""
   },
   "package-lock.json": {
-    "mtime": 1797401374.2995706,
-    "seen": 1797401417.6841407,
-    "ast_hash": "dbbec78e28543ef8ecf814fdd4952541",
+    "mtime": 1797967119.209887,
+    "seen": 1797968425.870428,
+    "ast_hash": "69ca5b78829c3791a75087f1ab3ee250",
     "semantic_hash": ""
   }
 }

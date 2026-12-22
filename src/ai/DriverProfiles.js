@@ -240,6 +240,19 @@ export const F1_2026_DRIVER_PROFILES = {
   },
 
   // Haas F1 Team
+  camara: {
+    aggression: 0.87,
+    brakingSkill: 0.86,
+    apexPrecision: 0.87,
+    corneringConsistency: 0.86,
+    consistency: 0.85,
+    defenseSkill: 0.86,
+    trafficManagement: 0.84,
+    rainMastery: 0.87,
+    tyreManagement: 0.85,
+    mistakeProbability: 0.017,
+  },
+  // Alias retrocompatibile per salvataggi precedenti
   ocon: {
     aggression: 0.88,
     brakingSkill: 0.87,

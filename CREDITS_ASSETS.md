@@ -53,7 +53,7 @@ Questo file viene generato automaticamente dagli script di acquisizione asset (`
 ## 4. Monoposto, Piloti e Garage F1 — Sketchfab (CC-BY / CC-BY-NC-SA)
 | Slot | Titolo Modello | Autore | Licenza | Stato su Disco | Link |
 |---|---|---|---|---|---|
-| `ferrari.glb` | 2026 Ferrari SF-26 | `Tyler_Dave` | CC-BY | Attivo (2.35 MB, Draco) | https://sketchfab.com/ |
+| `ferrari.glb` | 2026 Ferrari SF-26 | `Tyler_Dave` | CC-BY | Attivo (6.28 MB, Draco) | https://sketchfab.com/ |
 | `red_bull.glb` | 2026 Redbull RB22 | `Tyler_Dave` | CC-BY | Attivo (1.87 MB, Draco) | https://sketchfab.com/3d-models/none-0a3d24a58e0549d591a5a48c22eec383 |
 | `mercedes.glb` | 2026 Mercedes W17 | `Tyler_Dave` | CC-BY | Attivo (2.61 MB, Draco) | https://sketchfab.com/3d-models/none-b806f1e70aa343219e7158169549b97b |
 | `mclaren.glb` | 2026 McLaren MCL40 | `Tyler_Dave` | CC-BY | Attivo (2.21 MB, Draco) | https://sketchfab.com/3d-models/none-96214ad5624f42a0861f77008f8d29e7 |

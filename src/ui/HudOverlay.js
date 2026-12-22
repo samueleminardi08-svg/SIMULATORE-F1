@@ -398,6 +398,19 @@ export class HudOverlay {
     this._pitToastUntil = now + 2600;
   }
 
+  notifyFlyingLap(speedKmh = null) {
+    const speedLabel = Number.isFinite(speedKmh) ? ` • ${Math.round(speedKmh)} KM/H` : '';
+    this._pitToastText = `GIRO LANCIATO • 300m DAL TRAGUARDO${speedLabel}`;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this._pitToastUntil = now + 2600;
+  }
+
+  notifyFlyingLapUnavailable(message = 'GIRO LANCIATO NON DISPONIBILE IN GARA') {
+    this._pitToastText = message;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this._pitToastUntil = now + 2200;
+  }
+
   notifyPitCompoundChanged(compoundId, fittedNow = false) {
     const spec = TIRE_COMPOUNDS[compoundId];
     if (!spec) return;

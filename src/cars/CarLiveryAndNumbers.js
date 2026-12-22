@@ -15,6 +15,7 @@
 
 import * as THREE from 'three';
 import { F1_2026_DRIVERS, F1_2026_TEAMS } from '../config/f1_2026_data.js';
+import { CLASSIC_TEAMS } from '../config/classic_cars_data.js';
 
 export const FERRARI_SPONSOR_MATERIALS = new Set(['sf25_decals', 'sf25_decals2']);
 export const FERRARI_NUMBER_MATERIALS = new Set(['numbers']);
@@ -268,7 +269,7 @@ export function isFerrariRedColor(color) {
 export function resolveCanonicalTeamId({ teamId, primaryColor, driverNumber } = {}) {
   if (typeof teamId === 'string') {
     const clean = teamId.trim().toLowerCase();
-    if (F1_2026_TEAMS[clean]) return clean;
+    if (F1_2026_TEAMS[clean] || CLASSIC_TEAMS[clean]) return clean;
   }
 
   if (driverNumber !== undefined && driverNumber !== null && String(driverNumber).trim() !== '') {
@@ -305,8 +306,18 @@ export function getTeamLiveryProfile(teamId, overrides = {}) {
     primaryColor: overrides.primaryColor,
     driverNumber: overrides.driverNumber,
   });
-  const baseTeam = F1_2026_TEAMS[canonicalId] || F1_2026_TEAMS.ferrari;
-  const profile = TEAM_LIVERY_PROFILES[canonicalId] || TEAM_LIVERY_PROFILES.ferrari;
+  const baseTeam = F1_2026_TEAMS[canonicalId] || CLASSIC_TEAMS[canonicalId] || F1_2026_TEAMS.ferrari;
+  const profile =
+    TEAM_LIVERY_PROFILES[canonicalId] ||
+    (CLASSIC_TEAMS[canonicalId] ? {
+      primaryColor: CLASSIC_TEAMS[canonicalId].primaryColor,
+      secondaryColor: CLASSIC_TEAMS[canonicalId].secondaryColor,
+      wingColor: CLASSIC_TEAMS[canonicalId].wingColor,
+      roughness: 0.24,
+      metalness: 0.14,
+      clearcoat: 0.90,
+      clearcoatRoughness: 0.08,
+    } : TEAM_LIVERY_PROFILES.ferrari);
 
   return {
     ...profile,

@@ -33,6 +33,8 @@ export class InputManager {
     this._pitToggleQueued = false;
     this._pitCompoundCycleQueued = false;
     this._resetToTrackQueued = false;
+    this._flyingLapQueued = false;
+    this._windMapToggleQueued = false;
     this._physicsDebugQueued = false;
     this._menuToggleQueued = false;
     this._capturingKeybind = false;
@@ -76,7 +78,9 @@ export class InputManager {
       b.pitRequest,
       b.cyclePitCompound,
       b.resetToTrack,
+      b.flyingLap,
       b.weather,
+      b.toggleWindMap,
       b.physicsDebug,
       b.pause,
     ]);
@@ -175,6 +179,12 @@ export class InputManager {
       return;
     }
 
+    if (isPressed && code === b.toggleWindMap && !event.repeat) {
+      event.preventDefault();
+      this._windMapToggleQueued = true;
+      return;
+    }
+
     if (isPressed && code === b.pitRequest && !event.repeat) {
       this._pitToggleQueued = true;
       return;
@@ -188,6 +198,12 @@ export class InputManager {
     if (isPressed && code === b.resetToTrack && !event.repeat) {
       event.preventDefault();
       this._resetToTrackQueued = true;
+      return;
+    }
+
+    if (isPressed && code === b.flyingLap && !event.repeat) {
+      event.preventDefault();
+      this._flyingLapQueued = true;
       return;
     }
 
@@ -262,6 +278,24 @@ export class InputManager {
   }
 
   /**
+   * Restituisce true se il tasto Giro Lanciato è stato premuto (one-shot).
+   */
+  consumeFlyingLap() {
+    if (!this._flyingLapQueued) return false;
+    this._flyingLapQueued = false;
+    return true;
+  }
+
+  /**
+   * Restituisce true se il tasto Mappa del Vento è stato premuto (one-shot).
+   */
+  consumeToggleWindMap() {
+    if (!this._windMapToggleQueued) return false;
+    this._windMapToggleQueued = false;
+    return true;
+  }
+
+  /**
    * Restituisce true se il tasto Diagnosi Fisica è stato premuto (one-shot).
    */
   consumePhysicsDebugToggle() {
@@ -301,6 +335,8 @@ export class InputManager {
     this._pitToggleQueued = false;
     this._pitCompoundCycleQueued = false;
     this._resetToTrackQueued = false;
+    this._flyingLapQueued = false;
+    this._windMapToggleQueued = false;
     this._physicsDebugQueued = false;
     this._menuToggleQueued = false;
   }

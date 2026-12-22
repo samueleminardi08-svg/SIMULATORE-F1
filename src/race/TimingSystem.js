@@ -516,7 +516,7 @@ export function updateCarTiming(
   const inPit = Boolean(pitExemptState || query.surface === 'pitlane' || query.inPitLane);
 
   // Out-Lap in Qualifica: il cronometro e il giro valido partono al passaggio sulla linea del traguardo in pista (s = 0)
-  if (sessionMode === 'qualifying' && timing.isOutLap) {
+  if (sessionMode !== 'race' && timing.isOutLap) {
     timing.lapProgress = lapProgress;
     timing.currentLapTime = 0;
     timing.sectorStartTime = 0;

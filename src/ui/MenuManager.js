@@ -4,6 +4,29 @@
  * - Sincronizzazione in tempo reale con GarageScene3D e camera orbitale
  */
 
+import {
+  ALL_SELECTABLE_TEAMS,
+  GARAGE_CATEGORIES,
+  findAnyDriverById,
+  getCategoryForTemplateKey,
+  getDefaultModelForTeam,
+  getDriversForTeamAndModel,
+  getGarageBrandsForCategory,
+  getGarageCategoryCounts,
+  getModelMeta,
+  getSelectableTeamIds,
+  getTeamMetaAny,
+  getTeamModels,
+  getTemplateKeyForTeamAndVariant,
+  loadSavedTeamModelVariants,
+  normalizeTeamModelVariant,
+  saveTeamModelVariant,
+} from '../config/classic_cars_data.js';
+import {
+  loadSavedFerrariModelVariant,
+  normalizeFerrariModelVariant,
+  saveFerrariModelVariant,
+} from '../cars/CarModel3D.js';
 import { getDifficultyConfig } from '../config/difficulty.js';
 import {
   DEFAULT_PHYSICS_SETTINGS,
@@ -30,7 +53,16 @@ import {
   getCareerWeekendPreset,
 } from '../config/f1_2026_data.js';
 import { CALENDAR_2026_TRACKS, getTrackById } from '../tracks/calendar2026/index.js';
+import { createTrackPreviewSurface } from '../tracks/TrackSurface.js';
+import {
+  formatWindCardinal,
+  getWindPresetById,
+  loadSavedWindConfig,
+  normalizeWindConfig,
+  saveWindConfig,
+} from '../physics/WindSystem.js';
 import { ModalManager } from './ModalManager.js';
+import { WindMapHud } from './WindMapHud.js';
 import {
   generateDriverPortraitFallbackDataUri,
   generateTeamEmblemSvg,
@@ -104,7 +136,7 @@ import {
   saveDynamicRacingLineMode,
 } from '../rendering/DynamicRacingLine.js';
 
-const TEAM_IDS = Object.keys(F1_2026_TEAMS);
+const TEAM_IDS = getSelectableTeamIds();
 
 const AWARD_BADGE_CLASS = {
   gp_win: 'is-gold',
@@ -223,6 +255,7 @@ export class MenuManager {
     onOrbitRotate = null,
     onOrbitZoom = null,
     onWeatherChange = null,
+    onWindConfigChange = null,
     onTrackChange = null,
     roomManager = null,
     modalManager = null,
@@ -249,6 +282,9 @@ export class MenuManager {
     onGetMuseumState = null,
     onMuseumAction = null,
     onAccountChanged = null,
+    onTabChange = null,
+    onTrackUiSync = null,
+    onOnboardingSubmitCloud = null,
   }) {
     initAccountSystem();
     this.onStartSession = onStartSession;
@@ -260,6 +296,7 @@ export class MenuManager {
     this.onOrbitRotate = onOrbitRotate;
     this.onOrbitZoom = onOrbitZoom;
     this.onWeatherChange = onWeatherChange;
+    this.onWindConfigChange = onWindConfigChange;
     this.onTrackChange = onTrackChange;
     this.roomManager = roomManager;
     this.modalManager = modalManager || new ModalManager();
@@ -278,9 +315,14 @@ export class MenuManager {
     this.onGetMuseumState = onGetMuseumState;
     this.onMuseumAction = onMuseumAction;
     this.onAccountChanged = onAccountChanged;
+    this.onTabChange = onTabChange;
+    this.onTrackUiSync = onTrackUiSync;
+    this.onOnboardingSubmitCloud = onOnboardingSubmitCloud;
     this.museumHistoryOpen = false;
     this.trackFlyoutOpen = false;
+    this.trackHeroMapMode = 'sectors';
     this.homeQuickAdvOpen = false;
+    this._lobbyWindMaps = {};
     this.activeSettingsTab = 'physics';
     this.activeSeasonTab = 'calendar';
     this._capturingActionId = null;
@@ -329,6 +371,7 @@ export class MenuManager {
     this.teamScreenEl = document.getElementById('f1-screen-team');
     this.trackScreenEl = document.getElementById('f1-screen-track');
     this.trophiesScreenEl = document.getElementById('f1-screen-trophies');
+    this.telemetryScreenEl = document.getElementById('f1-screen-telemetry');
 
     // Screen 1: HOME
     this.homeCareerSeasonPillEl = document.getElementById('home-career-season-pill');
@@ -355,12 +398,22 @@ export class MenuManager {
     this.quickMpValEl = document.getElementById('quick-mp-val');
     this.quickTrophiesValEl = document.getElementById('quick-trophies-val');
 
-    // Screen 2: TEAM SELECT
+    // Screen 2: GARAGE (Category Hub -> Carousel)
+    this.garageView = 'categories';
+    this.garageCategory = 'f1';
+    this.garageCategoryHubEl = document.getElementById('f1-garage-category-hub');
+    this.garageCategoryGridEl = document.getElementById('f1-garage-category-grid');
+    this.garageBackCategoriesBtn = document.getElementById('garage-back-categories-btn');
+    this.teamGarageLabelEl = document.getElementById('team-garage-label');
     this.teamOrbitZoneEl = document.getElementById('f1-team-orbit-zone');
     this.teamCareerLockBannerEl = document.getElementById('team-career-lock-banner');
     this.teamHeroEmblemEl = document.getElementById('team-hero-emblem');
     this.teamHeroNameEl = document.getElementById('team-hero-name');
     this.teamHeroPaceEl = document.getElementById('team-hero-pace');
+    this.teamFerrariModelPickerEl = document.getElementById('team-ferrari-model-picker');
+    this.teamModelPickerBtnsEl = document.getElementById('team-model-picker-btns');
+    this.teamDriversSectionLabelEl = document.getElementById('team-drivers-section-label');
+    this.teamFerrariModelBtns = [...document.querySelectorAll('[data-ferrari-model]')];
     this.teamDriversListEl = document.getElementById('team-drivers-list');
     this.teamCarouselEl = document.getElementById('f1-team-carousel');
     this.teamCarouselPrevBtn = document.getElementById('team-carousel-prev');
@@ -620,6 +673,7 @@ export class MenuManager {
       startingCompound: 'auto',
       weather: resolvedInitialWeather,
       skyPreset: resolvedInitialSkyPreset,
+      windConfig: loadSavedWindConfig(),
       graphicsQuality:
         graphicsQuality ||
         nightQuality ||
@@ -632,8 +686,13 @@ export class MenuManager {
             loadSavedGraphicsQuality() ||
             DEFAULT_GRAPHICS_QUALITY
         ).nightQuality,
-      playerDriverId: activeAcc?.preferredDriverId || 'leclerc',
+      playerDriverId:
+        activeAcc?.preferredDriverId === 'ocon'
+          ? 'camara'
+          : (activeAcc?.preferredDriverId || 'leclerc'),
       quickTeamId: this.careerState.teamId || activeAcc?.preferredTeamId || 'ferrari',
+      teamModelVariants: loadSavedTeamModelVariants(),
+      ferrariModelVariant: loadSavedFerrariModelVariant(),
       trackId: getCareerCurrentTrack(this.careerState).id,
     };
 
@@ -642,6 +701,8 @@ export class MenuManager {
     this._populateTracks();
     this._populateSkyOptions();
     this._populateCarousels();
+    this._initLobbyWindMaps();
+    this._initTrackSlideshow();
     this._registerModals();
     this._bindEvents();
     this._syncUI();
@@ -710,6 +771,10 @@ export class MenuManager {
     }
   }
 
+  reloadActiveAccountFromCloud() {
+    this._reloadActiveAccount();
+  }
+
   _reloadActiveAccount() {
     const acc = getActiveAccount();
     this.careerState = loadCareerState();
@@ -763,7 +828,7 @@ export class MenuManager {
       this._trackChangeTimer = setTimeout(() => {
         this._trackChangeTimer = null;
         this.onTrackChange?.(resolved.id);
-      }, 180);
+      }, 35);
     }
     this._syncUI();
   }
@@ -785,27 +850,95 @@ export class MenuManager {
     this.careerTeamSelectEl.value = this.careerState.teamId;
   }
 
-  _populateCarousels() {
-    if (this.teamCarouselEl) {
-      this.teamCarouselEl.innerHTML = Object.values(F1_2026_TEAMS)
-        .map((team) => {
-          const teamDrivers = F1_2026_DRIVERS.filter((d) => d.teamId === team.id)
-            .map((d) => d.code)
-            .join(' • ');
-          const pacePct = Math.round((team.pace ?? 0.96) * 100);
-          return `
-            <button type="button" class="f1-carousel-card f1-team-card" data-team-card="${team.id}">
-              <span class="f1-team-card-bar" style="background: linear-gradient(90deg, ${team.primaryColor} 65%, ${team.secondaryColor} 100%);"></span>
-              <span class="f1-team-card-emblem">${generateTeamEmblemSvg(team)}</span>
-              <div style="width: 100%;">
-                <div class="f1-card-title">${team.name}</div>
-                <div class="f1-card-sub">${teamDrivers || '2026'} • ${pacePct}%</div>
-              </div>
-            </button>
-          `;
-        })
-        .join('');
+  _populateGarageCategoryHub() {
+    if (!this.garageCategoryGridEl) return;
+    this.garageCategoryGridEl.innerHTML = GARAGE_CATEGORIES.map((cat) => {
+      const counts = getGarageCategoryCounts(cat.id);
+      const brandLabel = counts.brands === 1 ? 'costruttore' : 'costruttori';
+      const carLabel = counts.cars === 1 ? 'vettura' : 'vetture';
+      return `
+        <button
+          type="button"
+          class="f1-garage-cat-card"
+          data-garage-category="${cat.id}"
+          style="--cat-accent: ${cat.accent};"
+        >
+          <span class="f1-garage-cat-accent"></span>
+          <span class="f1-garage-cat-badge">${cat.badge}</span>
+          <span class="f1-garage-cat-title">${cat.label}</span>
+          <span class="f1-garage-cat-sub">${cat.subtitle}</span>
+          <span class="f1-garage-cat-count">${counts.brands} ${brandLabel} • ${counts.cars} ${carLabel}</span>
+          <span class="f1-garage-cat-cta">ENTRA NEL CAROSELLO ▶</span>
+        </button>
+      `;
+    }).join('');
+  }
+
+  _populateGarageCarouselForCategory(categoryId = 'f1') {
+    if (!this.teamCarouselEl) return;
+    const brands = getGarageBrandsForCategory(categoryId);
+    this.teamCarouselEl.innerHTML = brands
+      .map((team) => {
+        const catModels = getTeamModels(team.id, categoryId);
+        const defaultVariant = catModels[0]?.id || getDefaultModelForTeam(team.id, categoryId);
+        const teamDrivers = getDriversForTeamAndModel(team.id, defaultVariant)
+          .map((d) => d.code)
+          .join(' • ');
+        const modelsCount = catModels.length;
+        const pacePct = Math.round((team.pace ?? 0.96) * 100);
+        const subLabel =
+          categoryId === 'f1'
+            ? team.isClassic
+              ? `${team.badgeLabel || 'CLASSIC'} • ${teamDrivers}`
+              : modelsCount > 1
+                ? `${teamDrivers || '2026'} • ${modelsCount} MODELLI`
+                : `${teamDrivers || '2026'} • ${pacePct}%`
+            : modelsCount > 1
+              ? `${modelsCount} MODELLI • ${catModels.map((m) => m.shortLabel).join(' / ')}`
+              : catModels[0]?.shortLabel || team.badgeLabel || categoryId.toUpperCase();
+        return `
+          <button type="button" class="f1-carousel-card f1-team-card" data-team-card="${team.id}">
+            <span class="f1-team-card-bar" style="background: linear-gradient(90deg, ${team.primaryColor} 65%, ${team.secondaryColor} 100%);"></span>
+            <span class="f1-team-card-emblem">${generateTeamEmblemSvg(team)}</span>
+            <div style="width: 100%;">
+              <div class="f1-card-title">${team.name}</div>
+              <div class="f1-card-sub">${subLabel}</div>
+            </div>
+          </button>
+        `;
+      })
+      .join('');
+    this._lastCarouselTeamId = null;
+  }
+
+  _enterGarageCategory(categoryId) {
+    const valid = GARAGE_CATEGORIES.some((c) => c.id === categoryId) ? categoryId : 'f1';
+    this.garageCategory = valid;
+    this.garageView = 'carousel';
+    this._populateGarageCarouselForCategory(valid);
+    const brands = getGarageBrandsForCategory(valid);
+    if (brands.length > 0) {
+      const currentTeamId = this.state.quickTeamId || this.careerState.teamId;
+      const keepBrand = brands.find((b) => b.id === currentTeamId) || brands[0];
+      const catModels = getTeamModels(keepBrand.id, valid);
+      if (catModels.length > 0) {
+        const curVariant = this.state.teamModelVariants?.[keepBrand.id];
+        const validVariant = catModels.some((m) => m.id === curVariant) ? curVariant : catModels[0].id;
+        if (!this.state.teamModelVariants) this.state.teamModelVariants = {};
+        this.state.teamModelVariants[keepBrand.id] = saveTeamModelVariant(keepBrand.id, validVariant);
+        if (keepBrand.id === 'ferrari') {
+          this.state.ferrariModelVariant = this.state.teamModelVariants[keepBrand.id];
+        }
+      }
+      this._selectTeamById(keepBrand.id);
     }
+    this._syncUI();
+    this._notifyShowroom();
+  }
+
+  _populateCarousels() {
+    this._populateGarageCategoryHub();
+    this._populateGarageCarouselForCategory(this.garageCategory || 'f1');
 
     if (this.trackCarouselEl) {
       this.trackCarouselEl.innerHTML = CALENDAR_2026_TRACKS.map((track) => {
@@ -836,14 +969,18 @@ export class MenuManager {
       this.activeTab === 'team'
         ? this.state.quickTeamId || this.careerState.teamId
         : this.careerState.teamId;
-    const team = F1_2026_TEAMS[teamId] || F1_2026_TEAMS.ferrari;
-    const candidateDriver = F1_2026_DRIVERS.find((d) => d.id === this.state.playerDriverId);
+    const team = getTeamMetaAny(teamId) || F1_2026_TEAMS.ferrari;
+    const activeVariant = getDefaultModelForTeam(team.id)
+      ? normalizeTeamModelVariant(team.id, this.state.teamModelVariants?.[team.id])
+      : null;
+    const modelDrivers = getDriversForTeamAndModel(team.id, activeVariant);
     const activeDriver =
-      candidateDriver && candidateDriver.teamId === team.id
-        ? candidateDriver
-        : getRepresentativeDriverForTeam(team.id);
+      modelDrivers.find((d) => d.id === this.state.playerDriverId) ||
+      modelDrivers[0] ||
+      getRepresentativeDriverForTeam(team.id);
     return {
       teamId: team.id,
+      modelVariant: activeVariant,
       teamName: team.name,
       primaryColor: team.primaryColor,
       secondaryColor: team.secondaryColor,
@@ -864,7 +1001,7 @@ export class MenuManager {
 
   setActiveTab(tab = 'home') {
     this._cancelKeybindCapture();
-    const allowed = new Set(['home', 'team', 'track', 'trophies', 'multiplayer', 'settings']);
+    const allowed = new Set(['home', 'team', 'track', 'telemetry', 'trophies', 'multiplayer', 'settings']);
     const nextTab = allowed.has(tab) ? tab : 'home';
     if (this.activeTab !== nextTab) {
       this.isCameraRotating = false;
@@ -873,13 +1010,24 @@ export class MenuManager {
         this._dispatchMuseum('return_corridor');
       }
     }
+    if (nextTab === 'team') {
+      // Every time the user enters GARAGE, show the category selector first (F1 / WEC / GT3 / Auto Comuni)
+      this.garageView = 'categories';
+    }
     this.activeTab = nextTab;
     this.profileModalOpen = false;
     if (nextTab !== 'track') {
       this.trackFlyoutOpen = false;
+      this._stopTrackSlideshowTimer?.();
+    } else {
+      this._setTrackSlideshowTrack?.(this.state.trackId);
+      this._startTrackSlideshowTimer?.();
     }
     this._setHomeQuickFocus(-1);
     this._syncUI();
+    if (this.onTabChange) {
+      this.onTabChange(nextTab);
+    }
   }
 
   _setHomeQuickFocus(nextIdx) {
@@ -936,6 +1084,11 @@ export class MenuManager {
       this._syncUI();
       return;
     }
+    if (this.activeTab === 'team' && this.garageView === 'carousel') {
+      this.garageView = 'categories';
+      this._syncUI();
+      return;
+    }
     if (this.activeTab !== 'home') {
       this.setActiveTab('home');
       return;
@@ -975,21 +1128,28 @@ export class MenuManager {
   }
 
   _selectTeamById(rawTeamId, feedbackMsg = null) {
-    const team = F1_2026_TEAMS[rawTeamId] || F1_2026_TEAMS.ferrari;
+    const team = getTeamMetaAny(rawTeamId) || F1_2026_TEAMS.ferrari;
     const teamRgb = hexToRgb(team.primaryColor);
-    const repDriver = getRepresentativeDriverForTeam(team.id);
+    const activeVariant = getDefaultModelForTeam(team.id)
+      ? normalizeTeamModelVariant(team.id, this.state.teamModelVariants?.[team.id])
+      : null;
+    const modelDrivers = getDriversForTeamAndModel(team.id, activeVariant);
+    const repDriver = modelDrivers[0] || getRepresentativeDriverForTeam(team.id);
     this.state.quickTeamId = team.id;
     if (repDriver?.id) {
       this.state.playerDriverId = repDriver.id;
     }
-    updateActiveAccountProfile({
-      preferredTeamId: team.id,
-      ...(repDriver?.id ? { preferredDriverId: repDriver.id } : {}),
-    });
+    if (!team.isClassic) {
+      updateActiveAccountProfile({
+        preferredTeamId: team.id,
+        ...(repDriver?.id ? { preferredDriverId: repDriver.id } : {}),
+      });
+    }
 
-    if (this.careerState.careerStatus === 'active') {
-      // Con Carriera avviata la scuderia Carriera è bloccata: TEAM SELECT aggiorna solo Sessione Rapida / MP
+    if (this.careerState.careerStatus === 'active' || team.isClassic) {
+      // Con Carriera avviata o scuderia storica: TEAM SELECT aggiorna solo showroom / Sessione Rapida / Prove Libere
       this._syncUI();
+      this._notifyShowroom();
       return;
     }
 
@@ -1013,9 +1173,20 @@ export class MenuManager {
       document.activeElement.blur();
     }
     const currentTeamId = this.state.quickTeamId || this.careerState.teamId;
-    const idx = Math.max(0, TEAM_IDS.indexOf(currentTeamId));
-    const nextIdx = (idx + delta + TEAM_IDS.length) % TEAM_IDS.length;
-    const nextTeam = F1_2026_TEAMS[TEAM_IDS[nextIdx]];
+    const catBrands = getGarageBrandsForCategory(this.garageCategory || 'f1').map((b) => b.id);
+    const cycleIds = catBrands.length > 0 ? catBrands : TEAM_IDS;
+    const idx = Math.max(0, cycleIds.indexOf(currentTeamId));
+    const nextIdx = (idx + delta + cycleIds.length) % cycleIds.length;
+    const nextTeam = getTeamMetaAny(cycleIds[nextIdx]) || F1_2026_TEAMS.ferrari;
+    const catModels = getTeamModels(nextTeam.id, this.garageCategory || 'f1');
+    if (catModels.length > 0) {
+      const curVariant = this.state.teamModelVariants?.[nextTeam.id];
+      if (!catModels.some((m) => m.id === curVariant)) {
+        if (!this.state.teamModelVariants) this.state.teamModelVariants = {};
+        this.state.teamModelVariants[nextTeam.id] = saveTeamModelVariant(nextTeam.id, catModels[0].id);
+        if (nextTeam.id === 'ferrari') this.state.ferrariModelVariant = catModels[0].id;
+      }
+    }
     this._selectTeamById(nextTeam.id, `Livrea: ${nextTeam.name}`);
   }
 
@@ -1178,7 +1349,41 @@ export class MenuManager {
 
     bindOrbitZone(this.teamOrbitZoneEl, 'team');
 
+    // Garage Category Hub & Back button
+    if (this.garageCategoryGridEl) {
+      this.garageCategoryGridEl.addEventListener('click', (event) => {
+        const card = event.target.closest('[data-garage-category]');
+        if (!card) return;
+        this._enterGarageCategory(card.dataset.garageCategory);
+      });
+    }
+    if (this.garageBackCategoriesBtn) {
+      this.garageBackCategoriesBtn.addEventListener('click', () => {
+        this.garageView = 'categories';
+        this._syncUI();
+      });
+    }
+
     // Team & Track Carousels
+    if (this.teamModelPickerBtnsEl) {
+      this.teamModelPickerBtnsEl.addEventListener('click', (event) => {
+        const btn = event.target.closest('[data-team-model]');
+        if (!btn) return;
+        const activeTeamId = this.state.quickTeamId || this.careerState.teamId;
+        const nextVariant = saveTeamModelVariant(activeTeamId, btn.dataset.teamModel);
+        if (!this.state.teamModelVariants) this.state.teamModelVariants = {};
+        this.state.teamModelVariants[activeTeamId] = nextVariant;
+        if (activeTeamId === 'ferrari') {
+          this.state.ferrariModelVariant = nextVariant;
+        }
+        const modelDrivers = getDriversForTeamAndModel(activeTeamId, nextVariant);
+        if (modelDrivers.length > 0 && !modelDrivers.some((d) => d.id === this.state.playerDriverId)) {
+          this.state.playerDriverId = modelDrivers[0].id;
+        }
+        this._syncUI();
+        this._notifyShowroom();
+      });
+    }
     if (this.teamCarouselEl) {
       this.teamCarouselEl.addEventListener('click', (event) => {
         const card = event.target.closest('[data-team-card]');
@@ -1329,6 +1534,10 @@ export class MenuManager {
     }
     if (this.onboardingSubmitBtn) {
       this.onboardingSubmitBtn.addEventListener('click', () => {
+        if (this.onOnboardingSubmitCloud) {
+          this.onOnboardingSubmitCloud();
+          return;
+        }
         const rawName = this.onboardingNameInputEl?.value?.trim() || 'Pilota F1';
         completeAccountOnboarding({ name: rawName });
         const cur = loadCareerState();
@@ -2165,6 +2374,7 @@ export class MenuManager {
             physicsSettings: { ...this.state.physicsSettings },
             weather: this.state.weather,
             skyPresetId: this.state.skyPreset,
+            windConfig: { ...this.state.windConfig },
             startingCompound: this.state.startingCompound,
             trackId: this.state.trackId,
             raceLaps: this.mpRaceLaps,
@@ -2172,6 +2382,167 @@ export class MenuManager {
           () => this.close({ instant: true })
         );
       });
+    }
+
+    this._bindWindControls();
+  }
+
+  _initLobbyWindMaps() {
+    if (typeof document === 'undefined') return;
+    document.querySelectorAll('[data-wind-map-canvas]').forEach((canvasEl) => {
+      const key = canvasEl.dataset.windMapCanvas;
+      if (!key) return;
+      const w = parseInt(canvasEl.getAttribute('width'), 10) || 260;
+      const h = parseInt(canvasEl.getAttribute('height'), 10) || 172;
+      this._lobbyWindMaps[key] = new WindMapHud(canvasEl, {
+        width: w,
+        height: h,
+        padding: 18,
+        compact: w < 255,
+      });
+    });
+  }
+
+  _setWindConfig(patch) {
+    const merged = {
+      ...(this.state.windConfig || {}),
+      ...patch,
+    };
+    if (patch && patch.presetId !== undefined && patch.speedKmh === undefined) {
+      merged._fromPreset = true;
+      merged.speedKmh = getWindPresetById(patch.presetId).speedKmh;
+    }
+    this.state.windConfig = saveWindConfig(normalizeWindConfig(merged));
+    this._syncWindControlsUI();
+    if (this.onWindConfigChange) {
+      this.onWindConfigChange({ ...this.state.windConfig });
+    }
+  }
+
+  _bindWindControls() {
+    if (typeof document === 'undefined') return;
+    document.querySelectorAll('[data-wind-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const presetId = btn.dataset.windPreset;
+        if (presetId) {
+          this._setWindConfig({ presetId });
+        }
+      });
+    });
+    document.querySelectorAll('[data-wind-dir-range]').forEach((rangeEl) => {
+      rangeEl.addEventListener('input', () => {
+        this._setWindConfig({ directionDeg: Number(rangeEl.value) });
+      });
+    });
+    document.querySelectorAll('[data-wind-dir-num]').forEach((numEl) => {
+      numEl.addEventListener('input', () => {
+        const val = parseInt(numEl.value, 10);
+        if (Number.isFinite(val)) {
+          this._setWindConfig({ directionDeg: val });
+        }
+      });
+      numEl.addEventListener('blur', () => {
+        this._syncWindControlsUI();
+      });
+    });
+    document.querySelectorAll('[data-wind-cardinal]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const deg = Number(btn.dataset.windCardinal);
+        if (Number.isFinite(deg)) {
+          this._setWindConfig({ directionDeg: deg });
+        }
+      });
+    });
+    document.querySelectorAll('[data-wind-dynamic]').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        this._setWindConfig({ dynamicEvolution: Boolean(chk.checked) });
+      });
+    });
+    document.querySelectorAll('[data-wind-map-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.windMapToggle;
+        const wrap = document.querySelector(`[data-wind-map-wrap="${key}"]`);
+        if (!wrap) return;
+        const nextOpen = wrap.style.display === 'none';
+        wrap.style.display = nextOpen ? 'block' : 'none';
+        btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+        btn.classList.toggle('is-active', nextOpen);
+        if (nextOpen) {
+          this.renderLobbyWindMaps(performance.now());
+        }
+      });
+    });
+    document.querySelectorAll('[data-track-hero-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.trackHeroMode === 'wind' ? 'wind' : 'sectors';
+        this.trackHeroMapMode = mode;
+        this._syncTrackHeroMapMode();
+      });
+    });
+  }
+
+  _syncTrackHeroMapMode() {
+    if (typeof document === 'undefined') return;
+    const isWind = this.trackHeroMapMode === 'wind';
+    document.querySelectorAll('[data-track-hero-mode]').forEach((btn) => {
+      btn.classList.toggle('is-selected', btn.dataset.trackHeroMode === this.trackHeroMapMode);
+    });
+    const sectorLegend = document.getElementById('track-hero-sector-legend');
+    const detailSvg = document.getElementById('track-detail-svg');
+    const windWrap = document.getElementById('track-hero-wind-wrap');
+    if (sectorLegend) sectorLegend.style.display = isWind ? 'none' : '';
+    if (detailSvg) detailSvg.style.display = isWind ? 'none' : '';
+    if (windWrap) windWrap.style.display = isWind ? 'block' : 'none';
+    if (isWind) {
+      this.renderLobbyWindMaps(typeof performance !== 'undefined' ? performance.now() : 0);
+    }
+  }
+
+  _syncWindControlsUI() {
+    if (typeof document === 'undefined') return;
+    const cfg = normalizeWindConfig(this.state.windConfig);
+    const card = formatWindCardinal(cfg.directionDeg);
+    const dirLabel = `${cfg.directionDeg}° ${card}`;
+    const summary = cfg.speedKmh > 0 ? `${cfg.speedKmh} km/h • ${dirLabel}` : `OFF • ${dirLabel}`;
+
+    document.querySelectorAll('[data-wind-preset]').forEach((btn) => {
+      btn.classList.toggle('is-selected', btn.dataset.windPreset === cfg.presetId);
+    });
+    document.querySelectorAll('[data-wind-dir-range]').forEach((el) => {
+      if (document.activeElement !== el) el.value = String(cfg.directionDeg);
+    });
+    document.querySelectorAll('[data-wind-dir-num]').forEach((el) => {
+      if (document.activeElement !== el) el.value = String(cfg.directionDeg);
+    });
+    document.querySelectorAll('[data-wind-dir-label]').forEach((el) => {
+      el.textContent = dirLabel;
+    });
+    document.querySelectorAll('[data-wind-summary-text]').forEach((el) => {
+      el.textContent = summary;
+    });
+    document.querySelectorAll('[data-wind-cardinal]').forEach((btn) => {
+      btn.classList.toggle('is-selected', Number(btn.dataset.windCardinal) === cfg.directionDeg);
+    });
+    document.querySelectorAll('[data-wind-dynamic]').forEach((chk) => {
+      chk.checked = Boolean(cfg.dynamicEvolution);
+    });
+    this.renderLobbyWindMaps(typeof performance !== 'undefined' ? performance.now() : 0);
+  }
+
+  renderLobbyWindMaps(nowMs = null) {
+    if (!this.isOpen) return;
+    const trackData = getTrackById(this.state.trackId);
+    const previewSurface = trackData ? createTrackPreviewSurface(trackData, 480) : null;
+    if (!previewSurface) return;
+    const cfg = this.state.windConfig;
+    for (const key in this._lobbyWindMaps) {
+      const mapInst = this._lobbyWindMaps[key];
+      const canvas = mapInst?.canvas;
+      if (!canvas) continue;
+      // Renderizza solo le mappe vento visibili nella tab/modale corrente
+      if (canvas.offsetParent === null) continue;
+      mapInst.setTrackSurface(previewSurface);
+      mapInst.render(cfg, null, nowMs);
     }
   }
 
@@ -2396,11 +2767,14 @@ export class MenuManager {
     }
 
     if (this.quickTeamValEl) {
-      const quickTeam = F1_2026_TEAMS[this.state.quickTeamId] || activeTeam;
-      const drivers = F1_2026_DRIVERS.filter((d) => d.teamId === quickTeam.id)
+      const quickTeam = getTeamMetaAny(this.state.quickTeamId) || activeTeam;
+      const qVariant = getDefaultModelForTeam(quickTeam.id)
+        ? normalizeTeamModelVariant(quickTeam.id, this.state.teamModelVariants?.[quickTeam.id])
+        : null;
+      const drivers = getDriversForTeamAndModel(quickTeam.id, qVariant)
         .map((d) => d.code)
         .join(' / ');
-      this.quickTeamValEl.textContent = `${quickTeam.name}${drivers ? ` (${drivers})` : ''}`;
+      this.quickTeamValEl.textContent = `${quickTeam.name} • 4 Categorie`;
     }
     if (this.quickTrophiesValEl) {
       const counts = countCareerAwards(career.roundResults, []);
@@ -2527,8 +2901,17 @@ export class MenuManager {
   }
 
   _syncTeamScreen(activeTeam) {
+    if (this.teamScreenEl) {
+      const isCatHub = this.garageView !== 'carousel';
+      this.teamScreenEl.classList.toggle('is-garage-categories', isCatHub);
+      this.teamScreenEl.classList.toggle('is-carousel-view', !isCatHub);
+    }
+    if (this.teamGarageLabelEl) {
+      const catMeta = GARAGE_CATEGORIES.find((c) => c.id === this.garageCategory) || GARAGE_CATEGORIES[0];
+      this.teamGarageLabelEl.textContent = `GARAGE • ${catMeta.label}`;
+    }
     if (this.teamCareerLockBannerEl) {
-      if (this.careerState.careerStatus === 'active') {
+      if (this.careerState.careerStatus === 'active' && this.garageCategory === 'f1') {
         const lockedTeam = F1_2026_TEAMS[this.careerState.teamId] || activeTeam;
         this.teamCareerLockBannerEl.style.display = 'block';
         this.teamCareerLockBannerEl.textContent = `🔒 CARRIERA ATTIVA BLOCCATA SU ${lockedTeam.name.toUpperCase()} — La scuderia scelta qui vale per Sessione Rapida, Prove Libere e Multiplayer.`;
@@ -2543,17 +2926,74 @@ export class MenuManager {
     if (this.teamHeroNameEl) {
       this.teamHeroNameEl.textContent = activeTeam.name;
     }
+    const teamModels = getTeamModels(activeTeam.id, this.garageCategory || 'f1');
+    const activeVariant = teamModels.length > 0
+      ? (teamModels.some((m) => m.id === this.state.teamModelVariants?.[activeTeam.id])
+          ? this.state.teamModelVariants[activeTeam.id]
+          : teamModels[0].id)
+      : null;
+    const activeModelMeta = activeVariant ? getModelMeta(activeTeam.id, activeVariant) : null;
+
     if (this.teamHeroPaceEl) {
-      const pacePct = ((activeTeam.pace ?? 0.96) * 100).toFixed(1);
-      this.teamHeroPaceEl.textContent = `PASSO TELAIO 2026: ${pacePct}%`;
+      if (activeModelMeta?.paceLabel) {
+        this.teamHeroPaceEl.textContent = activeModelMeta.paceLabel;
+      } else {
+        const pacePct = ((activeTeam.pace ?? 0.96) * 100).toFixed(1);
+        this.teamHeroPaceEl.textContent = `PASSO TELAIO 2026: ${pacePct}%`;
+      }
+    }
+    if (this.teamFerrariModelPickerEl && this.teamModelPickerBtnsEl) {
+      const hasPicker = teamModels.length > 0;
+      this.teamFerrariModelPickerEl.style.display = hasPicker ? 'inline-flex' : 'none';
+      if (hasPicker) {
+        const isYellow = activeTeam.id === 'renault';
+        this.teamFerrariModelPickerEl.style.setProperty('--picker-accent', isYellow ? 'rgba(250, 204, 21, 0.7)' : activeTeam.id === 'red_bull' ? 'rgba(59, 130, 246, 0.7)' : 'rgba(220, 0, 0, 0.65)');
+        this.teamFerrariModelPickerEl.style.setProperty('--picker-label', isYellow ? '#fde047' : activeTeam.id === 'red_bull' ? '#93c5fd' : '#fca5a5');
+        this.teamFerrariModelPickerEl.style.setProperty('--picker-btn-bg', isYellow ? '#facc15' : activeTeam.id === 'red_bull' ? '#1d4ed8' : '#dc0000');
+        this.teamFerrariModelPickerEl.style.setProperty('--picker-btn-border', isYellow ? '#fef08a' : activeTeam.id === 'red_bull' ? '#93c5fd' : '#fca5a5');
+        this.teamFerrariModelPickerEl.style.setProperty('--picker-btn-fg', isYellow ? '#0f172a' : '#ffffff');
+        const pickerKey = `${activeTeam.id}:${teamModels.map((m) => m.id).join(',')}:${activeVariant}`;
+        if (this._lastModelPickerKey !== pickerKey) {
+          this._lastModelPickerKey = pickerKey;
+          this.teamModelPickerBtnsEl.innerHTML = teamModels
+            .map(
+              (m) =>
+                `<button type="button" class="f1-ferrari-model-btn ${m.id === activeVariant ? 'is-selected' : ''}" data-team-model="${escapeHtml(m.id)}">${escapeHtml(m.label)}</button>`
+            )
+            .join('');
+        }
+      }
+    }
+    const teamDrivers = getDriversForTeamAndModel(activeTeam.id, activeVariant);
+    if (this.teamDriversSectionLabelEl) {
+      if (activeModelMeta && !activeModelMeta.is2026Default) {
+        if (activeModelMeta.id === '499p') {
+          this.teamDriversSectionLabelEl.textContent = 'Equipaggio Ufficiale #50 • WEC 2024';
+        } else if (activeModelMeta.category === 'wec') {
+          this.teamDriversSectionLabelEl.textContent = `Equipaggio Endurance • ${activeModelMeta.year}`;
+        } else if (activeModelMeta.category === 'gt3') {
+          this.teamDriversSectionLabelEl.textContent = `Piloti GT3 / 24H • ${activeModelMeta.year}`;
+        } else if (activeModelMeta.category === 'street') {
+          this.teamDriversSectionLabelEl.textContent = `Pilota • ${activeModelMeta.year}`;
+        } else {
+          this.teamDriversSectionLabelEl.textContent = `Piloti Ufficiali ${activeModelMeta.year}`;
+        }
+      } else {
+        this.teamDriversSectionLabelEl.textContent = 'Piloti Ufficiali 2026';
+      }
     }
     if (this.teamDriversListEl) {
-      const teamDrivers = F1_2026_DRIVERS.filter((d) => d.teamId === activeTeam.id);
+      this.teamDriversListEl.classList.toggle('is-three-drivers', teamDrivers.length >= 3);
+      if (teamDrivers.length > 0 && !teamDrivers.some((d) => d.id === this.state.playerDriverId)) {
+        this.state.playerDriverId = teamDrivers[0].id;
+      }
       this.teamDriversListEl.innerHTML = teamDrivers
         .map((d) => {
-          const photoUrl = getDriverPhotoUrl(d.id);
+          const photoKey = d.photoId || d.id;
+          const photoUrl = getDriverPhotoUrl(photoKey);
           const fallbackUri = generateDriverPortraitFallbackDataUri(d, activeTeam);
           const isSelected = this.state.playerDriverId === d.id;
+          const metaLabel = d.roleLabel || activeTeam.name;
           return `
             <button
               type="button"
@@ -2577,7 +3017,7 @@ export class MenuManager {
                 <span class="f1-driver-card-name">${escapeHtml(d.name)}</span>
                 <span class="f1-driver-card-meta">
                   <span>${escapeHtml(d.code)}</span>
-                  <span>${escapeHtml(activeTeam.name)}</span>
+                  <span>${escapeHtml(metaLabel)}</span>
                 </span>
               </div>
             </button>
@@ -2787,7 +3227,141 @@ export class MenuManager {
     }
   }
 
+  _initTrackSlideshow() {
+    this._trackSlideshowShots = [
+      { key: 'overview', label: "Vista dall'alto" },
+      { key: 'pit_straight', label: 'Rettilineo Box' },
+      { key: 'sector_mid', label: 'Settore Centrale' },
+      { key: 'sector_final', label: 'Settore Finale' },
+    ];
+    this._trackSlideImgA = document.getElementById('f1-track-slide-a');
+    this._trackSlideImgB = document.getElementById('f1-track-slide-b');
+    this._trackSlideLabelEl = document.getElementById('track-slide-label');
+    this._trackSlideDotsEl = document.getElementById('track-slide-dots');
+    this._trackSlidePrevBtn = document.getElementById('track-slide-prev-btn');
+    this._trackSlideNextBtn = document.getElementById('track-slide-next-btn');
+    this._trackSlideActiveSlot = 'a';
+    this._trackSlideIndex = 0;
+    this._trackSlideTrackId = null;
+    this._trackSlideTimer = null;
+
+    if (this._trackSlideDotsEl) {
+      this._trackSlideDotsEl.innerHTML = this._trackSlideshowShots
+        .map(
+          (shot, idx) =>
+            `<button type="button" class="f1-slide-dot${idx === 0 ? ' is-active' : ''}" data-slide-idx="${idx}" title="${shot.label}" aria-label="${shot.label}"></button>`
+        )
+        .join('');
+      this._trackSlideDotsEl.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-slide-idx]');
+        if (!btn) return;
+        const idx = Number(btn.dataset.slideIdx);
+        if (Number.isFinite(idx)) {
+          this._showTrackSlide(idx);
+          this._startTrackSlideshowTimer();
+        }
+      });
+    }
+    this._trackSlidePrevBtn?.addEventListener('click', () => {
+      const len = this._trackSlideshowShots.length;
+      this._showTrackSlide((this._trackSlideIndex - 1 + len) % len);
+      this._startTrackSlideshowTimer();
+    });
+    this._trackSlideNextBtn?.addEventListener('click', () => {
+      const len = this._trackSlideshowShots.length;
+      this._showTrackSlide((this._trackSlideIndex + 1) % len);
+      this._startTrackSlideshowTimer();
+    });
+  }
+
+  _getTrackPhotoUrl(trackId, shotKey) {
+    return `/assets/tracks/${trackId}/${shotKey}.webp`;
+  }
+
+  _preloadTrackPhotos(trackId) {
+    if (!trackId || !this._trackSlideshowShots) return;
+    for (const shot of this._trackSlideshowShots) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = this._getTrackPhotoUrl(trackId, shot.key);
+    }
+  }
+
+  _setTrackSlideshowTrack(trackId) {
+    if (!trackId || !this._trackSlideImgA || !this._trackSlideImgB) return;
+    if (this._trackSlideTrackId === trackId) return;
+    this._trackSlideTrackId = trackId;
+    this._preloadTrackPhotos(trackId);
+    this._showTrackSlide(0, { immediate: true });
+    if (this.activeTab === 'track') {
+      this._startTrackSlideshowTimer();
+    }
+  }
+
+  _showTrackSlide(index, { immediate = false } = {}) {
+    const shots = this._trackSlideshowShots;
+    if (!shots || !shots.length || !this._trackSlideImgA || !this._trackSlideImgB) return;
+    const trackId = this._trackSlideTrackId || this.state.trackId;
+    const safeIdx = ((index % shots.length) + shots.length) % shots.length;
+    this._trackSlideIndex = safeIdx;
+    const shot = shots[safeIdx];
+    const url = this._getTrackPhotoUrl(trackId, shot.key);
+
+    const incoming = this._trackSlideActiveSlot === 'a' ? this._trackSlideImgB : this._trackSlideImgA;
+    const outgoing = this._trackSlideActiveSlot === 'a' ? this._trackSlideImgA : this._trackSlideImgB;
+
+    if (immediate) {
+      outgoing.classList.remove('is-active');
+      incoming.style.transition = 'none';
+      incoming.src = url;
+      incoming.alt = `${trackId} - ${shot.label}`;
+      // Force reflow so Ken Burns transform restarts cleanly
+      void incoming.offsetWidth;
+      incoming.style.transition = '';
+      incoming.classList.add('is-active');
+    } else {
+      incoming.src = url;
+      incoming.alt = `${trackId} - ${shot.label}`;
+      incoming.classList.remove('is-active');
+      void incoming.offsetWidth;
+      incoming.classList.add('is-active');
+      outgoing.classList.remove('is-active');
+    }
+
+    this._trackSlideActiveSlot = this._trackSlideActiveSlot === 'a' ? 'b' : 'a';
+
+    if (this._trackSlideLabelEl) {
+      this._trackSlideLabelEl.textContent = `${shot.label} • ${safeIdx + 1}/${shots.length}`;
+    }
+    if (this._trackSlideDotsEl) {
+      const dots = this._trackSlideDotsEl.querySelectorAll('.f1-slide-dot');
+      dots.forEach((dot, i) => dot.classList.toggle('is-active', i === safeIdx));
+    }
+  }
+
+  _startTrackSlideshowTimer() {
+    this._stopTrackSlideshowTimer();
+    if (this.activeTab !== 'track') return;
+    this._trackSlideTimer = setInterval(() => {
+      if (!this.isOpen || this.activeTab !== 'track') {
+        this._stopTrackSlideshowTimer();
+        return;
+      }
+      this._showTrackSlide(this._trackSlideIndex + 1);
+    }, 5200);
+  }
+
+  _stopTrackSlideshowTimer() {
+    if (this._trackSlideTimer) {
+      clearInterval(this._trackSlideTimer);
+      this._trackSlideTimer = null;
+    }
+  }
+
   _syncTrackScreen(activeTrack) {
+    if (activeTrack?.id) {
+      this._setTrackSlideshowTrack(activeTrack.id);
+    }
     if (this.trackHeroNameEl) {
       this.trackHeroNameEl.textContent = activeTrack.name;
     }
@@ -2863,6 +3437,9 @@ export class MenuManager {
     }
 
     this._syncTrackRecordsUI(activeTrack);
+    if (this.onTrackUiSync && activeTrack) {
+      this.onTrackUiSync(activeTrack);
+    }
   }
 
   refreshTrackRecords() {
@@ -2950,8 +3527,8 @@ export class MenuManager {
     const activeTeam = F1_2026_TEAMS[c.teamId] || F1_2026_TEAMS.ferrari;
     const isCareerActive = c.careerStatus === 'active';
     const displayTeam = isCareerActive
-      ? F1_2026_TEAMS[this.state.quickTeamId] || activeTeam
-      : activeTeam;
+      ? getTeamMetaAny(this.state.quickTeamId) || activeTeam
+      : (this.activeTab === 'team' ? getTeamMetaAny(this.state.quickTeamId) || activeTeam : activeTeam);
     const activeTrack = getTrackById(this.state.trackId);
     const isTeamSelectActive = this.activeTab === 'team';
     const themeColor = isTeamSelectActive ? displayTeam.primaryColor : activeTeam.primaryColor;
@@ -2996,6 +3573,12 @@ export class MenuManager {
       this.trophiesScreenEl.style.display = showTrophies ? 'flex' : 'none';
       this.trophiesScreenEl.classList.toggle('is-screen-active', showTrophies);
     }
+    if (this.telemetryScreenEl) {
+      const showTelemetry = this.activeTab === 'telemetry';
+      this.telemetryScreenEl.style.display = showTelemetry ? 'block' : 'none';
+      this.telemetryScreenEl.classList.toggle('is-active', showTelemetry);
+      this.telemetryScreenEl.classList.toggle('is-screen-active', showTelemetry);
+    }
 
     // Sub-Overlays & Popups Visibility (Step 3: gestiti tramite ModalManager centrato)
     if (this.isOpen) {
@@ -3018,6 +3601,8 @@ export class MenuManager {
     this._syncHomeScreen(c, activeTeam, careerTrack, activeTrack);
     this._syncTeamScreen(displayTeam);
     this._syncTrackScreen(activeTrack);
+    this._syncTrackHeroMapMode();
+    this._syncWindControlsUI();
     this._syncTrophiesScreen(c);
     this._lastCarouselTab = this.activeTab;
 
@@ -3368,6 +3953,7 @@ export class MenuManager {
         lapLimit: null,
         qualifyingStageDurations: { ...preset.qualifyingDurations },
         skyPresetId: 'random',
+        windConfig: { ...this.state.windConfig },
         playerDriverId: repDriver.id,
         playerGridIndex: 7,
         isCareer: true,
@@ -3416,8 +4002,16 @@ export class MenuManager {
           : chosenRaceLaps,
       weather: this.state.weather,
       skyPresetId: this.state.skyPreset,
+      windConfig: { ...this.state.windConfig },
       startingCompound: chosenCompound,
       playerDriverId: this.state.playerDriverId,
+      playerTeamId: this.state.quickTeamId || this.careerState.teamId,
+      playerModelVariant: getDefaultModelForTeam(this.state.quickTeamId || this.careerState.teamId)
+        ? normalizeTeamModelVariant(
+            this.state.quickTeamId || this.careerState.teamId,
+            this.state.teamModelVariants?.[this.state.quickTeamId || this.careerState.teamId]
+          )
+        : null,
       playerGridIndex: isPractice && !this.state.withBots ? 0 : chosenGridIndex,
       playerCustomName: personalName,
       playerCustomCode: personalCode,
@@ -3484,6 +4078,7 @@ export class MenuManager {
     this.modalManager.syncVisibility('gp-settings-popup', false);
     this.modalManager.syncVisibility('career-season-modal', false);
     this.modalManager.syncVisibility('career-reset-confirm-modal', false);
+    this.modalManager.syncVisibility('account-onboarding-modal', false);
     if (typeof document !== 'undefined') {
       document.body.classList.remove('is-garage-open');
       if (typeof document.activeElement?.blur === 'function') {

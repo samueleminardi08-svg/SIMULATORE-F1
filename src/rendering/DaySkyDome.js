@@ -140,7 +140,7 @@ export class DaySkyDome {
       uFallbackColor: { value: new THREE.Color(0x87b8e8) },
     };
 
-    const geo = new THREE.SphereGeometry(4300, 48, 28);
+    const geo = new THREE.SphereGeometry(4300, 24, 14);
     const mat = new THREE.ShaderMaterial({
       uniforms: this._uniforms,
       vertexShader: DAY_SKY_VERT,

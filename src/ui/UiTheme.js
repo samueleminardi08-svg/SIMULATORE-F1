@@ -320,6 +320,7 @@ const TEAM_LOGO_URLS = Object.freeze({
   audi: new URL('../assets/logos/audi.svg', import.meta.url).href,
   sauber: new URL('../assets/logos/audi.svg', import.meta.url).href,
   cadillac: new URL('../assets/logos/cadillac.svg', import.meta.url).href,
+  renault: new URL('../assets/logos/renault.svg', import.meta.url).href,
 });
 
 const TEAM_LOGO_DARK_TONE = new Set();
@@ -368,7 +369,6 @@ export function generateDriverPortraitFallbackDataUri(driver = {}, team = {}) {
     <rect width="240" height="300" fill="url(#bg)"/>
     <circle cx="120" cy="108" r="46" fill="#334155" stroke="${accent}" stroke-width="4"/>
     <path d="M46 290c0-54 32-92 74-92s74 38 74 92Z" fill="#1e293b" stroke="${accent}" stroke-width="4"/>
-    <text x="20" y="42" fill="#ffffff" font-family="sans-serif" font-weight="800" font-size="26">#${num}</text>
     <text x="120" y="266" text-anchor="middle" fill="#cbd5e1" font-family="sans-serif" font-weight="800" font-size="22">${code}</text>
   </svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -386,6 +386,7 @@ const TEAM_MONOGRAMS = Object.freeze({
   ferrari: 'SF',
   mclaren: 'MCL',
   mercedes: 'AMG',
+  mercedes_amg: 'AMG',
   red_bull: 'RBR',
   redbull: 'RBR',
   aston_martin: 'AMR',
@@ -398,6 +399,12 @@ const TEAM_MONOGRAMS = Object.freeze({
   sauber: 'AUD',
   haas: 'HAA',
   cadillac: 'CAD',
+  renault: 'REN',
+  alfa_romeo: 'AR',
+  bugatti: 'EB',
+  lamborghini: 'LBG',
+  bmw: 'BMW',
+  pagani: 'PAG',
 });
 
 /**
@@ -411,9 +418,9 @@ export function generateTeamEmblemSvg(team = {}) {
   const rawName = String(team?.name || 'F1').trim();
   const primary = team?.primaryColor || '#e10600';
 
-  const logoUrl = TEAM_LOGO_URLS[id];
+  const logoUrl = TEAM_LOGO_URLS[id] || (id === 'mercedes_amg' ? TEAM_LOGO_URLS.mercedes : null);
   if (logoUrl) {
-    const tone = TEAM_LOGO_DARK_TONE.has(id) ? 'dark' : 'light';
+    const tone = TEAM_LOGO_DARK_TONE.has(id) || id === 'mercedes_amg' ? 'dark' : 'light';
     const alt = escapeAttr(rawName || id);
     return `<span class="f1-team-logo-plate" data-logo-tone="${tone}" style="--logo-accent: ${escapeAttr(primary)};"><img class="f1-team-logo-img" src="${escapeAttr(logoUrl)}" alt="${alt}" loading="eager" decoding="async" draggable="false" /></span>`;
   }

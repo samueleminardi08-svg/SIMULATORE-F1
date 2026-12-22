@@ -219,7 +219,8 @@ export function updateAeroAndTires(
   dt,
   surfaceProps,
   weatherProps,
-  difficultyProps = getDifficultyConfig('realistic')
+  difficultyProps = getDifficultyConfig('realistic'),
+  windTelemetry = null
 ) {
   const isRain = weatherProps?.id === 'rain';
   if (!car.aeroTire) {
@@ -243,11 +244,18 @@ export function updateAeroAndTires(
   const rainPhysEnabled = difficultyProps?.rainPhysicsEnabled !== false;
   const offTrackEnabled = difficultyProps?.offTrackPenaltiesEnabled !== false;
 
-  // 1. Aerodinamica: carico proporzionale a v² (neutralizzato se toggle Aerodinamica OFF)
-  const vSq = vRatio * vRatio;
+  // 1. Aerodinamica: carico proporzionale a v_aria² (include vento frontale/coda e perdita fondo da vento laterale)
+  const hasWind = Boolean(windTelemetry?.active);
+  const headwindMs = hasWind && (car.forwardSpeed ?? 0) >= 0 ? (windTelemetry.headwindMs ?? 0) : 0;
+  const crosswindAbs = hasWind ? Math.abs(windTelemetry.crosswindMs ?? 0) : 0;
+  const gustShock = hasWind ? (windTelemetry.gustShock ?? 0) : 0;
+  const effAirSpeed = hasWind ? Math.max(0, absSpeed + headwindMs) : absSpeed;
+  const airRatio = clamp(effAirSpeed / 93.5, 0, 1.18);
+  const vSq = airRatio * airRatio;
+  const crossAeroLoss = hasWind ? clamp(crosswindAbs * 0.011 + gustShock * 0.08, 0, 0.24) : 0;
   if (aeroEnabled) {
-    aero.downforceKg = Math.round(cfg.maxDownforceKg * vSq);
-    aero.aeroGripBonus = 1.0 + cfg.downforceGripGain * vSq;
+    aero.downforceKg = Math.round(cfg.maxDownforceKg * vSq * (1.0 - crossAeroLoss));
+    aero.aeroGripBonus = 1.0 + cfg.downforceGripGain * vSq * (1.0 - crossAeroLoss);
   } else {
     aero.downforceKg = 0;
     aero.aeroGripBonus = 1.0;

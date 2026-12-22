@@ -128,12 +128,183 @@ function smoothControlPoints(rawPts) {
   return work;
 }
 
+const _fullTrackSurfaceCache = new WeakMap();
+const _previewTrackSurfaceCache = new WeakMap();
+
 /**
- * Crea la rappresentazione campionata uniforme di un tracciato chiuso.
+ * Crea una TrackSurface ultra-leggera (<2 ms) per l'anteprima 3D istantanea in Track Select
+ * e per la Mappa del Vento in lobby (salta O(N²) barriere, pit lane e solver traiettoria).
+ */
+export function createTrackPreviewSurface(trackData, sampleCount = 480) {
+  if (!trackData || !Array.isArray(trackData.controlPoints)) return null;
+  let byCount = _previewTrackSurfaceCache.get(trackData);
+  if (byCount?.has(sampleCount)) {
+    return byCount.get(sampleCount);
+  }
+
+  const pts = smoothControlPoints(trackData.controlPoints);
+  const nPts = pts.length;
+  const rawStepsPerSeg = 16;
+  const rawPoints = [];
+  const rawLengths = [0];
+  let totalLength = 0;
+
+  for (let i = 0; i < nPts; i++) {
+    const p0 = pts[(i - 1 + nPts) % nPts];
+    const p1 = pts[i];
+    const p2 = pts[(i + 1) % nPts];
+    const p3 = pts[(i + 2) % nPts];
+
+    for (let s = 0; s < rawStepsPerSeg; s++) {
+      const u = s / rawStepsPerSeg;
+      const pt = evalCentripetalSegment(p0, p1, p2, p3, u);
+      if (rawPoints.length > 0) {
+        const prev = rawPoints[rawPoints.length - 1];
+        totalLength += Math.hypot(pt[0] - prev[0], pt[2] - prev[2]);
+        rawLengths.push(totalLength);
+      }
+      rawPoints.push(pt);
+    }
+  }
+
+  const firstPt = rawPoints[0];
+  const lastPt = rawPoints[rawPoints.length - 1];
+  totalLength += Math.hypot(firstPt[0] - lastPt[0], firstPt[2] - lastPt[2]);
+  rawPoints.push(firstPt);
+  rawLengths.push(totalLength);
+
+  const trackWidth = trackData.width ?? 12.0;
+  const baseHalf = trackWidth * 0.5;
+  const isStreet = Boolean(trackData.isStreet);
+  const kerbWidth = isStreet ? 0.95 : 1.35;
+  const runoffWidth = trackData.runoffWidth ?? (isStreet ? 2.4 : 8.5);
+  const barrierOffset = baseHalf + runoffWidth;
+  const sectorSplits = normalizeSectorSplits(trackData.sectorSplits);
+
+  const samples = new Array(sampleCount);
+  let rawIdx = 0;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+
+  for (let i = 0; i < sampleCount; i++) {
+    const targetDist = (i / sampleCount) * totalLength;
+    while (rawIdx < rawLengths.length - 2 && rawLengths[rawIdx + 1] < targetDist) {
+      rawIdx++;
+    }
+    const segStartDist = rawLengths[rawIdx];
+    const segEndDist = rawLengths[rawIdx + 1];
+    const segLen = Math.max(1e-6, segEndDist - segStartDist);
+    const alpha = clamp((targetDist - segStartDist) / segLen, 0, 1);
+
+    const a = rawPoints[rawIdx];
+    const b = rawPoints[rawIdx + 1];
+    const x = a[0] + (b[0] - a[0]) * alpha;
+    const y = a[1] + (b[1] - a[1]) * alpha;
+    const z = a[2] + (b[2] - a[2]) * alpha;
+
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+
+    samples[i] = {
+      index: i,
+      distance: targetDist,
+      x,
+      y,
+      z,
+      tx: 0,
+      tz: 1,
+      nx: 1,
+      nz: 0,
+      halfWidth: baseHalf,
+      hasKerb: false,
+      leftHasKerb: false,
+      rightHasKerb: false,
+      leftBarrierOffset: barrierOffset,
+      rightBarrierOffset: barrierOffset,
+    };
+  }
+
+  for (let i = 0; i < sampleCount; i++) {
+    const prev = samples[(i - 1 + sampleCount) % sampleCount];
+    const next = samples[(i + 1) % sampleCount];
+    const dx = next.x - prev.x;
+    const dz = next.z - prev.z;
+    const len = Math.max(1e-6, Math.hypot(dx, dz));
+    const tx = dx / len;
+    const tz = dz / len;
+    samples[i].tx = tx;
+    samples[i].tz = tz;
+    samples[i].nx = tz;
+    samples[i].nz = -tx;
+  }
+
+  // Rilevamento rapido cordoli sulle curve
+  const avgStepM = Math.max(1, totalLength / sampleCount);
+  for (let i = 0; i < sampleCount; i++) {
+    const a = samples[(i - 2 + sampleCount) % sampleCount];
+    const b = samples[(i + 2) % sampleCount];
+    const cross = a.tx * b.tz - a.tz * b.tx;
+    const dot = a.tx * b.tx + a.tz * b.tz;
+    const curv = Math.abs(Math.atan2(cross, dot)) / Math.max(1, 4 * avgStepM);
+    const hasK = curv > 0.0042;
+    samples[i].hasKerb = hasK;
+    samples[i].leftHasKerb = hasK;
+    samples[i].rightHasKerb = hasK;
+  }
+
+  const surfaceObj = {
+    id: trackData.id,
+    name: trackData.name,
+    width: trackWidth,
+    trackWidth,
+    mainStraightWidth: trackData.mainStraightWidth ?? trackWidth,
+    isStreet,
+    runoffWidth,
+    totalLength,
+    sampleCount,
+    samples,
+    halfTrackWidth: baseHalf,
+    kerbWidth,
+    barrierHalfWidth: barrierOffset,
+    sectorSplits,
+    startIdx: 0,
+    startDist: 0,
+    bounds: { minX, maxX, minY, maxY, minZ, maxZ },
+    terrainHeightGrid: null,
+    sculptedGroundGrid: null,
+    pitLane: null,
+    racingLine: null,
+    isPreviewSurface: true,
+  };
+
+  if (!byCount) {
+    byCount = new Map();
+    _previewTrackSurfaceCache.set(trackData, byCount);
+  }
+  byCount.set(sampleCount, surfaceObj);
+  return surfaceObj;
+}
+
+/**
+ * Crea la rappresentazione campionata uniforme di un tracciato chiuso (con cache WeakMap).
  * @param {object} trackData
  * @param {number} [sampleCount=3200]
  */
 export function createTrackSurface(trackData, sampleCount = 3200) {
+  if (trackData && typeof trackData === 'object') {
+    const cachedMap = _fullTrackSurfaceCache.get(trackData);
+    if (cachedMap?.has(sampleCount)) {
+      return cachedMap.get(sampleCount);
+    }
+  }
   const pts = smoothControlPoints(trackData.controlPoints);
   const nPts = pts.length;
   const rawStepsPerSeg = 48;
@@ -501,6 +672,14 @@ export function createTrackSurface(trackData, sampleCount = 3200) {
 
   surfaceObj.pitLane = buildPitLaneData(surfaceObj, trackData);
   surfaceObj.racingLine = computeTrackRacingLine(surfaceObj, getCachedRealRacelineData(trackData?.id));
+  if (trackData && typeof trackData === 'object') {
+    let cachedMap = _fullTrackSurfaceCache.get(trackData);
+    if (!cachedMap) {
+      cachedMap = new Map();
+      _fullTrackSurfaceCache.set(trackData, cachedMap);
+    }
+    cachedMap.set(sampleCount, surfaceObj);
+  }
   return surfaceObj;
 }
 
