@@ -37,6 +37,8 @@ import { WindMapHud } from './ui/WindMapHud.js';
 import { formatWindCardinal, loadSavedWindConfig } from './physics/WindSystem.js';
 import { LoadingScreenManager } from './ui/LoadingScreenManager.js';
 import { HudOverlay } from './ui/HudOverlay.js';
+import { HudEditorOverlay } from './ui/HudEditorOverlay.js';
+import { buildLiveHudSnapshot } from './ui/CustomHudWidgets.js';
 import { MenuManager } from './ui/MenuManager.js';
 import { ModalManager } from './ui/ModalManager.js';
 import {
@@ -93,6 +95,7 @@ function initGame() {
   const pauseResumeBtn = document.getElementById('pause-resume-btn');
   const pauseRestartBtn = document.getElementById('pause-restart-btn');
   const pauseSettingsBtn = document.getElementById('pause-settings-btn');
+  const pauseHudEditorBtn = document.getElementById('pause-hud-editor-btn');
   const pauseMenuBtn = document.getElementById('pause-menu-btn');
   const pitCompModalEl = document.getElementById('pit-compound-select-modal');
   const pitCompTitleEl = document.getElementById('pit-comp-modal-title');
@@ -777,6 +780,64 @@ function initGame() {
     });
   }
 
+  let hudEditorReturnToPause = false;
+  const hudEditorOverlay = new HudEditorOverlay({
+    hudOverlay,
+    onSaveAndClose: () => {
+      hudOverlay?.setHudLayout('custom', { persist: true, silent: false });
+      menuManager?.setHudLayout('custom');
+      inputManager.reset();
+      if (hudEditorReturnToPause && !menuManager.isOpen) {
+        hudEditorReturnToPause = false;
+        openPauseModal();
+      }
+    },
+    onClose: () => {
+      inputManager.reset();
+      if (hudEditorReturnToPause && !menuManager.isOpen) {
+        hudEditorReturnToPause = false;
+        openPauseModal();
+      }
+    },
+  });
+
+  const openHudEditor = ({ reopenPauseOnClose = false } = {}) => {
+    if (hudEditorOverlay.isOpen()) return;
+    hudEditorReturnToPause = Boolean(reopenPauseOnClose);
+    if (modalManager.hasOpenModal()) {
+      modalManager.closeAll();
+    }
+    inputManager.reset();
+    const inTrack = Boolean(!menuManager.isOpen && menuManager.hasActiveSession);
+    hudEditorOverlay.open({
+      cameraModeId: sceneManager?.getCurrentCameraMode?.()?.id || 'tcam',
+      getLiveSnapshot: inTrack
+        ? () => {
+            const pCar = worldState.getCar(roomManager.getLocalCarId());
+            return pCar ? buildLiveHudSnapshot(worldState, pCar) : null;
+          }
+        : null,
+    });
+  };
+
+  if (pauseHudEditorBtn) {
+    pauseHudEditorBtn.addEventListener('click', () => {
+      openHudEditor({ reopenPauseOnClose: true });
+    });
+  }
+
+  // Scorciatoia globale [U] (o tasto personalizzato `editHud`) attiva anche da Menu / Impostazioni
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat || hudEditorOverlay.isOpen()) return;
+    const tag = e.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const editCode = inputManager?.keybindings?.editHud || 'KeyU';
+    if (e.code === editCode && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      openHudEditor({ reopenPauseOnClose: false });
+    }
+  });
+
   if (pauseSettingsBtn) {
     pauseSettingsBtn.addEventListener('click', () => {
       if (menuManager) {
@@ -830,6 +891,9 @@ function initGame() {
     onHudLayoutChange: (nextHudId) => {
       hudOverlay?.setHudLayout(nextHudId, { persist: true, silent: true });
       cloudSync.scheduleSync();
+    },
+    onOpenHudEditor: () => {
+      openHudEditor({ reopenPauseOnClose: false });
     },
     onRacingLineModeChange: (nextMode) => {
       sceneManager.setRacingLineMode(nextMode);
@@ -890,6 +954,7 @@ function initGame() {
       telemetryController?.handleOnboardingSubmit();
     },
     onAccountChanged: (_acc, nextCareerState, menuState) => {
+      hudEditorOverlay?.reloadFromStorage();
       careerState = nextCareerState;
       sceneManager.setTrophyMuseumCareerData(careerState);
       worldState.setPhysicsSettings(menuState.physicsSettings);
@@ -1218,6 +1283,9 @@ function initGame() {
       if (inputManager.consumeMenuToggle()) {
         inputManager.reset();
         if (!modalManager.handleEscape()) {
+          if (hudEditorOverlay.isOpen()) {
+            return;
+          }
           if (!menuManager.isOpen && menuManager.hasActiveSession) {
             openPauseModal();
           } else {
@@ -1242,6 +1310,9 @@ function initGame() {
       }
 
       const activePlayerId = roomManager.getLocalCarId();
+      if (hudEditorOverlay.isOpen()) {
+        return;
+      }
       const localInput = blockTrackInput
         ? { forward: false, backward: false, left: false, right: false }
         : inputManager.getInputSnapshot();
@@ -1392,7 +1463,7 @@ function initGame() {
     },
     onRender: (interpolationAlpha) => {
       const activePlayerId = roomManager.getLocalCarId();
-      if (!menuManager.isOpen && !modalManager.hasOpenModal()) {
+      if (!menuManager.isOpen && !modalManager.hasOpenModal() && !hudEditorOverlay.isOpen()) {
         if (inputManager.consumeCameraToggle()) {
           const mode = sceneManager.cycleCameraMode();
           hudOverlay.setCameraMode(mode);
@@ -1403,6 +1474,9 @@ function initGame() {
             menuManager.setHudLayout(nextHudId);
           }
         }
+        if (inputManager.consumeHudEditorToggle()) {
+          openHudEditor({ reopenPauseOnClose: false });
+        }
         if (inputManager.consumePhysicsDebugToggle()) {
           hudOverlay.togglePhysicsDebugPanel();
         }
@@ -1412,6 +1486,7 @@ function initGame() {
       } else {
         inputManager.consumeCameraToggle();
         inputManager.consumeHudCycleToggle();
+        inputManager.consumeHudEditorToggle();
         inputManager.consumePhysicsDebugToggle();
         inputManager.consumeToggleWindMap();
       }

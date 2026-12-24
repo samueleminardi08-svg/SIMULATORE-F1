@@ -27,6 +27,18 @@ import {
   normalizeHudLayoutId,
   saveHudLayout,
 } from '../config/hudLayouts.js';
+import {
+  WIDGET_CATALOG,
+  applyWidgetPlacementToElement,
+  getActiveCustomHudProfile,
+  getEffectiveWidgetVisibility,
+  loadCustomHudStore,
+} from '../config/customHudConfig.js';
+import {
+  CustomHudWidgets,
+  buildLiveHudSnapshot,
+  buildMockHudSnapshot,
+} from './CustomHudWidgets.js';
 import { PHYSICS_TOGGLE_DEFS, normalizePhysicsSettings } from '../config/physicsSettings.js';
 import { getVehiclePhysicsProfile } from '../config/vehiclePhysicsProfiles.js';
 import { computePitStopVisualState } from '../race/PitLaneManager.js';
@@ -142,6 +154,13 @@ export class HudOverlay {
     this._inputTraceCtx = this.inputTraceCanvasEl?.getContext?.('2d') || null;
     this._inputTraceHistory = [];
     this._hudLayoutId = normalizeHudLayoutId(options.hudLayoutId || loadSavedHudLayout());
+    this._customHudProfile =
+      options.customHudProfile || getActiveCustomHudProfile(loadCustomHudStore());
+    this._customHudWidgets = new CustomHudWidgets();
+    this._hudEditorActive = false;
+    this._hudEditorCameraOverride = null;
+    this._appliedCustomExistingEls = new Set();
+    this._customTimingMaxRows = null;
 
     // Pannello sinistro: Hero Giri / Cronometro Q, Best Lap & Settori in risalto, Classifica Gara
     this.heroSessionBoxEl = document.getElementById('hud-hero-session-box');
@@ -547,6 +566,9 @@ export class HudOverlay {
     if (typeof document !== 'undefined' && document.body) {
       document.body.dataset.cameraMode = this._cameraModeId;
     }
+    if (this._hudLayoutId === 'custom' && !this._hudEditorActive) {
+      this.applyCustomHudLayoutNow();
+    }
   }
 
   getHudLayout() {
@@ -555,8 +577,17 @@ export class HudOverlay {
 
   setHudLayout(layoutId, { persist = true, silent = false } = {}) {
     const normalized = persist ? saveHudLayout(layoutId) : normalizeHudLayoutId(layoutId);
+    const prevLayout = this._hudLayoutId;
     this._hudLayoutId = normalized;
     applyHudLayoutToBody(normalized);
+    if (normalized !== 'custom' && !this._hudEditorActive && prevLayout === 'custom') {
+      this._clearCustomHudInlineStyles();
+    }
+    if (normalized === 'custom' || this._hudEditorActive) {
+      this.applyCustomHudLayoutNow();
+    } else {
+      this._customHudWidgets?.setVisible(false);
+    }
     const cfg = getHudLayoutConfig(normalized);
     if (this.hudCycleLayoutBtnEl) {
       const hudKey = formatKeyCodeLabel(this._keybindings?.cycleHud || 'KeyH');
@@ -573,6 +604,194 @@ export class HudOverlay {
       this._pitToastUntil = now + 2200;
     }
     return normalized;
+  }
+
+  setCustomHudProfile(profile, { refreshNow = true } = {}) {
+    if (profile && typeof profile === 'object') {
+      this._customHudProfile = profile;
+      if (refreshNow && (this._hudLayoutId === 'custom' || this._hudEditorActive)) {
+        this.applyCustomHudLayoutNow();
+      }
+    }
+  }
+
+  getCustomHudProfile() {
+    return this._customHudProfile;
+  }
+
+  getCustomHudWidgets() {
+    return this._customHudWidgets;
+  }
+
+  setHudEditorMode(active, { cameraOverride = null } = {}) {
+    this._hudEditorActive = Boolean(active);
+    this._hudEditorCameraOverride = cameraOverride || null;
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.toggle('is-hud-editor-open', this._hudEditorActive);
+    }
+    if (this._hudEditorActive) {
+      this.applyCustomHudLayoutNow();
+    } else if (this._hudLayoutId === 'custom') {
+      this.applyCustomHudLayoutNow();
+    } else {
+      this._clearCustomHudInlineStyles();
+      this._customHudWidgets?.setVisible(false);
+    }
+  }
+
+  _clearCustomHudInlineStyles() {
+    for (const el of this._appliedCustomExistingEls) {
+      if (!el) continue;
+      el.style.position = '';
+      el.style.left = '';
+      el.style.top = '';
+      el.style.right = '';
+      el.style.bottom = '';
+      el.style.margin = '';
+      el.style.transformOrigin = '';
+      el.style.transform = '';
+      el.style.opacity = '';
+      el.style.display = '';
+      el.style.zIndex = '';
+      delete el.dataset.widgetBg;
+      delete el.dataset.widgetInstance;
+      el.classList.remove('is-editor-cam-hidden', 'is-custom-hud-hidden');
+      // Pulisce sub-toggle interni
+      el.removeAttribute('data-cw-hide-header');
+      el.removeAttribute('data-cw-hide-laptimes');
+      el.removeAttribute('data-cw-hide-sectors');
+      el.removeAttribute('data-cw-hide-tower');
+      el.removeAttribute('data-cw-hide-compound');
+      el.removeAttribute('data-cw-hide-logos');
+      el.removeAttribute('data-cw-hide-pos');
+      el.removeAttribute('data-cw-hide-lap');
+      el.removeAttribute('data-cw-hide-delta');
+      el.removeAttribute('data-cw-hide-windbtn');
+      el.removeAttribute('data-cw-hide-perfbar');
+      el.removeAttribute('data-cw-hide-numbers');
+      el.removeAttribute('data-cw-hide-physics');
+      el.removeAttribute('data-cw-hide-badges');
+      el.removeAttribute('data-cw-hide-wings');
+      el.removeAttribute('data-cw-max-rows');
+    }
+    this._appliedCustomExistingEls.clear();
+    this._customTimingMaxRows = null;
+  }
+
+  _getEffectiveCameraForHud() {
+    return this._hudEditorActive && this._hudEditorCameraOverride
+      ? this._hudEditorCameraOverride
+      : this._cameraModeId;
+  }
+
+  applyCustomHudLayoutNow(snapshot = null) {
+    if (typeof document === 'undefined' || !this._customHudProfile) return;
+    const isCustomOrEdit = this._hudLayoutId === 'custom' || this._hudEditorActive;
+    if (!isCustomOrEdit) {
+      this._customHudWidgets?.setVisible(false);
+      return;
+    }
+
+    const camId = this._getEffectiveCameraForHud();
+    const configuredExistingTypes = new Map();
+    for (const w of this._customHudProfile.widgets || []) {
+      const def = WIDGET_CATALOG[w.type];
+      if (def?.category === 'existing') {
+        configuredExistingTypes.set(w.type, w);
+      }
+    }
+
+    for (const [type, def] of Object.entries(WIDGET_CATALOG)) {
+      if (def.category !== 'existing' || !def.domId) continue;
+      const el = document.getElementById(def.domId);
+      if (!el) continue;
+      this._appliedCustomExistingEls.add(el);
+
+      const wCfg = configuredExistingTypes.get(type);
+      if (!wCfg || !wCfg.enabled) {
+        el.style.display = 'none';
+        el.classList.add('is-custom-hud-hidden');
+        el.classList.remove('is-editor-cam-hidden');
+        continue;
+      }
+
+      const opts = wCfg.options || {};
+      const camMatch = getEffectiveWidgetVisibility(wCfg, camId);
+      const isContextualPitHidden =
+        type === 'pit_map' && opts.contextualOnly !== false && !this._hudEditorActive && el.getAttribute('aria-hidden') === 'true';
+      const isTimingCardsHidden =
+        type === 'timing_cards' && !opts.alwaysShow && !this._hudEditorActive && el.dataset.sessionShow === '0';
+
+      el.classList.remove('is-custom-hud-hidden');
+      if (!this._hudEditorActive && (!camMatch || isContextualPitHidden || isTimingCardsHidden)) {
+        el.style.display = 'none';
+        el.classList.remove('is-editor-cam-hidden');
+        continue;
+      }
+
+      const flexTypes = new Set([
+        'timing_tower', 'minimal_pill', 'tyre_perf', 'input_trace', 'bottom_bar', 'timing_cards',
+      ]);
+      el.style.display = flexTypes.has(type) ? 'flex' : 'block';
+      applyWidgetPlacementToElement(el, wCfg);
+      el.classList.toggle('is-editor-cam-hidden', this._hudEditorActive && !camMatch);
+
+      // Sub-toggle interni puliti via attributi data-cw-*
+      const toggleAttr = (attr, hide) => {
+        if (hide) el.setAttribute(attr, '1');
+        else el.removeAttribute(attr);
+      };
+      if (type === 'timing_tower') {
+        toggleAttr('data-cw-hide-header', opts.showHeader === false);
+        toggleAttr('data-cw-hide-laptimes', opts.showLapTimes === false);
+        toggleAttr('data-cw-hide-sectors', opts.showSectors === false);
+        toggleAttr('data-cw-hide-tower', opts.showTower === false);
+        toggleAttr('data-cw-hide-compound', opts.showCompound === false);
+        toggleAttr('data-cw-hide-logos', opts.showLogos === false);
+        const maxRows = Math.max(1, Math.min(22, Number(opts.maxRows) || 22));
+        this._customTimingMaxRows = maxRows;
+        el.setAttribute('data-cw-max-rows', String(maxRows));
+      } else if (type === 'minimal_pill') {
+        toggleAttr('data-cw-hide-pos', opts.showPosition === false);
+        toggleAttr('data-cw-hide-lap', opts.showLap === false);
+        toggleAttr('data-cw-hide-delta', opts.showDelta === false);
+      } else if (type === 'track_map') {
+        toggleAttr('data-cw-hide-header', opts.showHeader === false);
+        toggleAttr('data-cw-hide-windbtn', opts.showWindButton === false);
+      } else if (type === 'tyre_perf') {
+        toggleAttr('data-cw-hide-compound', opts.showCompound === false);
+        toggleAttr('data-cw-hide-perfbar', opts.showPerfBar === false);
+      } else if (type === 'input_trace') {
+        toggleAttr('data-cw-hide-numbers', opts.showNumbers === false);
+      } else if (type === 'bottom_bar') {
+        toggleAttr('data-cw-hide-sectors', opts.showSectors === false);
+        toggleAttr('data-cw-hide-physics', opts.showPhysicsStatus === false);
+        toggleAttr('data-cw-hide-badges', opts.showBadges === false);
+      } else if (type === 'halo_hud') {
+        toggleAttr('data-cw-hide-wings', opts.showSideWings === false);
+      }
+    }
+
+    this._customHudWidgets?.setVisible(true);
+    const snapToUse =
+      snapshot ||
+      (this._hudEditorActive ? buildMockHudSnapshot((typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000) : null);
+    this._customHudWidgets?.syncAndUpdate(this._customHudProfile, snapToUse, {
+      cameraModeId: camId,
+      editorMode: this._hudEditorActive,
+    });
+  }
+
+  getExistingWidgetElement(type) {
+    const def = WIDGET_CATALOG[type];
+    if (!def || def.category !== 'existing' || !def.domId) return null;
+    return typeof document !== 'undefined' ? document.getElementById(def.domId) : null;
+  }
+
+  isCustomWidgetEnabled(type) {
+    if (this._hudLayoutId !== 'custom' && !this._hudEditorActive) return false;
+    const w = this._customHudProfile?.widgets?.find((x) => x.type === type);
+    return Boolean(w && getEffectiveWidgetVisibility(w, this._getEffectiveCameraForHud()));
   }
 
   cycleHudLayout() {
@@ -981,15 +1200,20 @@ export class HudOverlay {
             raceFinished: car.raceFinished,
           }));
 
+      const maxCustomRows =
+        this._hudLayoutId === 'custom' && this._customTimingMaxRows
+          ? this._customTimingMaxRows
+          : standings.length;
+      const effectiveRowsCount = Math.max(1, Math.min(standings.length, maxCustomRows));
       this._setCssVar(
         this.leftDriverRowsEl,
         '--tower-count',
-        String(Math.max(1, standings.length))
+        String(effectiveRowsCount)
       );
 
       const weather = worldState.weather || 'dry';
       this._activeDriverIds.clear();
-      for (let i = 0; i < standings.length; i++) {
+      for (let i = 0; i < effectiveRowsCount; i++) {
         const rowData = standings[i];
         const carId = String(rowData.id ?? `slot-${i}`);
         this._activeDriverIds.add(carId);
@@ -1379,18 +1603,27 @@ export class HudOverlay {
     this._updateRacePitHud(worldState, playerCar, sessionMode);
     this._updateRaceOverlays(worldState, localPlayerId);
     this._updateTimingCardsDock(worldState, localPlayerId, sessionMode);
+    const haloEnabledForCustom =
+      this._hudLayoutId === 'custom' && this.isCustomWidgetEnabled('halo_hud');
+    const traceEnabledForCustom =
+      this._hudLayoutId === 'custom' && this.isCustomWidgetEnabled('input_trace');
     if (
-      this._cameraModeId === 'tcam' &&
-      (this._hudLayoutId === 'broadcast' || this._hudLayoutId === 'f1_arc')
+      haloEnabledForCustom ||
+      (this._cameraModeId === 'tcam' &&
+        (this._hudLayoutId === 'broadcast' || this._hudLayoutId === 'f1_arc'))
     ) {
       this._updateHaloHud(worldState, playerCar, localPlayerId, sessionMode);
     }
-    if (this._hudLayoutId === 'lama') {
+    if (this._hudLayoutId === 'lama' || traceEnabledForCustom) {
       this._updateInputTraceHud(
         playerCar,
         worldState.weather || 'dry',
         worldState.physicsSettings || worldState.difficultyId
       );
+    }
+    if (this._hudLayoutId === 'custom' && !this._hudEditorActive) {
+      const snap = buildLiveHudSnapshot(worldState, playerCar);
+      this.applyCustomHudLayoutNow(snap);
     }
     if (this._physicsDebugVisible) {
       this._updatePhysicsDebugPanel(
@@ -1916,8 +2149,13 @@ export class HudOverlay {
       (Array.isArray(worldState?.sessionConfig?.humanPlayers) &&
         worldState.sessionConfig.humanPlayers.length > 1);
 
-    // Visibile soltanto in Qualifiche, Prove Libere e Multigiocatore (mai in Gara single-player)
-    const showDock = isMultiplayer || sessionMode === 'qualifying' || sessionMode === 'practice';
+    // Visibile soltanto in Qualifiche, Prove Libere e Multigiocatore (o sempre se 'alwaysShow' in layout custom)
+    const showDockBySession = isMultiplayer || sessionMode === 'qualifying' || sessionMode === 'practice';
+    this.timingCardsDockEl.dataset.sessionShow = showDockBySession ? '1' : '0';
+    const customAlways =
+      this._hudLayoutId === 'custom' &&
+      Boolean(this._customHudProfile?.widgets?.find((w) => w.type === 'timing_cards')?.options?.alwaysShow);
+    const showDock = showDockBySession || customAlways || this._hudEditorActive;
     if (!showDock) {
       this._setDisplay(this.timingCardsDockEl, 'none');
       return;

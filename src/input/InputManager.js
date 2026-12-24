@@ -29,6 +29,7 @@ export class InputManager {
     this._pressedCodes = new Set();
     this._cameraToggleQueued = false;
     this._hudCycleQueued = false;
+    this._hudEditorQueued = false;
     this._weatherToggleQueued = false;
     this._pitToggleQueued = false;
     this._pitCompoundCycleQueued = false;
@@ -75,6 +76,7 @@ export class InputManager {
       b.steerRight,
       b.camera,
       b.cycleHud,
+      b.editHud,
       b.pitRequest,
       b.cyclePitCompound,
       b.resetToTrack,
@@ -174,6 +176,11 @@ export class InputManager {
       return;
     }
 
+    if (isPressed && code === (b.editHud || 'KeyU') && !event.repeat) {
+      this._hudEditorQueued = true;
+      return;
+    }
+
     if (isPressed && code === b.weather && !event.repeat) {
       this._weatherToggleQueued = true;
       return;
@@ -238,6 +245,15 @@ export class InputManager {
   consumeHudCycleToggle() {
     if (!this._hudCycleQueued) return false;
     this._hudCycleQueued = false;
+    return true;
+  }
+
+  /**
+   * Restituisce true se il tasto Personalizza HUD [U] è stato premuto dall'ultimo controllo (one-shot).
+   */
+  consumeHudEditorToggle() {
+    if (!this._hudEditorQueued) return false;
+    this._hudEditorQueued = false;
     return true;
   }
 
@@ -331,6 +347,7 @@ export class InputManager {
     this._pressedCodes.clear();
     this._cameraToggleQueued = false;
     this._hudCycleQueued = false;
+    this._hudEditorQueued = false;
     this._weatherToggleQueued = false;
     this._pitToggleQueued = false;
     this._pitCompoundCycleQueued = false;

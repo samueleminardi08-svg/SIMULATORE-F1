@@ -47,8 +47,15 @@ export const KEYBIND_ACTIONS = [
     id: 'cycleHud',
     group: 'actions',
     label: 'Cambia Layout HUD',
-    desc: 'Scorre i 4 stili HUD (F1 Broadcast / Lama / F1-Like / Minimale)',
+    desc: 'Scorre i 5 stili HUD (F1 Broadcast / Lama / F1-Like / Minimale / Personalizzato)',
     defaultCode: 'KeyH',
+  },
+  {
+    id: 'editHud',
+    group: 'actions',
+    label: 'Personalizza HUD',
+    desc: 'Apre l’editor visuale drag-and-drop per spostare e configurare i widget',
+    defaultCode: 'KeyU',
   },
   {
     id: 'pitRequest',

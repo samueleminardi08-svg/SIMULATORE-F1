@@ -37,6 +37,13 @@ export const HUD_LAYOUTS = Object.freeze([
     description:
       'Solo l’essenziale per la guida pura: pillola giro/posizione in alto a sinistra e striscia compatta settori, marcia, velocità e RPM in basso.',
   },
+  {
+    id: 'custom',
+    label: 'Personalizzato',
+    shortLabel: 'CUSTOM',
+    description:
+      'Interfaccia creata da te: aggiungi, sposta, ridimensiona e configura ogni widget direttamente sopra la pista [U].',
+  },
 ]);
 
 const LAYOUT_MAP = new Map(HUD_LAYOUTS.map((l) => [l.id, l]));

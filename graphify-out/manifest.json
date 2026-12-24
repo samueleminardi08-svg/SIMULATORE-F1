@@ -42,15 +42,15 @@
     "semantic_hash": ""
   },
   "src/input/InputManager.js": {
-    "mtime": 1797942878.6014135,
-    "seen": 1797943380.0946903,
-    "ast_hash": "03a11687200facc48bbe0dc67fdac653",
+    "mtime": 1798153218.0371273,
+    "seen": 1798153439.1403117,
+    "ast_hash": "bb5c6af75179ed1101f81e9dc1e045fc",
     "semantic_hash": ""
   },
   "src/main.js": {
-    "mtime": 1798151107.7691767,
-    "seen": 1798151447.9926026,
-    "ast_hash": "77b10283580194cff6a5c2d9fbd33e41",
+    "mtime": 1798153544.3138013,
+    "seen": 1798153608.534785,
+    "ast_hash": "698cbcd5a8e55caae8693a016fc3851a",
     "semantic_hash": ""
   },
   "src/physics/CarPhysics.js": {
@@ -84,9 +84,9 @@
     "semantic_hash": ""
   },
   "index.html": {
-    "mtime": 1798151174.4391217,
-    "seen": 1798151448.0053496,
-    "ast_hash": "1b35f1931aa7be279b74aee6ea66fee4",
+    "mtime": 1798153268.0547647,
+    "seen": 1798153439.1591518,
+    "ast_hash": "324c09096edc5dd08122117341378b92",
     "semantic_hash": ""
   },
   "src/rendering/CameraController.js": {
@@ -126,9 +126,9 @@
     "semantic_hash": ""
   },
   "src/ui/HudOverlay.js": {
-    "mtime": 1798151174.7948182,
-    "seen": 1798151448.0008607,
-    "ast_hash": "19bb1ccc1403424558effdc4c6a65e10",
+    "mtime": 1798153131.4521418,
+    "seen": 1798153439.1537201,
+    "ast_hash": "cba7b86668b3da53e8910e8de8b29724",
     "semantic_hash": ""
   },
   "src/physics/AeroAndTires.js": {
@@ -168,9 +168,9 @@
     "semantic_hash": ""
   },
   "src/ui/MenuManager.js": {
-    "mtime": 1798151336.8367813,
-    "seen": 1798151448.0009663,
-    "ast_hash": "40cf941d8bee4cf0ff87ef900729f4e3",
+    "mtime": 1798153268.4750483,
+    "seen": 1798153439.153894,
+    "ast_hash": "dc4529fa17b0729ecf7f226f80d91275",
     "semantic_hash": ""
   },
   "src/race/QualifyingManager.js": {
@@ -366,9 +366,9 @@
     "semantic_hash": ""
   },
   "src/ui/ModalManager.js": {
-    "mtime": 1797401374.345995,
-    "seen": 1797401417.683942,
-    "ast_hash": "2d96dba2bd04658e669986e140de81ce",
+    "mtime": 1798153543.9184926,
+    "seen": 1798153608.5483356,
+    "ast_hash": "a19a7d46cebba9b2a66f1e8337e3fd49",
     "semantic_hash": ""
   },
   "PROMPT/prompt-giocoF1-larghezza-piste.md": {
@@ -798,9 +798,9 @@
     "semantic_hash": ""
   },
   "src/config/keybindings.js": {
-    "mtime": 1797942801.2599113,
-    "seen": 1797943380.094667,
-    "ast_hash": "6eeb89bccab014b0537ca86ab465403e",
+    "mtime": 1798153025.2451186,
+    "seen": 1798153439.1386716,
+    "ast_hash": "f1957e559029fcfc4ccbb7416b38be88",
     "semantic_hash": ""
   },
   "PROMPT/prompt-modifiche-random.md": {
@@ -1362,9 +1362,9 @@
     "semantic_hash": ""
   },
   "scripts/run-tests.mjs": {
-    "mtime": 1798151423.4938056,
-    "seen": 1798151447.987489,
-    "ast_hash": "82c8f69b5e307de8011b1c29517bf450",
+    "mtime": 1798153306.1270409,
+    "seen": 1798153439.1345708,
+    "ast_hash": "01835d635de6cb661bb915463ecc0705",
     "semantic_hash": ""
   },
   "src/ai/RealRacelineLoader.js": {
@@ -2160,9 +2160,9 @@
     "semantic_hash": ""
   },
   "src/config/hudLayouts.js": {
-    "mtime": 1797515818.8927984,
-    "seen": 1797516404.5769835,
-    "ast_hash": "45b4e481652588e022603d834f6429be",
+    "mtime": 1798153024.9716854,
+    "seen": 1798153439.1386685,
+    "ast_hash": "3cd71ee9f116a175737189bb91310075",
     "semantic_hash": ""
   },
   "src/rendering/GraphicsQualityConfig.js": {
@@ -3789,6 +3789,24 @@
     "mtime": 1798151240.98,
     "seen": 1798151448.043171,
     "ast_hash": "b91605f0e5150f331d786ab27ab92c53",
+    "semantic_hash": ""
+  },
+  "src/config/customHudConfig.js": {
+    "mtime": 1798153544.904997,
+    "seen": 1798153608.5334046,
+    "ast_hash": "9a3eb1275870f6f634e446220b8ed350",
+    "semantic_hash": ""
+  },
+  "src/ui/CustomHudWidgets.js": {
+    "mtime": 1798153067.0360138,
+    "seen": 1798153439.153714,
+    "ast_hash": "7c62822b8f6edee2b54d6e06bdd9ed81",
+    "semantic_hash": ""
+  },
+  "src/ui/HudEditorOverlay.js": {
+    "mtime": 1798153172.3266256,
+    "seen": 1798153439.1537173,
+    "ast_hash": "1f5b264cafa1bb6d2a869f135814dda6",
     "semantic_hash": ""
   },
   "package-lock.json": {

@@ -279,6 +279,7 @@ export class MenuManager {
     onDefaultCameraChange = null,
     hudLayout = null,
     onHudLayoutChange = null,
+    onOpenHudEditor = null,
     racingLineMode = null,
     onRacingLineModeChange = null,
     keybindings = null,
@@ -314,6 +315,7 @@ export class MenuManager {
     this.onPhysicsSettingsChange = onPhysicsSettingsChange;
     this.onDefaultCameraChange = onDefaultCameraChange;
     this.onHudLayoutChange = onHudLayoutChange;
+    this.onOpenHudEditor = onOpenHudEditor;
     this.onRacingLineModeChange = onRacingLineModeChange;
     this.onKeybindingsChange = onKeybindingsChange;
     this.onKeybindCaptureChange = onKeybindCaptureChange;
@@ -2057,6 +2059,13 @@ export class MenuManager {
         this._syncUI();
       });
     });
+
+    const openHudEditorBtn = document.getElementById('menu-open-hud-editor-btn');
+    if (openHudEditorBtn) {
+      openHudEditorBtn.addEventListener('click', () => {
+        this.onOpenHudEditor?.();
+      });
+    }
 
     this.settingsTabBtns.forEach((btn) => {
       btn.addEventListener('click', () => {

@@ -2465,6 +2465,98 @@ async function runAllTests() {
       `  PASS Step 12 Multi-Class Grids (${Object.keys(gt3Ws.cars).length} GT3 @ Imola, ${Object.keys(wecWs.cars).length} WEC @ Le Mans, 22 F1 @ Monza + dynamic Q1/Q2/Q3 & telemetry class)`
     );
   }
+
+  console.log('\n--- Test Step 13: Custom HUD Config, 19 Widgets, Multi-Profiles & JSON Import/Export ---');
+  {
+    const {
+      CUSTOM_METRIC_DEFS,
+      WIDGET_CATALOG,
+      WIDGET_CATALOG_LIST,
+      buildCustomProfileFromPreset,
+      createCustomHudProfile,
+      createDefaultCustomHudState,
+      createWidgetInstance,
+      deleteCustomHudProfile,
+      duplicateCustomHudProfile,
+      exportCustomHudProfileJson,
+      getEffectiveWidgetVisibility,
+      importCustomHudProfileJson,
+      renameCustomHudProfile,
+    } = await import('../src/config/customHudConfig.js');
+    const { HUD_LAYOUTS, normalizeHudLayoutId } = await import('../src/config/hudLayouts.js');
+    const { KEYBIND_ACTIONS } = await import('../src/config/keybindings.js');
+
+    assert.equal(HUD_LAYOUTS.length, 5, 'Expected 5 HUD layouts including custom');
+    assert.equal(normalizeHudLayoutId('custom'), 'custom', 'custom HUD layout must normalize cleanly');
+    assert.ok(KEYBIND_ACTIONS.some((a) => a.id === 'editHud'), 'editHud keybind action must exist');
+    assert.equal(WIDGET_CATALOG_LIST.length, 19, `Expected 19 widget types, got ${WIDGET_CATALOG_LIST.length}`);
+    assert.ok(CUSTOM_METRIC_DEFS.length >= 22, 'Expected >= 22 custom metric definitions');
+
+    // Preset conversion sanity for all 4 presets
+    for (const preset of ['broadcast', 'lama', 'f1_arc', 'minimal']) {
+      const p = buildCustomProfileFromPreset(preset);
+      assert.ok(p.widgets.length >= 3, `Preset ${preset} must produce >= 3 widgets`);
+      assert.ok(p.widgets.every((w) => WIDGET_CATALOG[w.type]), `Preset ${preset} has unknown widget type`);
+    }
+
+    // CRUD multi-profile lifecycle
+    let store = createDefaultCustomHudState();
+    assert.ok(store.profiles.length >= 1, 'Default store must have at least 1 profile');
+    const created = createCustomHudProfile(store, 'Test Gara', 'lama');
+    assert.equal(created.error, null);
+    store = created.store;
+    const newId = created.profile.id;
+    store = renameCustomHudProfile(store, newId, 'Gara Endurance');
+    assert.equal(store.profiles.find((p) => p.id === newId).name, 'Gara Endurance');
+    const dup = duplicateCustomHudProfile(store, newId);
+    assert.equal(dup.error, null);
+    store = dup.store;
+    // Delete all down to 1 -> last must be protected
+    while (store.profiles.length > 1) {
+      const del = deleteCustomHudProfile(store, store.profiles[store.profiles.length - 1].id);
+      assert.equal(del.deleted, true);
+      store = del.store;
+    }
+    const lastDel = deleteCustomHudProfile(store, store.profiles[0].id);
+    assert.equal(lastDel.deleted, false, 'Must protect the last remaining custom HUD profile');
+
+    // Export / Import round-trip + invalid JSON rejection + clamping
+    const customCard = createWidgetInstance('custom_metrics', {
+      xPct: 999,
+      yPct: -50,
+      scale: 9.9,
+      opacity: 0.01,
+      options: { title: 'GOMME', columns: 2, metrics: ['speedKmh', 'tireTempAvg', 'invalid_metric'] },
+    });
+    assert.equal(customCard.xPct, 100, 'xPct must clamp to 100');
+    assert.equal(customCard.yPct, 0, 'yPct must clamp to 0');
+    assert.equal(customCard.scale, 1.6, 'scale must clamp to 1.6');
+    assert.equal(customCard.opacity, 0.25, 'opacity must clamp to 0.25');
+    assert.deepEqual(customCard.options.metrics, ['speedKmh', 'tireTempAvg'], 'Invalid metrics must be filtered');
+
+    const exported = exportCustomHudProfileJson({ ...store.profiles[0], widgets: [...store.profiles[0].widgets, customCard] });
+    const imported = importCustomHudProfileJson(exported);
+    assert.equal(imported.ok, true, 'Valid exported JSON must import cleanly');
+    assert.ok(imported.profile.widgets.some((w) => w.type === 'custom_metrics' && w.options.title === 'GOMME'));
+    assert.equal(importCustomHudProfileJson('{broken').ok, false, 'Broken JSON must fail safely');
+    assert.equal(importCustomHudProfileJson('{"widgets":[]}').ok, false, 'Empty widgets must fail safely');
+
+    // cameraRule evaluation matrix
+    const wAll = createWidgetInstance('speed_gear', { cameraRule: 'all', enabled: true });
+    const wNoCockpit = createWidgetInstance('halo_hud', { cameraRule: 'hide_cockpit', enabled: true });
+    const wTcamOnly = createWidgetInstance('g_force', { cameraRule: 'tcam_only', enabled: true });
+    assert.equal(getEffectiveWidgetVisibility(wAll, 'cockpit'), true);
+    assert.equal(getEffectiveWidgetVisibility(wNoCockpit, 'cockpit'), false);
+    assert.equal(getEffectiveWidgetVisibility(wNoCockpit, 'tcam'), true);
+    assert.equal(getEffectiveWidgetVisibility(wNoCockpit, 'bonnet'), true);
+    assert.equal(getEffectiveWidgetVisibility(wTcamOnly, 'tcam'), true);
+    assert.equal(getEffectiveWidgetVisibility(wTcamOnly, 'bonnet'), false);
+    assert.equal(getEffectiveWidgetVisibility(wTcamOnly, 'cockpit'), false);
+
+    console.log(
+      `  PASS Step 13 Custom HUD (${WIDGET_CATALOG_LIST.length} widgets, ${CUSTOM_METRIC_DEFS.length} metrics, 4 preset seeds, CRUD, JSON round-trip & camera rules)`
+    );
+  }
   console.log('\nALL TESTS PASSED!');
 }
 

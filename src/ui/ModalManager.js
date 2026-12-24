@@ -81,6 +81,13 @@ export class ModalManager {
     return this._activeOrder.length > 0;
   }
 
+  closeAll(reason = 'programmatic') {
+    const ids = [...this._activeOrder];
+    for (let i = ids.length - 1; i >= 0; i--) {
+      this.close(ids[i], reason);
+    }
+  }
+
   getActiveModalId() {
     if (this._activeOrder.length === 0) return null;
     return this._activeOrder[this._activeOrder.length - 1];

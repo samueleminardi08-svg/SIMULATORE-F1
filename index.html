@@ -841,6 +841,10 @@
             <span>IMPOSTAZIONI &amp; METEO</span>
             <span>⚙</span>
           </button>
+          <button id="pause-hud-editor-btn" class="f1-pause-action-btn" type="button">
+            <span>PERSONALIZZA HUD <em class="f1-pause-lap-pill">U</em></span>
+            <span>🧩</span>
+          </button>
           <button id="pause-telemetry-btn" class="f1-pause-action-btn f1-pause-action-btn--telemetry" type="button">
             <span>GIRI &amp; TELEMETRIA <em id="pause-telemetry-count" class="f1-pause-lap-pill">0 giri</em></span>
             <span>📈</span>
@@ -1892,14 +1896,20 @@
         <!-- SEZIONE 3: VISUALE & GRAFICA -->
         <div class="f1-settings-panel" data-settings-panel="visuals" role="tabpanel">
           <div class="menu-section">
-            <div class="menu-section-label">Layout Interfaccia HUD in Pista (4 Stili • Tasto [H])</div>
+            <div class="menu-section-label">Layout Interfaccia HUD in Pista (5 Stili • Tasto [H])</div>
             <div class="menu-btn-group">
               <button type="button" class="menu-choice-btn is-selected" data-menu-hud-layout="broadcast">F1 Broadcast</button>
               <button type="button" class="menu-choice-btn" data-menu-hud-layout="lama">Lama Telemetry</button>
               <button type="button" class="menu-choice-btn" data-menu-hud-layout="f1_arc">F1-Like Compatto</button>
               <button type="button" class="menu-choice-btn" data-menu-hud-layout="minimal">Minimale</button>
+              <button type="button" class="menu-choice-btn" data-menu-hud-layout="custom">Personalizzato</button>
             </div>
             <div id="menu-hud-layout-desc" class="menu-desc-box"></div>
+            <div style="margin-top: 8px; display: flex; justify-content: flex-end;">
+              <button type="button" id="menu-open-hud-editor-btn" class="f1-primary-cta" style="padding: 8px 16px; font-size: 12px;">
+                PERSONALIZZA HUD &amp; WIDGET [U]
+              </button>
+            </div>
           </div>
 
           <div class="menu-section">
@@ -2380,6 +2390,10 @@
       </div>
     </div>
   </div>
+
+  <!-- Layer dinamico Widget HUD Personalizzati & Editor Drag-and-Drop in-game -->
+  <div id="custom-hud-layer" aria-label="Widget HUD Personalizzati" style="display: none;"></div>
+  <div id="hud-editor-overlay" aria-hidden="true" style="display: none;"></div>
 
   <script type="module" src="./src/main.js"></script>
 </body>
