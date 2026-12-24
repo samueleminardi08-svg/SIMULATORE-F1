@@ -6,12 +6,14 @@
  */
 
 import {
-  ADVANCED_PHYSICS_CONFIG,
-  CAR_PHYSICS_CONFIG,
   SURFACE_PHYSICS,
   WEATHER_CONFIG,
 } from '../config/constants.js';
 import { getDifficultyConfig } from '../config/difficulty.js';
+import {
+  getVehiclePhysicsProfile,
+  resolveVehicleClassId,
+} from '../config/vehiclePhysicsProfiles.js';
 import { queryTrackSurfaceInto } from '../tracks/TrackSurface.js';
 import {
   createInitialAeroTireState,
@@ -34,14 +36,20 @@ export function createInitialCarState(
   startTransform = { x: 0, y: 0, z: 0, heading: 0 },
   meta = {}
 ) {
+  const teamId = meta.teamId ?? 'ferrari';
+  const modelVariant = meta.modelVariant ?? null;
+  const physicsClassId = meta.physicsClassId || resolveVehicleClassId(teamId, modelVariant);
+  const profile = getVehiclePhysicsProfile(physicsClassId);
+
   return {
     id,
     driverId: meta.driverId ?? id,
     driverName: meta.driverName ?? 'Pilota',
     code: meta.code ?? 'PIL',
     driverNumber: meta.driverNumber ?? 1,
-    teamId: meta.teamId ?? 'ferrari',
-    modelVariant: meta.modelVariant ?? null,
+    teamId,
+    modelVariant,
+    physicsClassId: profile.id,
     teamName: meta.teamName ?? 'Scuderia Ferrari',
     color: meta.color ?? '#dc0000',
     secondaryColor: meta.secondaryColor ?? '#111318',
@@ -92,13 +100,15 @@ export function createInitialCarState(
     steerAngle: 0,                        // angolo ruote anteriori (rad, + sinistra, - destra)
     wheelRotation: 0,                     // rotazione cumulativa ruote posteriori (rad)
     frontWheelRotation: 0,                // rotazione cumulativa ruote anteriori (si ferma in bloccaggio)
-    gear: 0,                              // -1 = R, 0 = N, 1..8 = marce avanti
+    gear: 0,                              // -1 = R, 0 = N, 1..gearCount = marce avanti
     gearLabel: 'N',                       // etichetta visibile ('R', 'N', '1'..'8')
-    rpm: CAR_PHYSICS_CONFIG.idleRpm,      // giri motore
+    rpm: profile.car.idleRpm,             // giri motore
     shiftTimer: 0,                        // timer cooldown tra cambiate
     throttleInput: 0,
     brakeInput: 0,
     steerInput: 0,
+    absActive: false,                     // spia live intervento Racing ABS
+    tcActive: false,                      // spia live intervento Racing TC
     surface: 'asphalt',                   // 'asphalt' | 'pitlane' | 'kerb' | 'grass'
     smoothedSurfaceGrip: 1.0,             // transizione continua grip superficie (asfalto <-> cordolo <-> erba)
     smoothedTractionMult: 1.0,            // transizione continua trazione superficie
@@ -123,7 +133,7 @@ export function createInitialCarState(
     trackSampleIndex: null,               // indice campione spline per ricerca veloce
     collidingWithBarrier: false,          // flag contatto barriera nell'ultimo tick
     collisionImpact: 0,                   // intensità ultimo urto (m/s)
-    aeroTire: createInitialAeroTireState(meta.compound ?? 'M', Boolean(meta.isRain)),
+    aeroTire: createInitialAeroTireState(meta.compound ?? 'M', Boolean(meta.isRain), profile.advanced),
     suspension: createInitialSuspensionState(),
     windTelemetry: {
       active: false,
@@ -164,10 +174,14 @@ function updateAutomaticGearbox(car, forwardSpeed, throttleActive, reverseActive
     return;
   }
 
-  // Marcia avanti: assicura almeno la 1ª marcia
+  const maxGear = cfg.gearCount ?? (cfg.gearTopSpeeds.length - 1);
+
+  // Marcia avanti: assicura almeno la 1ª marcia e rispetta il tetto marce della classe (5/6/7/8)
   if (car.gear < 1) {
     car.gear = 1;
     car.shiftTimer = cfg.shiftCooldown * 0.5;
+  } else if (car.gear > maxGear) {
+    car.gear = maxGear;
   }
 
   const rpmRange = cfg.maxRpm - cfg.idleRpm;
@@ -177,7 +191,7 @@ function updateAutomaticGearbox(car, forwardSpeed, throttleActive, reverseActive
 
   // Salita di marcia automatica (Upshift)
   if (
-    car.gear < 8 &&
+    car.gear < maxGear &&
     car.shiftTimer <= 0 &&
     throttleActive &&
     targetRpm >= cfg.upshiftRpm
@@ -219,8 +233,14 @@ export function stepCarPhysics(
   difficultyId = 'realistic',
   windState = null
 ) {
-  const cfg = CAR_PHYSICS_CONFIG;
-  const adv = ADVANCED_PHYSICS_CONFIG;
+  const profile = getVehiclePhysicsProfile(car);
+  if (car.physicsClassId !== profile.id) {
+    car.physicsClassId = profile.id;
+  }
+  const cfg = profile.car;
+  const adv = profile.advanced;
+  const elec = profile.electronics;
+  const maxGear = cfg.gearCount ?? (cfg.gearTopSpeeds.length - 1);
   const weatherProps = WEATHER_CONFIG[weatherId] || WEATHER_CONFIG.dry;
   const difficultyProps = getDifficultyConfig(difficultyId);
 
@@ -333,6 +353,7 @@ export function stepCarPhysics(
   // 2. Vento locale & aerodinamica, mescole reali, carico per-ruota, contaminazione off-track e bloccaggio
   const windSample = sampleWindForCar(trackSurface, car, windState);
   updateAeroAndTires(car, input, dt, surfaceProps, weatherProps, difficultyProps, windSample);
+  car.absActive = Boolean(car.aeroTire?.absActive);
 
   const rawWeatherGrip =
     car.surface === 'kerb' ? weatherProps.kerbGripMultiplier : weatherProps.gripMultiplier;
@@ -375,10 +396,18 @@ export function stepCarPhysics(
   // Quota di trazione longitudinale residua sul cerchio d'aderenza quando la vettura sta scivolando
   const longCircleFactor = Math.sqrt(Math.max(0.18, 1.0 - slideUtil * slideUtil * 0.86));
 
-  // Inerzia di wheelspin posteriore: se si rientra dall'erba scivolando o su gomme sporche a gas aperto,
-  // le posteriori continuano a pattinare invece di aggrapparsi istantaneamente
-  const tcAssistLevel = clamp(difficultyProps?.tractionControl ?? 0, 0, 1);
-  const tcOff = Boolean(difficultyProps?.tractionControlOff) && !car.isBot;
+  // Inerzia di wheelspin posteriore + Racing TC dedicato su GT3 / WEC Hypercar (con override dai toggle Impostazioni)
+  const userForceTcOff = Boolean(difficultyProps?.tractionControlOff) && !car.isBot;
+  const racingTcEnabled = Boolean(elec?.defaultTc) && !userForceTcOff;
+  const tcAssistLevel = userForceTcOff
+    ? 0
+    : profile.isClassic
+      ? clamp((difficultyProps?.tractionControl ?? 0) * 0.42, 0, 0.45)
+      : clamp(difficultyProps?.tractionControl ?? 0, 0, 1);
+  const tcOff = userForceTcOff || (profile.isClassic && !car.isBot && tcAssistLevel < 0.4);
+  let tcPowerCut = 1.0;
+  let tcIntervening = false;
+
   if (throttleAmount > 0.12 && forwardSpeed >= -0.2 && car.gear >= 1) {
     const gearMultNow = cfg.gearAccelMultipliers[car.gear] ?? 1.0;
     const rearTractionBudget =
@@ -390,16 +419,29 @@ export function stepCarPhysics(
       car.surface === 'grass' ||
       contamLevel > 0.12 ||
       slipAngleRad > 0.14 ||
-      (tcOff && Math.abs(car.steerAngle) > 0.08 && forwardSpeed < 54.0);
+      (tcOff && Math.abs(car.steerAngle) > 0.08 && forwardSpeed < 54.0) ||
+      (racingTcEnabled && Math.abs(car.steerAngle) > 0.12 && throttleAmount > 0.65 && forwardSpeed < 44.0);
 
-    if (lowGripOrSlide && rearDemand > rearTractionBudget * tcMargin) {
-      const targetSpin = clamp(
-        (rearDemand - rearTractionBudget * tcMargin) * (tcOff ? 1.55 : 1.15) +
+    if (lowGripOrSlide && rearDemand > rearTractionBudget * (racingTcEnabled ? 0.94 : tcMargin)) {
+      const rawTargetSpin = clamp(
+        (rearDemand - rearTractionBudget * (racingTcEnabled ? 0.94 : tcMargin)) *
+          (tcOff ? 1.55 : 1.15) +
           (car.surface === 'grass' ? 0.25 : 0) +
           contamLevel * 0.22,
         0,
         1
       );
+      let targetSpin = rawTargetSpin;
+      if (racingTcEnabled) {
+        const slipAllowance = elec.racingTcSlipAllowance ?? 0.14;
+        const tcStrength = elec.racingTcStrength ?? 0.84;
+        if (rawTargetSpin > slipAllowance) {
+          const excessSpin = rawTargetSpin - slipAllowance;
+          targetSpin = slipAllowance + excessSpin * (1.0 - tcStrength);
+          tcPowerCut = clamp(1.0 - excessSpin * tcStrength * 0.42, 0.62, 1.0);
+          tcIntervening = true;
+        }
+      }
       const spinBuildRate = targetSpin > car.wheelSpinSlip ? 5.2 : 2.6;
       car.wheelSpinSlip += (targetSpin - car.wheelSpinSlip) * Math.min(1, spinBuildRate * dt);
     } else {
@@ -410,6 +452,7 @@ export function stepCarPhysics(
   } else {
     car.wheelSpinSlip = Math.max(0, car.wheelSpinSlip - 6.8 * dt);
   }
+  car.tcActive = tcIntervening;
 
   // Forze longitudinali (trazione motore, frenata per-ruota mu_peak/mu_slide, drag aero con velocità relativa dell'aria)
   const effectiveDragCoeff =
@@ -440,8 +483,12 @@ export function stepCarPhysics(
       const gearMult = cfg.gearAccelMultipliers[car.gear];
       const gearTop = cfg.gearTopSpeeds[car.gear];
       const speedRatio = clamp(forwardSpeed / gearTop, 0, 1);
-      const torqueCurve = speedRatio < 0.92 ? 0.85 + 0.25 * Math.sin(speedRatio * Math.PI) : Math.max(0, (1 - speedRatio) * 10);
-      const spinTractionDrop = 1.0 - 0.44 * car.wheelSpinSlip;
+      const isTopGear = car.gear === maxGear;
+      const torqueCurve =
+        isTopGear || speedRatio < 0.92
+          ? 0.85 + 0.25 * Math.sin(speedRatio * Math.PI)
+          : Math.max(0, (1 - speedRatio) * 10);
+      const spinTractionDrop = (1.0 - 0.44 * car.wheelSpinSlip) * tcPowerCut;
       driveAccel =
         cfg.baseEngineAccel *
         throttleAmount *
@@ -461,16 +508,23 @@ export function stepCarPhysics(
         car.aeroTire.lockedBrakeFrictionRatio ??
         (car.aeroTire.wheelLockup ? adv.lockupBrakePenalty : 1.0);
       const brakeCircle = Math.sqrt(Math.max(0.68, 1.0 - slideUtil * slideUtil * 0.34));
-      const aeroBrakeBoost = 0.88 + 0.14 * (aeroBonus - 1.0);
+      const baseBrake = cfg.baseBrakeDecel ?? cfg.maxBrakeDecel;
+      const peakBrake = cfg.peakBrakeDecel ?? cfg.maxBrakeDecel;
+      const aeroBrakeRatio = aeroEnabled
+        ? clamp((car.aeroTire.downforceKg ?? 0) / Math.max(1, adv.maxDownforceKg ?? 1), 0, 1)
+        : 0;
+      const targetBrakeDecel = baseBrake + (peakBrake - baseBrake) * aeroBrakeRatio;
+      const dragAssist = Math.abs(aeroDrag + rollingDrag);
+      // targetBrakeDecel include già drag e rotolamento: a bassa velocità = baseBrake, ad alta = peakBrake
+      const mechBrakeDecel = Math.max(0, targetBrakeDecel - dragAssist);
       const progressiveBrake = Math.pow(brakeAmount, 0.85);
       driveAccel =
-        -cfg.maxBrakeDecel *
+        -mechBrakeDecel *
         progressiveBrake *
         car.smoothedBrakeMult *
         weatherGrip *
         tireFactor *
         contaminationGrip *
-        aeroBrakeBoost *
         brakeCircle *
         lockBrakeRatio;
     } else if (forwardSpeed > -cfg.maxReverseSpeed && backward) {
@@ -519,7 +573,7 @@ export function stepCarPhysics(
     aeroEnabled && windSample.active
       ? clamp(-windSample.headwindMs * 0.12, -3.8, 3.2)
       : 0;
-  const maxTopSpeed = cfg.gearTopSpeeds[8] * (car.maxSpeedMultiplier ?? 1.0) + windTopSpeedOffset;
+  const maxTopSpeed = cfg.gearTopSpeeds[maxGear] * (car.maxSpeedMultiplier ?? 1.0) + windTopSpeedOffset;
   const effectiveMaxSpeed = pitLimiterActive
     ? Math.min(maxTopSpeed, Math.max(pitLimitMs, forwardSpeed))
     : maxTopSpeed;
@@ -775,13 +829,14 @@ export function stepCarPhysics(
     newLateralSpeed += crossPushAccel * dt;
   }
 
-  // Stabilizzazione aerodinamica dell'angolo di deriva F1 (tiene conto di contaminazione, bloccaggio e wheelspin)
+  // Stabilizzazione aerodinamica dell'angolo di deriva (più permissiva su GT3 e storiche a minor downforce)
   if (car.surface !== 'grass' && newForwardSpeed > 18.0) {
     const highSpeedT = clamp((newForwardSpeed - 18.0) / 42.0, 0, 1);
+    const classSlipBonus = (1.0 - clamp((adv.downforceGripGain ?? 0.48) / 0.48, 0.35, 1.0)) * 0.055;
     const baseMaxSlipRad =
-      rainPhysEnabled && weatherProps.id === 'rain'
+      (rainPhysEnabled && weatherProps.id === 'rain'
         ? 0.105 - 0.025 * highSpeedT
-        : 0.115 - 0.059 * highSpeedT; // ~6.6° a ~65 km/h -> ~3.2° oltre ~215 km/h su gomme pulite
+        : 0.115 - 0.059 * highSpeedT) + classSlipBonus; // ~6.6°->3.2° su F1 moderna, fino a +1.9° su GT3/storiche
     const lockStabFactor = car.aeroTire.wheelLockup ? clamp(lockIntensity, 0.35, 1.0) : 0;
     const spinStabFactor = car.wheelSpinSlip;
     const stabIntegrity = clamp(

@@ -2,6 +2,8 @@
  * Strumentazione di debug (`window.__F1_DEBUG__` in DEV) e logger telemetria frame (`?perf=1`).
  */
 import { F1_2026_DRIVERS, F1_2026_TEAMS } from '../config/f1_2026_data.js';
+import { getDriversForTeamAndModel, getTeamMetaAny } from '../config/classic_cars_data.js';
+import { resolveVehicleClassId } from '../config/vehiclePhysicsProfiles.js';
 import { preloadTeamCarModel } from '../cars/CarModel3D.js';
 import { isInsidePitFootprint } from '../tracks/PitLaneGeometry.js';
 import { loadRealEnvironmentData } from '../tracks/RealEnvironmentLoader.js';
@@ -34,7 +36,7 @@ export function installDebugBridge({
     document.body?.appendChild(perfBadgeEl);
   }
 
-  const debugTelemetryEnabled = Boolean(import.meta.env?.DEV) && typeof window !== 'undefined';
+  const debugTelemetryEnabled = import.meta.env.DEV && typeof window !== 'undefined';
   let debugFpsFrames = 0;
   let debugFpsWindowStart = 0;
   let savedSatelliteState = null;
@@ -57,10 +59,11 @@ export function installDebugBridge({
       activeOvertakes: 0,
       avgLateralSpread: 0,
       listTeams: () => Object.keys(F1_2026_TEAMS),
-      startPractice: async (teamId = 'mclaren', trackId = 'baku') => {
-        const safeTeamId = F1_2026_TEAMS[teamId] ? teamId : 'mclaren';
-        const team = F1_2026_TEAMS[safeTeamId];
-        const driver = F1_2026_DRIVERS.find((d) => d.teamId === safeTeamId) || F1_2026_DRIVERS[0];
+      startPractice: async (teamId = 'mclaren', trackId = 'baku', modelVariant = null) => {
+        const team = getTeamMetaAny(teamId) || F1_2026_TEAMS.mclaren;
+        const safeTeamId = team.id;
+        const drivers = getDriversForTeamAndModel(safeTeamId, modelVariant);
+        const driver = drivers[0] || F1_2026_DRIVERS[0];
         if (menuManager?.isOpen) {
           menuManager.close({ instant: true });
         }
@@ -68,6 +71,8 @@ export function installDebugBridge({
           mode: 'practice',
           trackId,
           playerDriverId: driver.id,
+          playerTeamId: safeTeamId,
+          playerModelVariant: modelVariant,
           teamId: safeTeamId,
           weather: 'dry',
           skyPresetId: 'clear_day',
@@ -76,7 +81,7 @@ export function installDebugBridge({
             aerodynamics: true,
             tireDegradation: true,
             wheelLockup: true,
-            tractionControlOff: true,
+            tractionControlOff: false,
             offTrackPenalties: true,
             rainPhysics: true,
             highSpeedBrakeInstability: true,
@@ -85,11 +90,13 @@ export function installDebugBridge({
           compound: 'M',
         });
         modalManager.syncVisibility('pit-compound-select-modal', false);
-        await preloadTeamCarModel(safeTeamId);
+        await preloadTeamCarModel(safeTeamId, modelVariant);
         const carId = roomManager.getLocalCarId();
         const car = worldState.getCar(carId);
         if (car && team) {
           car.teamId = safeTeamId;
+          car.modelVariant = modelVariant;
+          car.physicsClassId = resolveVehicleClassId(safeTeamId, modelVariant);
           car.teamName = team.name;
           car.color = team.primaryColor;
           car.secondaryColor = team.secondaryColor;
@@ -100,17 +107,26 @@ export function installDebugBridge({
           car.driverNumber = driver.number;
         }
         sceneManager.render(worldState, carId);
-        return { teamId: safeTeamId, driverCode: driver.code, trackId };
+        return {
+          teamId: safeTeamId,
+          modelVariant,
+          physicsClassId: car?.physicsClassId ?? resolveVehicleClassId(safeTeamId, modelVariant),
+          driverCode: driver.code,
+          trackId,
+        };
       },
-      setTeam: async (teamId) => {
-        const safeTeamId = F1_2026_TEAMS[teamId] ? teamId : 'ferrari';
-        const team = F1_2026_TEAMS[safeTeamId];
-        const driver = F1_2026_DRIVERS.find((d) => d.teamId === safeTeamId) || F1_2026_DRIVERS[0];
-        await preloadTeamCarModel(safeTeamId);
+      setTeam: async (teamId, modelVariant = null) => {
+        const team = getTeamMetaAny(teamId) || F1_2026_TEAMS.ferrari;
+        const safeTeamId = team.id;
+        const drivers = getDriversForTeamAndModel(safeTeamId, modelVariant);
+        const driver = drivers[0] || F1_2026_DRIVERS[0];
+        await preloadTeamCarModel(safeTeamId, modelVariant);
         const carId = roomManager.getLocalCarId();
         const car = worldState.getCar(carId);
         if (car && team) {
           car.teamId = safeTeamId;
+          car.modelVariant = modelVariant;
+          car.physicsClassId = resolveVehicleClassId(safeTeamId, modelVariant);
           car.teamName = team.name;
           car.color = team.primaryColor;
           car.secondaryColor = team.secondaryColor;
@@ -122,6 +138,7 @@ export function installDebugBridge({
           const mesh = sceneManager.carMeshes.get(carId);
           mesh?.setAppearance?.({
             teamId: safeTeamId,
+            modelVariant,
             primaryColor: team.primaryColor,
             secondaryColor: team.secondaryColor,
             wingColor: team.wingColor,
@@ -907,6 +924,44 @@ export function installDebugBridge({
         };
       },
     };
+
+    // DEV-ONLY Track Inspector Drone (tree-shaken in produzione: `import.meta.env.DEV === false`)
+    let dronePromise = null;
+    const getDrone = () => {
+      if (!dronePromise) {
+        dronePromise = import('../dev/TrackInspectorDrone.js').then(({ createTrackInspectorDrone }) =>
+          createTrackInspectorDrone({
+            worldState,
+            sceneManager,
+            roomManager,
+            menuManager,
+            gameLoop,
+            startPractice: window.__F1_DEBUG__.startPractice,
+            getActiveTrack,
+          })
+        );
+      }
+      return dronePromise;
+    };
+    window.__F1_DEBUG__.startDrone = async (opts = {}) => (await getDrone()).start(opts);
+    window.__F1_DEBUG__.setDroneProgress = async (frac = 0, opts = {}) =>
+      (await getDrone()).setProgress(frac, opts);
+    window.__F1_DEBUG__.stopDrone = async () => (await getDrone()).stop();
+    window.__F1_DEBUG__.getDroneState = async () => (await getDrone()).getState();
+
+    // Attiva subito il listener Shift+D (e `?drone=1` opzionale) solo in DEV
+    getDrone().then((drone) => {
+      const qs = new URLSearchParams(window.location.search);
+      if (qs.get('drone') === '1') {
+        const trackId = qs.get('droneTrack') || undefined;
+        const mode = qs.get('droneMode') || 'follow';
+        const progress = qs.has('droneProgress') ? Number(qs.get('droneProgress')) : 0;
+        const paused = qs.get('dronePaused') === '1';
+        setTimeout(() => {
+          drone.start({ trackId, mode, progress, paused });
+        }, 350);
+      }
+    });
   }
 
   return function sampleFrameMetrics() {

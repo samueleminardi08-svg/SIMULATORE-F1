@@ -19,7 +19,14 @@ import {
   RACE_TOTAL_LAPS,
   getCareerWeekendPreset,
 } from '../config/f1_2026_data.js';
-import { findAnyDriverById, getTeamMetaAny } from '../config/classic_cars_data.js';
+import {
+  findAnyDriverById,
+  getCategoryForTemplateKey,
+  getCategoryGridRoster,
+  getTeamMetaAny,
+  getTemplateKeyForTeamAndVariant,
+} from '../config/classic_cars_data.js';
+import { resolveVehicleClassId } from '../config/vehiclePhysicsProfiles.js';
 import { createInitialCarState, stepCarPhysics } from '../physics/CarPhysics.js';
 import {
   DEFAULT_WIND_CONFIG,
@@ -578,6 +585,9 @@ export class WorldState {
       raceLaps: resolvedRaceLaps,
       qualifyingStageDurations,
       playerDriverId: humanPlayers?.[0]?.driverId || playerDriverId,
+      playerTeamId: config.playerTeamId || null,
+      playerModelVariant: config.playerModelVariant || null,
+      gridCategory: config.gridCategory || null,
       playerGridIndex,
       playerGridPosition: playerGridIndex + 1,
       requiredPlayerIds,
@@ -620,6 +630,9 @@ export class WorldState {
         mode,
         difficultyId,
         physicsSettings: this.physicsSettings,
+        playerTeamId: this.sessionConfig.playerTeamId,
+        playerModelVariant: this.sessionConfig.playerModelVariant,
+        gridCategory: this.sessionConfig.gridCategory,
       });
       return;
     }
@@ -679,7 +692,24 @@ export class WorldState {
   }
 
   /**
-   * Inizializza una sessione con tutta la griglia reale F1 2026 (22 vetture).
+   * Risolve la categoria (`f1` | `wec` | `gt3`) della sessione corrente senza alterare la Carriera F1 2026.
+   */
+  _resolveCategoryForConfig(config = null) {
+    const cfg = config || this.sessionConfig || {};
+    if (cfg.isCareer) return 'f1';
+    const explicit = String(cfg.gridCategory || '').trim().toLowerCase();
+    if (explicit === 'wec' || explicit === 'gt3' || explicit === 'f1') return explicit;
+    const teamId = cfg.playerTeamId || findAnyDriverById(cfg.playerDriverId)?.teamId || null;
+    if (!teamId) return 'f1';
+    const templateKey = getTemplateKeyForTeamAndVariant(teamId, cfg.playerModelVariant || null);
+    return getCategoryForTemplateKey(templateKey);
+  }
+
+  /**
+   * Inizializza una sessione con tutta la griglia reale di categoria:
+   * - `f1` (default / Carriera 2026): 22 vetture F1 2026
+   * - `wec`: 16 vetture Endurance / Hypercar (6 modelli 3D)
+   * - `gt3`: 17 vetture GT3 & Touring 24H (8 modelli 3D)
    * @param {string} [playerDriverId='leclerc']
    * @param {number} [playerGridIndex=7] - 0 = Pole Position (P1), 7 = P8
    * @param {string} [localPlayerId=LOCAL_PLAYER_ID]
@@ -722,10 +752,25 @@ export class WorldState {
       gridWaitSeconds: options.gridWaitSeconds ?? 0,
     });
 
+    const requestedTeamId = options.playerTeamId || this.sessionConfig?.playerTeamId || null;
+    const requestedModelVariant = options.playerModelVariant || this.sessionConfig?.playerModelVariant || null;
+    const gridCategory =
+      options.gridCategory ||
+      this._resolveCategoryForConfig({
+        isCareer: this.sessionConfig?.isCareer,
+        playerTeamId: requestedTeamId,
+        playerModelVariant: requestedModelVariant,
+        playerDriverId,
+      });
+    const categoryRoster = getCategoryGridRoster(gridCategory);
+    const activeRoster = categoryRoster && categoryRoster.length > 0 ? categoryRoster : F1_2026_DRIVERS;
+    const isCategoryGrid = Boolean(categoryRoster && categoryRoster.length > 0);
+    const rosterById = new Map(activeRoster.map((d) => [d.id, d]));
+
     const humanPlayersRaw = options.humanPlayers || this.sessionConfig?.humanPlayers || null;
     const humanPlayers =
       Array.isArray(humanPlayersRaw) && humanPlayersRaw.length > 0
-        ? this._assignHumanDriverSlots(humanPlayersRaw)
+        ? this._assignHumanDriverSlots(humanPlayersRaw, activeRoster)
         : null;
     const humansByDriverId = new Map();
     if (humanPlayers) {
@@ -734,24 +779,30 @@ export class WorldState {
       }
     }
 
-    const requestedTeamId = options.playerTeamId || this.sessionConfig?.playerTeamId || null;
-    const requestedModelVariant = options.playerModelVariant || this.sessionConfig?.playerModelVariant || null;
     const classicPlayerDriver = findAnyDriverById(playerDriverId);
     const isClassicPlayerDriver =
-      Boolean(classicPlayerDriver) && !F1_2026_DRIVERS.some((d) => d.id === classicPlayerDriver.id);
+      !isCategoryGrid &&
+      Boolean(classicPlayerDriver) &&
+      !F1_2026_DRIVERS.some((d) => d.id === classicPlayerDriver.id);
     const playerDriver =
-      F1_2026_DRIVERS.find((d) => d.id === playerDriverId) ||
-      (requestedTeamId && F1_2026_DRIVERS.find((d) => d.teamId === requestedTeamId)) ||
-      F1_2026_DRIVERS[2];
+      rosterById.get(playerDriverId) ||
+      (isCategoryGrid &&
+        requestedTeamId &&
+        requestedModelVariant &&
+        activeRoster.find(
+          (d) => d.teamId === requestedTeamId && d.modelVariant === requestedModelVariant
+        )) ||
+      (requestedTeamId && activeRoster.find((d) => d.teamId === requestedTeamId)) ||
+      (isCategoryGrid ? activeRoster[0] : F1_2026_DRIVERS[2]);
 
     const orderedDrivers =
       Array.isArray(options.orderedDriverIds) && options.orderedDriverIds.length > 0
         ? options.orderedDriverIds
-            .map((id) => F1_2026_DRIVERS.find((d) => d.id === id))
+            .map((id) => rosterById.get(id))
             .filter(Boolean)
         : null;
 
-    const gridCount = orderedDrivers ? orderedDrivers.length : F1_2026_DRIVERS.length;
+    const gridCount = orderedDrivers ? orderedDrivers.length : activeRoster.length;
     const gridSlots = computeStartingGridTransforms(
       this.trackSurface,
       gridCount,
@@ -764,16 +815,16 @@ export class WorldState {
 
     if (!orderedDrivers) {
       if (humanPlayers && humanPlayers.length > 0) {
-        const botList = F1_2026_DRIVERS.filter((d) => !humansByDriverId.has(d.id)).sort((a, b) => {
-          const paceA = a.skill * (F1_2026_TEAMS[a.teamId]?.pace ?? 0.97);
-          const paceB = b.skill * (F1_2026_TEAMS[b.teamId]?.pace ?? 0.97);
+        const botList = activeRoster.filter((d) => !humansByDriverId.has(d.id)).sort((a, b) => {
+          const paceA = a.skill * (getTeamMetaAny(a.teamId)?.pace ?? a.pace ?? 0.97);
+          const paceB = b.skill * (getTeamMetaAny(b.teamId)?.pace ?? b.pace ?? 0.97);
           return paceB - paceA;
         });
         const humanStart = Math.max(0, Math.min(gridCount - humanPlayers.length, safePlayerSlot));
         unplacedDrivers = new Array(gridCount);
         humanPlayers.forEach((h, idx) => {
           unplacedDrivers[humanStart + idx] =
-            F1_2026_DRIVERS.find((d) => d.id === h.driverId) || F1_2026_DRIVERS[idx];
+            rosterById.get(h.driverId) || activeRoster[idx % activeRoster.length];
         });
         let bCursor = 0;
         for (let i = 0; i < gridCount; i++) {
@@ -782,9 +833,9 @@ export class WorldState {
           }
         }
       } else {
-        const botDrivers = F1_2026_DRIVERS.filter((d) => d.id !== playerDriver.id).sort((a, b) => {
-          const paceA = a.skill * (F1_2026_TEAMS[a.teamId]?.pace ?? 0.97);
-          const paceB = b.skill * (F1_2026_TEAMS[b.teamId]?.pace ?? 0.97);
+        const botDrivers = activeRoster.filter((d) => d.id !== playerDriver.id).sort((a, b) => {
+          const paceA = a.skill * (getTeamMetaAny(a.teamId)?.pace ?? a.pace ?? 0.97);
+          const paceB = b.skill * (getTeamMetaAny(b.teamId)?.pace ?? b.pace ?? 0.97);
           return paceB - paceA;
         });
         let bCursor = 0;
@@ -803,12 +854,17 @@ export class WorldState {
         : orderedDrivers
           ? driver.id === playerDriver.id
           : slotIdx === safePlayerSlot;
-      const effectiveTeamId = humanEntry?.teamId || (isPlayerSlot && requestedTeamId ? requestedTeamId : driver.teamId);
+      const effectiveTeamId =
+        humanEntry?.teamId || (isPlayerSlot && requestedTeamId ? requestedTeamId : driver.teamId);
+      const effectiveModelVariant = isPlayerSlot
+        ? (requestedModelVariant || driver.modelVariant || null)
+        : (driver.modelVariant || null);
       const team = getTeamMetaAny(effectiveTeamId) || F1_2026_TEAMS[driver.teamId];
       const effectiveDriver = isPlayerSlot && isClassicPlayerDriver ? classicPlayerDriver : driver;
       const carId = humanEntry ? humanEntry.carId : isPlayerSlot ? localPlayerId : `bot_${driver.id}`;
+      const physicsClassId = resolveVehicleClassId(effectiveTeamId, effectiveModelVariant);
 
-      const performance = driver.skill * (team?.pace ?? 0.97);
+      const performance = driver.skill * (team?.pace ?? driver.pace ?? 0.97);
       const customName = humanEntry?.playerName
         ? humanEntry.playerName
         : isPlayerSlot
@@ -853,7 +909,8 @@ export class WorldState {
         code: isPlayerSlot ? `${customCode || effectiveDriver.code}*` : effectiveDriver.code,
         driverNumber: effectiveDriver.number,
         teamId: effectiveTeamId,
-        modelVariant: isPlayerSlot ? requestedModelVariant : null,
+        modelVariant: effectiveModelVariant,
+        physicsClassId,
         teamName: team?.name ?? 'F1 Team',
         color: customPrimaryColor || team?.primaryColor || '#dc0000',
         secondaryColor: team?.secondaryColor ?? '#111318',
@@ -878,16 +935,16 @@ export class WorldState {
     }
   }
 
-  _assignHumanDriverSlots(humanPlayers = []) {
+  _assignHumanDriverSlots(humanPlayers = [], activeRoster = F1_2026_DRIVERS) {
     const used = new Set();
     return humanPlayers.map((h) => {
       let chosen = h.driverId;
-      if (!chosen || used.has(chosen) || !F1_2026_DRIVERS.some((d) => d.id === chosen)) {
-        const teamDrivers = F1_2026_DRIVERS.filter(
+      if (!chosen || used.has(chosen) || !activeRoster.some((d) => d.id === chosen)) {
+        const teamDrivers = activeRoster.filter(
           (d) => d.teamId === h.teamId && !used.has(d.id)
         );
         const pickFromTeam = teamDrivers[1] || teamDrivers[0];
-        const fallback = F1_2026_DRIVERS.find((d) => !used.has(d.id)) || F1_2026_DRIVERS[0];
+        const fallback = activeRoster.find((d) => !used.has(d.id)) || activeRoster[0];
         chosen = (pickFromTeam || fallback).id;
       }
       used.add(chosen);
@@ -901,11 +958,26 @@ export class WorldState {
   startQualifying(config = {}, localPlayerId = LOCAL_PLAYER_ID) {
     if (!this.trackSurface) return;
 
+    const gridCategory = this._resolveCategoryForConfig(config);
+    const categoryRoster = getCategoryGridRoster(gridCategory);
+    const activeRoster = categoryRoster && categoryRoster.length > 0 ? categoryRoster : F1_2026_DRIVERS;
+
     const humanPlayers = config.humanPlayers || null;
-    const playerDriverId = humanPlayers?.[0]?.driverId || config.playerDriverId || 'leclerc';
-    const sortedByPace = [...F1_2026_DRIVERS].sort((a, b) => {
-      const pA = a.skill * (F1_2026_TEAMS[a.teamId]?.pace ?? 0.97);
-      const pB = b.skill * (F1_2026_TEAMS[b.teamId]?.pace ?? 0.97);
+    const requestedDriverId = humanPlayers?.[0]?.driverId || config.playerDriverId || 'leclerc';
+    const playerDriver =
+      activeRoster.find((d) => d.id === requestedDriverId) ||
+      (config.playerTeamId &&
+        config.playerModelVariant &&
+        activeRoster.find(
+          (d) => d.teamId === config.playerTeamId && d.modelVariant === config.playerModelVariant
+        )) ||
+      (config.playerTeamId && activeRoster.find((d) => d.teamId === config.playerTeamId)) ||
+      activeRoster[0];
+    const playerDriverId = playerDriver.id;
+
+    const sortedByPace = [...activeRoster].sort((a, b) => {
+      const pA = a.skill * (getTeamMetaAny(a.teamId)?.pace ?? a.pace ?? 0.97);
+      const pB = b.skill * (getTeamMetaAny(b.teamId)?.pace ?? b.pace ?? 0.97);
       return pB - pA;
     });
     const allDriverIds = sortedByPace.map((d) => d.id);
@@ -928,6 +1000,7 @@ export class WorldState {
 
   _spawnQualifyingStageCars(driverIds, localPlayerId = LOCAL_PLAYER_ID) {
     const cfg = this.sessionConfig || {};
+    const gridCategory = this._resolveCategoryForConfig(cfg);
     this.spawnFullGrid(cfg.playerDriverId || 'leclerc', 0, localPlayerId, {
       totalLaps: null,
       skipCountdown: true,
@@ -936,6 +1009,9 @@ export class WorldState {
       physicsSettings: cfg.physicsSettings || this.physicsSettings,
       orderedDriverIds: driverIds,
       gridSpacingMeters: 16.0,
+      gridCategory,
+      playerTeamId: cfg.playerTeamId || null,
+      playerModelVariant: cfg.playerModelVariant || null,
       humanPlayers: cfg.humanPlayers || null,
       playerCustomName: cfg.playerCustomName || null,
       playerCustomCode: cfg.playerCustomCode || null,
@@ -1200,6 +1276,9 @@ export class WorldState {
       physicsSettings: cfg.physicsSettings || this.physicsSettings,
       orderedDriverIds,
       gridSpacingMeters: 7.8,
+      gridCategory: this._resolveCategoryForConfig(cfg),
+      playerTeamId: cfg.playerTeamId || null,
+      playerModelVariant: cfg.playerModelVariant || null,
       humanPlayers: cfg.humanPlayers || null,
       playerCustomName: cfg.playerCustomName || null,
       playerCustomCode: cfg.playerCustomCode || null,
@@ -1362,14 +1441,14 @@ export class WorldState {
     const rainFactor = this.weather === 'rain' ? 0.86 : 1.0;
     launchSpeedMs = Math.max(26, Math.min(86, launchSpeedMs * rainFactor * 0.94));
 
-    const gearTops = CAR_PHYSICS_CONFIG.gearTopSpeeds || [0, 26, 36, 46, 56, 66, 75, 84, 93.5];
+    const gearTops = CAR_PHYSICS_CONFIG.gearTopSpeeds || [0, 32.0, 45.5, 57.5, 67.5, 76.2, 83.8, 90.2, 95.833];
     let gear = 1;
     for (let g = 1; g < gearTops.length; g++) {
       gear = g;
       if (launchSpeedMs <= gearTops[g] * 0.96) break;
     }
     const gMin = gear > 1 ? gearTops[gear - 1] * 0.55 : 0;
-    const gMax = Math.max(gMin + 1, gearTops[gear] || 93.5);
+    const gMax = Math.max(gMin + 1, gearTops[gear] || 95.833);
     const rpmRatio = Math.max(0, Math.min(1, (launchSpeedMs - gMin) / (gMax - gMin)));
     const rpm = 9200 + rpmRatio * 3400;
 

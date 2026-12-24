@@ -293,6 +293,16 @@ export const TRACK_CORNERS_BY_ID = Object.freeze({
   las_vegas_2026: 17,
   qatar_2026: 16,
   yas_marina_2026: 16,
+  imola_wec: 19,
+  nurburgring_gp: 15,
+  nurburgring_nordschleife: 73,
+  le_mans_sarthe: 38,
+  bathurst_mount_panorama: 23,
+  laguna_seca: 11,
+  daytona_road_course: 12,
+  sebring_wec: 17,
+  fuji_speedway: 16,
+  mugello: 15,
 });
 
 /**
@@ -310,6 +320,7 @@ const TEAM_LOGO_URLS = Object.freeze({
   red_bull: new URL('../assets/logos/red_bull.svg', import.meta.url).href,
   redbull: new URL('../assets/logos/red_bull.svg', import.meta.url).href,
   mercedes: new URL('../assets/logos/mercedes.svg', import.meta.url).href,
+  mercedes_amg: new URL('../assets/logos/mercedes_amg.png', import.meta.url).href,
   aston_martin: new URL('../assets/logos/aston_martin.svg', import.meta.url).href,
   aston: new URL('../assets/logos/aston_martin.svg', import.meta.url).href,
   williams: new URL('../assets/logos/williams.webp', import.meta.url).href,
@@ -320,7 +331,15 @@ const TEAM_LOGO_URLS = Object.freeze({
   audi: new URL('../assets/logos/audi.svg', import.meta.url).href,
   sauber: new URL('../assets/logos/audi.svg', import.meta.url).href,
   cadillac: new URL('../assets/logos/cadillac.svg', import.meta.url).href,
-  renault: new URL('../assets/logos/renault.svg', import.meta.url).href,
+  renault: new URL('../assets/logos/renault.png', import.meta.url).href,
+  alfa_romeo: new URL('../assets/logos/alfa_romeo.png', import.meta.url).href,
+  bmw: new URL('../assets/logos/bmw.svg', import.meta.url).href,
+  bugatti: new URL('../assets/logos/bugatti.svg', import.meta.url).href,
+  lamborghini: new URL('../assets/logos/lamborghini.png', import.meta.url).href,
+  lotus: new URL('../assets/logos/lotus.png', import.meta.url).href,
+  mazda: new URL('../assets/logos/mazda.png', import.meta.url).href,
+  peugeot: new URL('../assets/logos/peugeot.png', import.meta.url).href,
+  porsche: new URL('../assets/logos/porsche.png', import.meta.url).href,
 });
 
 const TEAM_LOGO_DARK_TONE = new Set();
@@ -338,6 +357,8 @@ export const TEAM_LOGO_INVERT_ON_DARK = new Set([
   'williams',
   'racing_bulls',
   'rb',
+  'renault',
+  'mercedes_amg',
 ]);
 
 /**
@@ -404,7 +425,10 @@ const TEAM_MONOGRAMS = Object.freeze({
   bugatti: 'EB',
   lamborghini: 'LBG',
   bmw: 'BMW',
-  pagani: 'PAG',
+  lotus: 'LOT',
+  porsche: 'POR',
+  mazda: 'MAZ',
+  peugeot: 'PEU',
 });
 
 /**
@@ -418,9 +442,9 @@ export function generateTeamEmblemSvg(team = {}) {
   const rawName = String(team?.name || 'F1').trim();
   const primary = team?.primaryColor || '#e10600';
 
-  const logoUrl = TEAM_LOGO_URLS[id] || (id === 'mercedes_amg' ? TEAM_LOGO_URLS.mercedes : null);
+  const logoUrl = TEAM_LOGO_URLS[id] || null;
   if (logoUrl) {
-    const tone = TEAM_LOGO_DARK_TONE.has(id) || id === 'mercedes_amg' ? 'dark' : 'light';
+    const tone = TEAM_LOGO_DARK_TONE.has(id) ? 'dark' : 'light';
     const alt = escapeAttr(rawName || id);
     return `<span class="f1-team-logo-plate" data-logo-tone="${tone}" style="--logo-accent: ${escapeAttr(primary)};"><img class="f1-team-logo-img" src="${escapeAttr(logoUrl)}" alt="${alt}" loading="eager" decoding="async" draggable="false" /></span>`;
   }

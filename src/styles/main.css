@@ -4231,15 +4231,18 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
 }
 
 .f1-garage-hub-grid {
-  width: min(1240px, 100%);
+  width: min(1080px, 100%);
+  margin: 0 auto;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: clamp(14px, 1.8vw, 24px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(16px, 2vw, 28px);
+  justify-content: center;
 }
 
-@media (max-width: 1020px) {
+@media (max-width: 900px) {
   .f1-garage-hub-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: 1fr;
+    max-width: 420px;
   }
 }
 
@@ -4247,12 +4250,12 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
   position: relative;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: clamp(210px, 28vh, 270px);
-  padding: clamp(20px, 2vw, 28px);
-  text-align: left;
+  min-height: clamp(250px, 34vh, 320px);
+  padding: clamp(22px, 2.2vw, 30px) clamp(18px, 1.8vw, 24px);
+  text-align: center;
   border-radius: 14px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: linear-gradient(160deg, rgba(18, 24, 38, 0.94), rgba(9, 13, 22, 0.96));
@@ -4260,6 +4263,27 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
   cursor: pointer;
   overflow: hidden;
   transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.f1-garage-cat-logo-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 62px;
+  padding: 6px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.12);
+}
+
+.f1-garage-cat-logo {
+  max-width: 150px;
+  max-height: 48px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  pointer-events: none;
 }
 
 .f1-garage-cat-card:hover,
@@ -4519,6 +4543,20 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
   gap: clamp(8px, 0.9vw, 12px);
 }
 
+.f1-drivers-row.is-three-drivers .f1-driver-photo-wrap {
+  height: auto;
+  aspect-ratio: 3 / 4;
+  min-height: 205px;
+  max-height: clamp(240px, calc(100vh - 500px), 340px);
+}
+
+.f1-drivers-row.is-three-drivers .f1-driver-photo-img {
+  object-fit: cover;
+  object-position: center 15%;
+  padding-top: 0;
+  filter: none;
+}
+
 .f1-drivers-row.is-three-drivers .f1-driver-card-meta {
   font-size: 9.5px;
   white-space: nowrap;
@@ -4562,8 +4600,8 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
 .f1-driver-photo-wrap {
   position: relative;
   width: 100%;
-  height: clamp(190px, calc(100vh - 520px), 390px);
-  min-height: 185px;
+  height: clamp(150px, calc(100vh - 595px), 305px);
+  min-height: 148px;
   background: radial-gradient(circle at 50% 24%, color-mix(in srgb, var(--driver-accent, #dc0000) 26%, #161d2e) 0%, #090d16 92%);
   overflow: hidden;
 }

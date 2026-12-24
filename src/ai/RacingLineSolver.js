@@ -97,7 +97,7 @@ export function computeGeometryFromOffsets(samples, N, stepLen, lateralOffset) {
  */
 export function computeCornerSpeedCaps(N, curvature, isStreet = false) {
   const cornerSpeed = new Float32Array(N);
-  const maxTopSpeed = 93.5; // ~336.6 km/h (gearTopSpeeds[8])
+  const maxTopSpeed = CAR_PHYSICS_CONFIG.gearTopSpeeds[8] || 95.833; // 345 km/h (gearTopSpeeds[8])
   const maxEffSteer = CAR_PHYSICS_CONFIG.maxSteerAngle * 0.95;
   const wheelbase = CAR_PHYSICS_CONFIG.wheelbase;
   const steerScale = CAR_PHYSICS_CONFIG.highSpeedSteerScale;

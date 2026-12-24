@@ -9,7 +9,7 @@
 
 import { getTeamMetaAny } from '../config/classic_cars_data.js';
 import { getSupabaseConfig } from '../config/supabaseConfig.js';
-import { CALENDAR_2026_TRACKS, getTrackById } from '../tracks/calendar2026/index.js';
+import { ALL_TRACKS, getTrackById } from '../tracks/calendar2026/index.js';
 import {
   completeAccountOnboarding,
   getActiveAccount,
@@ -1073,8 +1073,9 @@ export class TelemetryAndCloudController {
       const prefix = mode === 'library' ? '<option value="all">Tutti i Circuiti</option>' : '';
       this.pickerTrackSelectEl.innerHTML =
         prefix +
-        CALENDAR_2026_TRACKS.map(
-          (t) => `<option value="${escapeHtml(t.id)}">R${t.round} • ${escapeHtml(t.name)}</option>`
+        ALL_TRACKS.map(
+          (t) =>
+            `<option value="${escapeHtml(t.id)}">${t.trackSeries === 'wec_gt3' ? 'WEC/GT3' : `R${t.round}`} • ${escapeHtml(t.name)}</option>`
         ).join('');
       this.pickerTrackSelectEl.value = mode === 'top20' ? this._activeTrackId : 'all';
     }

@@ -265,7 +265,7 @@ function computePlayerCurveCaps(smoothedCurvature, gripScale = 1.0, aeroEnabled 
   const steerScale = CAR_PHYSICS_CONFIG.highSpeedSteerScale;
   const steerExp = CAR_PHYSICS_CONFIG.highSpeedSteerExponent;
   const downforceGain = aeroEnabled ? ADVANCED_PHYSICS_CONFIG.downforceGripGain : 0.0;
-  const refTop = CAR_PHYSICS_CONFIG.gearTopSpeeds[8] || 93.5;
+  const refTop = CAR_PHYSICS_CONFIG.gearTopSpeeds[8] || 95.833;
 
   for (let i = 0; i < N; i++) {
     const k = smoothedCurvature[i];
@@ -479,12 +479,12 @@ export class DynamicRacingLine {
       this._smoothedCurvature,
       1.0,
       true,
-      CAR_PHYSICS_CONFIG.gearTopSpeeds[8] || 93.5
+      CAR_PHYSICS_CONFIG.gearTopSpeeds[8] || 95.833
     );
     this._cornerWeights = buildCornerWeights(trackSurface, this._smoothedCurvature, baseCaps);
     this._playerSpeedProfile = new Float32Array(0);
     this._profileCacheKey = null;
-    this._ensurePlayerSpeedProfile(1.0, true, CAR_PHYSICS_CONFIG.gearTopSpeeds[8] || 93.5, DYNAMIC_RACING_LINE_CONFIG.baseBrakeDecelDry);
+    this._ensurePlayerSpeedProfile(1.0, true, CAR_PHYSICS_CONFIG.gearTopSpeeds[8] || 95.833, DYNAMIC_RACING_LINE_CONFIG.baseBrakeDecelDry);
     this._buildRibbonMesh(trackSurface);
   }
 
@@ -623,7 +623,7 @@ export class DynamicRacingLine {
     const tireGrip = Number.isFinite(rawTireGrip) ? clamp(rawTireGrip, 0.58, 1.08) : 1.0;
 
     const gripScale = clamp(weatherGrip * tireGrip, 0.50, 1.08);
-    const refTop = CAR_PHYSICS_CONFIG.gearTopSpeeds[8] || 93.5;
+    const refTop = CAR_PHYSICS_CONFIG.gearTopSpeeds[8] || 95.833;
     const maxTopSpeed = refTop * Math.max(1.0, activeCar?.maxSpeedMultiplier ?? 1.0);
 
     let decel = cfg.baseBrakeDecelDry * tireGrip;

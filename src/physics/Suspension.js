@@ -5,6 +5,7 @@
  */
 
 import { ADVANCED_PHYSICS_CONFIG } from '../config/constants.js';
+import { getVehiclePhysicsProfile } from '../config/vehiclePhysicsProfiles.js';
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -32,14 +33,18 @@ export function updateSuspension(car, longitudinalG, lateralG, dt) {
   }
 
   const susp = car.suspension;
-  const cfg = ADVANCED_PHYSICS_CONFIG.suspension;
+  const adv = getVehiclePhysicsProfile(car).advanced;
+  const cfg = adv.suspension || ADVANCED_PHYSICS_CONFIG.suspension;
+  const maxDownforceKg = adv.maxDownforceKg || ADVANCED_PHYSICS_CONFIG.maxDownforceKg;
+  const pitchScale = cfg.pitchScale ?? 1.0;
+  const rollScale = cfg.rollScale ?? 1.0;
   const downforceRatio = car.aeroTire
-    ? clamp(car.aeroTire.downforceKg / ADVANCED_PHYSICS_CONFIG.maxDownforceKg, 0, 1)
+    ? clamp(car.aeroTire.downforceKg / maxDownforceKg, 0, 1)
     : 0;
 
-  // 1. Target di beccheggio, rollio e schiacciamento aerodinamico
-  const targetPitch = clamp(-longitudinalG * 0.011, -cfg.maxPitchRad, cfg.maxPitchRad);
-  const targetRoll = clamp(lateralG * 0.013, -cfg.maxRollRad, cfg.maxRollRad);
+  // 1. Target di beccheggio, rollio e schiacciamento aerodinamico scalati per classe veicolo
+  const targetPitch = clamp(-longitudinalG * 0.011 * pitchScale, -cfg.maxPitchRad, cfg.maxPitchRad);
+  const targetRoll = clamp(lateralG * 0.013 * rollScale, -cfg.maxRollRad, cfg.maxRollRad);
 
   let vibration = 0;
   const absSpeed = Math.abs(car.forwardSpeed);
@@ -60,10 +65,11 @@ export function updateSuspension(car, longitudinalG, lateralG, dt) {
   const pitchOffset = susp.pitch * 0.7;
   const rollOffset = susp.roll * 0.6;
   const aeroDrop = susp.heave;
+  const maxTravel = 0.05 * Math.max(1.0, rollScale);
 
   // In curva a sinistra (roll > 0) la parte destra (-X) si comprime e la sinistra (+X) si estende
-  susp.wheelOffsetY[0] = clamp(-(aeroDrop - pitchOffset + rollOffset), -0.05, 0.05); // FL
-  susp.wheelOffsetY[1] = clamp(-(aeroDrop - pitchOffset - rollOffset), -0.05, 0.05); // FR
-  susp.wheelOffsetY[2] = clamp(-(aeroDrop + pitchOffset + rollOffset), -0.05, 0.05); // RL
-  susp.wheelOffsetY[3] = clamp(-(aeroDrop + pitchOffset - rollOffset), -0.05, 0.05); // RR
+  susp.wheelOffsetY[0] = clamp(-(aeroDrop - pitchOffset + rollOffset), -maxTravel, maxTravel); // FL
+  susp.wheelOffsetY[1] = clamp(-(aeroDrop - pitchOffset - rollOffset), -maxTravel, maxTravel); // FR
+  susp.wheelOffsetY[2] = clamp(-(aeroDrop + pitchOffset + rollOffset), -maxTravel, maxTravel); // RL
+  susp.wheelOffsetY[3] = clamp(-(aeroDrop + pitchOffset - rollOffset), -maxTravel, maxTravel); // RR
 }

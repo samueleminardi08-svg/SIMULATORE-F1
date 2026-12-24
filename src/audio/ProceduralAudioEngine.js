@@ -7,6 +7,7 @@
  */
 
 import { CAR_PHYSICS_CONFIG } from '../config/constants.js';
+import { getVehiclePhysicsProfile } from '../config/vehiclePhysicsProfiles.js';
 import { getScopedStorageKey } from '../career/AccountStorage.js';
 import { clamp } from '../utils/math.js';
 
@@ -28,6 +29,9 @@ export class ProceduralAudioEngine {
     this._rumbleFilter = null;
     this._noiseBuffer = null;
 
+    this._baseMix = null;
+    this._harmMix = null;
+    this._subMix = null;
     this._muted = this._loadSavedMute();
     this._initialized = false;
     this._prevLightsOn = 0;
@@ -140,6 +144,9 @@ export class ProceduralAudioEngine {
     harmMix.gain.value = 0.34;
     const subMix = ctx.createGain();
     subMix.gain.value = 0.28;
+    this._baseMix = baseMix;
+    this._harmMix = harmMix;
+    this._subMix = subMix;
 
     this._oscBase.connect(baseMix);
     this._oscHarm.connect(harmMix);
@@ -239,28 +246,43 @@ export class ProceduralAudioEngine {
       return;
     }
 
+    const profile = getVehiclePhysicsProfile(car);
+    const vCfg = profile.car;
+    const aCfg = profile.audio;
+
     const gearLabel = String(car.gearLabel || 'N');
     if (this._lastGearLabel && gearLabel !== this._lastGearLabel && gearLabel !== 'R' && gearLabel !== 'N') {
-      this._shiftCutTimer = 0.045;
+      this._shiftCutTimer = aCfg?.shiftCutDurationS ?? 0.045;
     }
     this._lastGearLabel = gearLabel;
     if (this._shiftCutTimer > 0) {
       this._shiftCutTimer = Math.max(0, this._shiftCutTimer - dt);
     }
 
-    const idleRpm = CAR_PHYSICS_CONFIG.idleRpm || 4200;
-    const maxRpm = CAR_PHYSICS_CONFIG.maxRpm || 15000;
+    const idleRpm = vCfg?.idleRpm || CAR_PHYSICS_CONFIG.idleRpm || 4200;
+    const maxRpm = vCfg?.maxRpm || CAR_PHYSICS_CONFIG.maxRpm || 15000;
     const rpm = clamp(car.rpm ?? idleRpm, idleRpm, maxRpm);
     const rpmNorm = (rpm - idleRpm) / Math.max(1, maxRpm - idleRpm);
     const throttle = clamp(car.throttleInput ?? 0, 0, 1);
 
-    // Frequenza V6 turbo-hybrid (~62 Hz al minimo -> ~305 Hz a 15.000 RPM)
-    const fundamental = 62 + rpmNorm * 243;
+    // Frequenza & timbro dedicati per classe (F1 V6 acuto, GT3 cupo V8/Flat-6, WEC corposo, Classic meccanico)
+    const fMin = aCfg?.fundamentalMinHz ?? 62;
+    const fMax = aCfg?.fundamentalMaxHz ?? 305;
+    const fundamental = fMin + rpmNorm * (fMax - fMin);
     this._oscBase.frequency.setTargetAtTime(fundamental, now, 0.018);
-    this._oscHarm.frequency.setTargetAtTime(fundamental * 2.0, now, 0.018);
-    this._oscSub.frequency.setTargetAtTime(fundamental * 0.5, now, 0.018);
+    this._oscHarm.frequency.setTargetAtTime(fundamental * (aCfg?.harmonicRatio ?? 2.0), now, 0.018);
+    this._oscSub.frequency.setTargetAtTime(fundamental * (aCfg?.subRatio ?? 0.5), now, 0.018);
 
-    const filterFreq = 420 + rpmNorm * 1950 + throttle * 900;
+    if (this._baseMix && this._harmMix && this._subMix) {
+      this._baseMix.gain.setTargetAtTime(aCfg?.baseMixGain ?? 0.50, now, 0.04);
+      this._harmMix.gain.setTargetAtTime(aCfg?.harmMixGain ?? 0.34, now, 0.04);
+      this._subMix.gain.setTargetAtTime(aCfg?.subMixGain ?? 0.28, now, 0.04);
+    }
+
+    const filterFreq =
+      (aCfg?.filterBaseHz ?? 420) +
+      rpmNorm * (aCfg?.filterRpmSpanHz ?? 1950) +
+      throttle * (aCfg?.filterThrottleSpanHz ?? 900);
     this._engineFilter.frequency.setTargetAtTime(filterFreq, now, 0.022);
 
     let engineVol = 0.14 + rpmNorm * 0.16 + throttle * 0.10;

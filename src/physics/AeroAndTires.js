@@ -4,8 +4,9 @@
  * Puro JavaScript deterministico e serializzabile in WorldState.
  */
 
-import { ADVANCED_PHYSICS_CONFIG, CAR_PHYSICS_CONFIG, TIRE_COMPOUNDS } from '../config/constants.js';
+import { ADVANCED_PHYSICS_CONFIG, TIRE_COMPOUNDS } from '../config/constants.js';
 import { getDifficultyConfig } from '../config/difficulty.js';
+import { getVehiclePhysicsProfile } from '../config/vehiclePhysicsProfiles.js';
 
 const WHEEL_KEYS = ['fl', 'fr', 'rl', 'rr'];
 const GRAVITY = 9.81;
@@ -14,8 +15,8 @@ function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
-function getStaticWheelLoads() {
-  const cfg = ADVANCED_PHYSICS_CONFIG;
+function getStaticWheelLoads(advCfg = ADVANCED_PHYSICS_CONFIG) {
+  const cfg = advCfg || ADVANCED_PHYSICS_CONFIG;
   const totalWeightN = (cfg.carMassKg ?? 768) * GRAVITY;
   const frontDist = cfg.staticFrontWeightDist ?? 0.46;
   const frontWheelN = totalWeightN * frontDist * 0.5;
@@ -32,11 +33,11 @@ export function getTireCompoundSpec(compoundId = 'M') {
   return TIRE_COMPOUNDS[compoundId] || TIRE_COMPOUNDS.M;
 }
 
-export function createInitialAeroTireState(compound = 'M', isRain = false) {
+export function createInitialAeroTireState(compound = 'M', isRain = false, advCfg = ADVANCED_PHYSICS_CONFIG) {
   const validCompound = TIRE_COMPOUNDS[compound] ? compound : isRain ? 'W' : 'M';
   const spec = getTireCompoundSpec(validCompound);
   const initTemp = isRain ? 58.0 : 76.0;
-  const staticLoads = getStaticWheelLoads();
+  const staticLoads = getStaticWheelLoads(advCfg);
   return {
     compound: validCompound,
     downforceKg: 0,
@@ -60,6 +61,7 @@ export function createInitialAeroTireState(compound = 'M', isRain = false) {
     contaminationTractionFactor: 1.0, // moltiplicatore trazione posteriore da contaminazione
     flatSpotLevel: 0.0,             // 0..1 (max flat-spot sulle 4 ruote)
     brakeHoldTime: 0,
+    absActive: false,
     wheelLockup: false,
     lockupIntensity: 0,
     frontLockCount: 0,
@@ -78,6 +80,7 @@ export function createInitialAeroTireState(compound = 'M', isRain = false) {
  */
 export function resetWheelLockupState(aero) {
   if (!aero) return;
+  aero.absActive = false;
   aero.wheelLockup = false;
   aero.lockupIntensity = 0;
   aero.highSpeedBraking = false;
@@ -113,10 +116,11 @@ export function fitFreshTires(car, compoundId = 'M', isRain = false) {
   const spec = getTireCompoundSpec(validCompound);
   const freshTemp = validCompound === 'W' || isRain ? 60.0 : 78.0;
   const currentCompletedLaps = car?.timing?.completedLaps ?? 0;
-  const staticLoads = getStaticWheelLoads();
+  const advCfg = getVehiclePhysicsProfile(car).advanced;
+  const staticLoads = getStaticWheelLoads(advCfg);
 
   if (!car.aeroTire) {
-    car.aeroTire = createInitialAeroTireState(validCompound, isRain);
+    car.aeroTire = createInitialAeroTireState(validCompound, isRain, advCfg);
     car.aeroTire.stintStartLap = currentCompletedLaps;
     return;
   }
@@ -145,7 +149,7 @@ export function fitFreshTires(car, compoundId = 'M', isRain = false) {
   resetWheelLockupState(aero);
 }
 
-function ensureAeroTireFields(aero, isRain) {
+function ensureAeroTireFields(aero, isRain, advCfg = ADVANCED_PHYSICS_CONFIG) {
   const initTemp = isRain ? 58.0 : 76.0;
   if (!aero.compound || !TIRE_COMPOUNDS[aero.compound]) {
     aero.compound = isRain ? 'W' : 'M';
@@ -171,7 +175,7 @@ function ensureAeroTireFields(aero, isRain) {
     aero.wheelSlipRatio = { fl: 0, fr: 0, rl: 0, rr: 0 };
   }
   if (!aero.wheelLoadN) {
-    aero.wheelLoadN = getStaticWheelLoads();
+    aero.wheelLoadN = getStaticWheelLoads(advCfg);
   }
   if (!aero.wheelContamination) {
     aero.wheelContamination = { fl: 0, fr: 0, rl: 0, rr: 0 };
@@ -223,19 +227,23 @@ export function updateAeroAndTires(
   windTelemetry = null
 ) {
   const isRain = weatherProps?.id === 'rain';
+  const profile = getVehiclePhysicsProfile(car);
+  const cfg = profile.advanced;
+  const carCfg = profile.car;
+  const elec = profile.electronics;
+
   if (!car.aeroTire) {
-    car.aeroTire = createInitialAeroTireState(isRain ? 'W' : 'M', isRain);
+    car.aeroTire = createInitialAeroTireState(isRain ? 'W' : 'M', isRain, cfg);
   }
 
   const aero = car.aeroTire;
-  ensureAeroTireFields(aero, isRain);
+  ensureAeroTireFields(aero, isRain, cfg);
 
   const spec = getTireCompoundSpec(aero.compound);
-  const cfg = ADVANCED_PHYSICS_CONFIG;
-  const carCfg = CAR_PHYSICS_CONFIG;
   const absSpeed = Math.abs(car.forwardSpeed ?? 0);
   const totalGroundSpeed = Math.hypot(car.vx ?? car.forwardSpeed ?? 0, car.vz ?? 0);
-  const vRatio = clamp(absSpeed / 93.5, 0, 1);
+  const refSpeedMs = cfg.downforceRefSpeedMs || 93.5;
+  const vRatio = clamp(absSpeed / refSpeedMs, 0, 1);
 
   const aeroEnabled = difficultyProps?.aerodynamicsEnabled !== false;
   const degEnabled =
@@ -250,7 +258,7 @@ export function updateAeroAndTires(
   const crosswindAbs = hasWind ? Math.abs(windTelemetry.crosswindMs ?? 0) : 0;
   const gustShock = hasWind ? (windTelemetry.gustShock ?? 0) : 0;
   const effAirSpeed = hasWind ? Math.max(0, absSpeed + headwindMs) : absSpeed;
-  const airRatio = clamp(effAirSpeed / 93.5, 0, 1.18);
+  const airRatio = clamp(effAirSpeed / refSpeedMs, 0, 1.18);
   const vSq = airRatio * airRatio;
   const crossAeroLoss = hasWind ? clamp(crosswindAbs * 0.011 + gustShock * 0.08, 0, 0.24) : 0;
   if (aeroEnabled) {
@@ -298,9 +306,15 @@ export function updateAeroAndTires(
 
   // Accelerazione longitudinale effettiva (stima reattiva combinata con ultimo tick per zero ritardo)
   const rawLastAx = Number.isFinite(car.lastLongAccel) ? car.lastLongAccel : 0;
+  const demandBrakeDecel = (() => {
+    const b = carCfg.baseBrakeDecel ?? carCfg.maxBrakeDecel;
+    const p = carCfg.peakBrakeDecel ?? carCfg.maxBrakeDecel;
+    const r = aeroEnabled ? clamp((aero.downforceKg ?? 0) / Math.max(1, cfg.maxDownforceKg ?? 1), 0, 1) : 0;
+    return b + (p - b) * r;
+  })();
   const demandAx = isBrakingForward
-    ? -brakePressure * carCfg.maxBrakeDecel * (surfaceProps?.brakeMultiplier ?? 1.0) * (isRain && rainPhysEnabled ? 0.68 : 1.0)
-    : throttleAmt * 18.0;
+    ? -brakePressure * demandBrakeDecel * (surfaceProps?.brakeMultiplier ?? 1.0) * (isRain && rainPhysEnabled ? 0.68 : 1.0)
+    : throttleAmt * (carCfg.baseEngineAccel ?? 13.0);
   const effAx = clamp(rawLastAx * 0.65 + demandAx * 0.35, -52.0, 26.0);
   // In frenata (effAx < 0), il peso si trasferisce in avanti (+front, -rear)
   const longTransferPerWheelN = ((massKg * (-effAx) * cgH) / carCfg.wheelbase) * 0.5;
@@ -427,10 +441,14 @@ export function updateAeroAndTires(
   const grainingPenalty = 1.0 - 0.16 * aero.grainingLevel;
   const blisteringPenalty = 1.0 - 0.22 * aero.blisteringLevel;
 
+  const racingAbsActive =
+    Boolean(elec?.defaultAbs) && !difficultyProps?.absAssist && !difficultyProps?.forceDisableClassAbs;
+
   if (difficultyProps?.absAssist) {
     resetWheelLockupState(aero);
-    // Con ABS attivo, lo slip frenante resta modulato vicino allo slip ottimale Pacejka (~12-15%)
+    // Con ABS assist globale attivo, lo slip frenante resta modulato vicino allo slip ottimale Pacejka (~12-15%)
     const absSlip = isBrakingForward ? clamp(brakePressure * (cfg.peakSlipRatio ?? 0.15), 0, 0.16) : 0;
+    aero.absActive = Boolean(isBrakingForward && brakePressure > 0.55 && absSpeed > 12.0);
     aero.wheelSlipRatio.fl = absSlip;
     aero.wheelSlipRatio.fr = absSlip;
     aero.wheelSlipRatio.rl = absSlip * 0.82;
@@ -501,6 +519,7 @@ export function updateAeroAndTires(
     let maxFrontDemand = 0;
     let weightedMuSum = 0;
     let weightShareSum = 0;
+    let absModulatedCount = 0;
 
     for (let i = 0; i < WHEEL_KEYS.length; i++) {
       const w = WHEEL_KEYS[i];
@@ -547,6 +566,19 @@ export function updateAeroAndTires(
         // Rilascio freno o bassa velocità: spin-up rapido della ruota
         slip = Math.max(0, slip - 9.5 * dt);
         aero.wheelLocked[w] = false;
+      } else if (racingAbsActive) {
+        // Racing ABS (GT3): modula la pressione attorno al picco Pacejka senza mai bloccare la ruota
+        const demandRatio = wheelDemand / wheelCap;
+        const absTargetSlip = elec.racingAbsTargetSlip ?? 0.16;
+        if (demandRatio > 0.94 && (car.forwardSpeed ?? 0) > 6.8) {
+          absModulatedCount++;
+          const targetSlip = clamp(absTargetSlip + Math.min(0.03, (demandRatio - 0.94) * 0.06), peakSlip, 0.20);
+          slip += (targetSlip - slip) * Math.min(1, 20.0 * dt);
+        } else {
+          const targetSlip = peakSlip * Math.pow(clamp(demandRatio / 0.94, 0, 1), 1.3);
+          slip += (targetSlip - slip) * Math.min(1, 16.0 * dt);
+        }
+        aero.wheelLocked[w] = false;
       } else if (!wasLocked) {
         const demandRatio = wheelDemand / wheelCap;
         if (demandRatio <= overloadMargin || (car.forwardSpeed ?? 0) <= 6.8) {
@@ -590,6 +622,7 @@ export function updateAeroAndTires(
       weightShareSum += wShare;
     }
 
+    aero.absActive = racingAbsActive && absModulatedCount > 0;
     aero.lastBrakeDemand = maxFrontDemand;
     aero.lastLockupResistance = Number.isFinite(minFrontCap) ? minFrontCap : 1.0;
 
@@ -777,7 +810,7 @@ export function updateAeroAndTires(
         wearRate += cfg.tireWearLockupMult * aero.lockupIntensity;
       }
 
-      wearRate *= difficultyProps?.tireWearMultiplier ?? 1.0;
+      wearRate *= (difficultyProps?.tireWearMultiplier ?? 1.0) * (cfg.tireWearClassMult ?? 1.0);
 
       if (car.isBot && typeof car.driverProfile?.tyreManagement === 'number') {
         const tmScale = clamp(1.18 - car.driverProfile.tyreManagement * 0.28, 0.85, 1.08);

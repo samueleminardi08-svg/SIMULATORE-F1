@@ -210,6 +210,7 @@ export class LapTelemetryRecorder {
           username: this._sessionMeta.username || '',
           teamId: car.teamId || worldState.sessionConfig?.teamId || 'ferrari',
           carName: resolveCarDisplayName(car, worldState.sessionConfig),
+          physicsClassId: car.physicsClassId || 'f1_modern',
           physicsActiveCount: activePhysicsCount,
           physicsLabel: `Fisica ${activePhysicsCount}/7 • IA ${ps.botAiLevel}%`,
           sectors,

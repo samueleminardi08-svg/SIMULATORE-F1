@@ -497,14 +497,14 @@
         <g>
           <path d="M 358 64 A 96 96 0 0 0 358 134" fill="none" stroke="rgba(14,165,233,0.22)" stroke-width="16" stroke-linecap="round"/>
           <path id="halo-recharge-arc" d="M 358 134 A 96 96 0 0 1 358 64" fill="none" stroke="#0ea5e9" stroke-width="14" stroke-linecap="round" stroke-dasharray="74" stroke-dashoffset="10"/>
-          <text x="357" y="102" text-anchor="middle" class="halo-label-micro" fill="#e0f2fe" transform="rotate(-90 357 102)" style="font-size:7.5px;">RECHARGE</text>
+          <text id="halo-recharge-label" x="357" y="102" text-anchor="middle" class="halo-label-micro" fill="#e0f2fe" transform="rotate(-90 357 102)" style="font-size:7.5px;">RECHARGE</text>
         </g>
 
         <!-- DEPLOY (barra verticale curva ciano a destra del tachimetro) -->
         <g>
           <path d="M 562 64 A 96 96 0 0 1 562 134" fill="none" stroke="rgba(14,165,233,0.22)" stroke-width="16" stroke-linecap="round"/>
           <path id="halo-deploy-arc" d="M 562 134 A 96 96 0 0 0 562 64" fill="none" stroke="#38bdf8" stroke-width="14" stroke-linecap="round" stroke-dasharray="74" stroke-dashoffset="16"/>
-          <text x="563" y="102" text-anchor="middle" class="halo-label-micro" fill="#e0f2fe" transform="rotate(90 563 102)" style="font-size:7.5px;">DEPLOY</text>
+          <text id="halo-deploy-label" x="563" y="102" text-anchor="middle" class="halo-label-micro" fill="#e0f2fe" transform="rotate(90 563 102)" style="font-size:7.5px;">DEPLOY</text>
         </g>
 
         <!-- THROTTLE: 10 segmenti curvi a destra del tachimetro -->
@@ -525,8 +525,8 @@
         <!-- ACTIVE AERO / DOWNFORCE box -->
         <g transform="translate(648, 118) rotate(17)">
           <rect x="-28" y="-26" width="56" height="50" rx="5" fill="rgba(15,23,42,0.72)" stroke="rgba(148,163,184,0.3)" stroke-width="1"/>
-          <text x="0" y="-12" text-anchor="middle" class="halo-label-micro" style="font-size:7.5px;">ACTIVE</text>
-          <text x="0" y="-2" text-anchor="middle" class="halo-label-micro" style="font-size:7.5px;">AERO</text>
+          <text id="halo-aero-line1" x="0" y="-12" text-anchor="middle" class="halo-label-micro" style="font-size:7.5px;">ACTIVE</text>
+          <text id="halo-aero-line2" x="0" y="-2" text-anchor="middle" class="halo-label-micro" style="font-size:7.5px;">AERO</text>
           <text id="halo-downforce-val" x="0" y="16" text-anchor="middle" class="halo-aero-val">0 KG</text>
         </g>
 
@@ -548,11 +548,16 @@
           <path id="halo-rpm-arc" class="halo-rpm-arc" d="M 684 148 Q 760 179 832 232" fill="none" stroke="#22c55e" stroke-width="5" stroke-linecap="round" stroke-dasharray="172" stroke-dashoffset="172"/>
           <text x="680" y="162" text-anchor="middle" class="halo-label-micro" style="font-size:8px;">0</text>
           <text x="752" y="194" text-anchor="middle" class="halo-label-micro" transform="rotate(28 752 194)" style="font-size:8.5px;">RPM x1000</text>
-          <text x="826" y="246" text-anchor="middle" class="halo-label-micro" style="font-size:8px;">15</text>
+          <text id="halo-rpm-max-label" x="826" y="246" text-anchor="middle" class="halo-label-micro" style="font-size:8px;">15</text>
         </g>
 
         <!-- POD CENTRALE CIRCOLARE: KM/H, BOOST/OVERTAKE, MPH, BATTERIA/GOMME -->
         <g transform="translate(460, 102)">
+          <!-- Badge classe (visibile solo su GT3, WEC, CLASSIC) -->
+          <g id="halo-class-badge-group" style="display:none;">
+            <rect id="halo-class-badge-bg" x="-30" y="-92" width="60" height="14" rx="7" fill="#38bdf8"/>
+            <text id="halo-class-badge" x="0" y="-82" text-anchor="middle" fill="#04070e" font-family="Chakra Petch, sans-serif" font-weight="800" font-size="9.5" letter-spacing="0.08em">GT3</text>
+          </g>
           <!-- Cerchio di sfondo -->
           <circle cx="0" cy="0" r="78" fill="url(#haloCenterDialGrad)" stroke="rgba(148,163,184,0.28)" stroke-width="2"/>
           <!-- Anello velocità live (circonferenza r=71 -> 2*pi*71 ≈ 446.1) -->
@@ -1117,7 +1122,7 @@
                 <path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm0 4.5l4 1.5v3.5c0 2.86-1.72 5.61-4 6.66-2.28-1.05-4-3.8-4-6.66V8l4-1.5z"/>
               </svg>
             </span>
-            <span class="f1-quick-card-tag">F1 • WEC • GT3 • STRADALI</span>
+            <span class="f1-quick-card-tag">F1 • WEC • GT3</span>
             <span class="f1-quick-card-title">GARAGE</span>
             <span id="quick-team-val" class="f1-quick-card-sub">Scuderia Ferrari • 11 Team 2026</span>
           </button>
@@ -1228,6 +1233,11 @@
                 <button type="button" class="f1-weather-tab is-selected" data-menu-weather="dry">ASCIUTTO</button>
                 <button type="button" class="f1-weather-tab" data-menu-weather="rain">PIOGGIA</button>
                 <select id="track-sky-select" title="Cielo e Atmosfera 2K Pure Skies" aria-label="Cielo e Atmosfera" style="margin-left: 8px; background: rgba(8,12,20,0.9); border: 1px solid rgba(255,255,255,0.22); border-radius: 6px; color: #f8fafc; padding: 5px 10px; font-family: var(--f1-font-display); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; cursor: pointer;"></select>
+                <div class="f1-weather-tabs" role="group" aria-label="Filtro Categoria Piste" style="margin-left: 10px;">
+                  <button type="button" class="f1-weather-tab is-selected" data-track-series-filter="all">TUTTE (34)</button>
+                  <button type="button" class="f1-weather-tab" data-track-series-filter="f1_2026">F1 2026</button>
+                  <button type="button" class="f1-weather-tab" data-track-series-filter="wec_gt3">WEC &amp; GT3</button>
+                </div>
               </div>
               <button id="track-session-flyout-toggle" class="f1-flyout-trigger-btn" type="button" aria-expanded="false" aria-controls="track-session-flyout">
                 <span class="f1-flyout-trigger-kicker">SVOLGIMENTO SESSIONE</span>
@@ -1897,6 +1907,7 @@
             <div class="menu-btn-group">
               <button type="button" class="menu-choice-btn is-selected" data-menu-default-camera="tcam">Onboard (T-Cam)</button>
               <button type="button" class="menu-choice-btn" data-menu-default-camera="cockpit">Prima Persona (Abitacolo)</button>
+              <button type="button" class="menu-choice-btn" data-menu-default-camera="bonnet">Cofano (Centrata)</button>
             </div>
             <div id="menu-default-camera-desc" class="menu-desc-box"></div>
           </div>

@@ -1023,7 +1023,13 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
     return false;
   };
 
-  const nearGlbCap = isStreet ? 65 : vegProfile === 'desert' ? 35 : 220;
+  const nearGlbCap = isStreet
+    ? 65
+    : vegProfile === 'desert'
+      ? 35
+      : totalLength > 7500
+        ? Math.min(640, Math.round(220 * (totalLength / 5200)))
+        : 220;
   let nearGlbUsed = 0;
   if (hasRealTrees) {
     for (let idx = 0; idx < envData.trees.length && trees.length < treeTargetMax; idx++) {
@@ -1057,22 +1063,44 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
   // Riempimento multi-fascia continuo guidato da vegetationPolicy (parete boschiva vicina + colline LOD1 lontane)
   const effectiveTreeCap = treeTargetMax;
   if (trees.length < effectiveTreeCap) {
-    const spacingM = Math.max(4.5, vegPolicy?.corridorSpacingM ?? 8.0);
-    const treeStep = Math.max(2, Math.floor((spacingM / Math.max(1, totalLength)) * sampleCount));
+    const isLongTrack = totalLength > 7500;
+    const baseSpacingM = Math.max(4.5, vegPolicy?.corridorSpacingM ?? 8.0);
     const nearDepthMax = vegPolicy?.nearDepthMaxM ?? 28;
     const midDepthMax = vegPolicy?.midDepthMaxM ?? 108;
     const ridgeDepthMax = vegPolicy?.ridgeDepthMaxM ?? 220;
     const isSparseBiome = vegProfile === 'desert' || vegProfile === 'urban' || vegPolicy?.profile === 'coastal_dunes';
     const bandCount = isSparseBiome ? 2 : 3;
 
+    const initialRemaining = Math.max(1, effectiveTreeCap - trees.length);
+    let band0SlotIdx = 0;
+
     for (let band = 0; band < bandCount && trees.length < effectiveTreeCap; band++) {
+      const bandShare = band === 0 ? 0.45 : band === 1 ? 0.35 : 0.20;
+      const bandSpacingM = isLongTrack
+        ? Math.max(baseSpacingM, (totalLength * 2) / Math.max(120, initialRemaining * bandShare))
+        : baseSpacingM;
+      const treeStep = Math.max(2, Math.floor((bandSpacingM / Math.max(1, totalLength)) * sampleCount));
+      const bandBudget = isLongTrack
+        ? Math.min(
+            effectiveTreeCap,
+            band === bandCount - 1
+              ? effectiveTreeCap
+              : trees.length + Math.max(100, Math.round(initialRemaining * bandShare))
+          )
+        : effectiveTreeCap;
+      const expectedBand0Slots = isLongTrack && band === 0
+        ? Math.max(1, Math.floor(sampleCount / treeStep) * 2)
+        : 1;
+      const nearGlbStride = isLongTrack && band === 0 && nearGlbCap > 0
+        ? Math.max(1, Math.floor(expectedBand0Slots / nearGlbCap))
+        : 1;
       const minSpacingSq = band === 0 ? 4.8 * 4.8 : band === 1 ? 7.0 * 7.0 : 10.5 * 10.5;
-      for (let i = band * 2; i < sampleCount && trees.length < effectiveTreeCap; i += treeStep) {
+      for (let i = band * 2; i < sampleCount && trees.length < bandBudget; i += treeStep) {
         const s = samples[i];
         const frac = i / sampleCount;
 
         for (const side of [1, -1]) {
-          if (trees.length >= effectiveTreeCap) break;
+          if (trees.length >= bandBudget) break;
           if (band === 0 && isOpenCorridorAt(sceneryProfile, frac, side)) continue;
           if (vegProfile === 'desert' && rand() > 0.35) continue;
           if (vegProfile === 'urban' && rand() > 0.45) continue;
@@ -1085,7 +1113,7 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
               : band === 1
                 ? localBar + nearDepthMax + 4.0 + rand() * Math.max(24, midDepthMax - nearDepthMax)
                 : localBar + midDepthMax + 8.0 + rand() * Math.max(40, ridgeDepthMax - midDepthMax);
-          const alongJitter = (rand() - 0.5) * spacingM * 0.9;
+          const alongJitter = (rand() - 0.5) * bandSpacingM * 0.9;
           const tx = s.x + s.nx * side * distOut + s.tx * alongJitter;
           const tz = s.z + s.nz * side * distOut + s.tz * alongJitter;
 
@@ -1094,9 +1122,13 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
           if (!isSafePropPoint(trackSurface, tx, tz, treeClearance, 15.0)) continue;
           if (isTreeTooClose(tx, tz, minSpacingSq)) continue;
 
-          const useNearMesh = band === 0 && nearGlbUsed < nearGlbCap;
-          if (useNearMesh) nearGlbUsed++;
-          const pool = useNearMesh ? treeSpeciesNearPool : treeSpeciesLod1Pool;
+          const pickNear =
+            band === 0 &&
+            nearGlbUsed < nearGlbCap &&
+            (!isLongTrack || band0SlotIdx % nearGlbStride === 0);
+          if (band === 0) band0SlotIdx++;
+          if (pickNear) nearGlbUsed++;
+          const pool = pickNear ? treeSpeciesNearPool : treeSpeciesLod1Pool;
           const species = pool[Math.floor(rand() * pool.length)];
           const farBoost = band === 2 ? 1.32 : band === 1 ? 1.14 : 1.0;
           const duneMul = vegPolicy?.profile === 'coastal_dunes' ? 0.68 : 1.0;
@@ -1123,7 +1155,10 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
       ? 0
       : vegPolicy?.fernMax ?? (vegProfile === 'park' ? 240 : 140);
   if (fernMax > 0) {
-    const fernStep = Math.max(4, Math.floor(sampleCount / 280));
+    const fernStep =
+      totalLength > 7500
+        ? Math.max(4, Math.floor(sampleCount / Math.max(120, Math.round(fernMax * 1.15))))
+        : Math.max(4, Math.floor(sampleCount / 280));
     for (let i = 0; i < sampleCount && ferns.length < fernMax; i += fernStep) {
       const s = samples[i];
       const side = rand() < 0.5 ? 1 : -1;
@@ -1163,7 +1198,10 @@ export function computeTrackPropsLayout(trackSurface, biome, trackData = null, r
       ? 'rock_moss_set_01'
       : 'namaqualand_boulder_02';
   if (rockMax > 0) {
-    const rockStep = Math.max(8, Math.floor(sampleCount / 110));
+    const rockStep =
+      totalLength > 7500
+        ? Math.max(8, Math.floor(sampleCount / Math.max(60, Math.round(rockMax * 1.25))))
+        : Math.max(8, Math.floor(sampleCount / 110));
     for (let i = 0; i < sampleCount && rocks.length < rockMax; i += rockStep) {
       const s = samples[i];
       const side = rand() < 0.5 ? 1 : -1;

@@ -3,6 +3,7 @@
  */
 import * as THREE from 'three';
 import { CAR_PHYSICS_CONFIG, TIRE_COMPOUNDS } from '../config/constants.js';
+import { getVehiclePhysicsProfile } from '../config/vehiclePhysicsProfiles.js';
 import { clamp } from '../utils/math.js';
 
 const TIRE_TREAD_TEXTURE_SET_CACHE = new Map();
@@ -475,17 +476,22 @@ export function createCockpitSteeringOverlay(displayMetrics = null) {
   const lcdSize = displayMetrics?.lcdSize || [0.095, 0.055];
   const lcdPitch = Number.isFinite(displayMetrics?.lcdPitch) ? displayMetrics.lcdPitch : 0;
   const ledPos = displayMetrics?.ledPos || [0, 0.0755, -0.0228];
-  const ledSpan = clamp(Number(displayMetrics?.ledSpan) || 0.084, 0.072, 0.098);
+  const ledSpan = clamp(Number(displayMetrics?.ledSpan) || 0.084, 0.064, 0.145);
   const needsBackplate = Boolean(displayMetrics?.needsBackplate);
+  const hideLeds = Boolean(displayMetrics?.hideLeds);
+  const isCompactStrip = displayMetrics?.layout === 'compact_strip';
+  const isDashMount = displayMetrics?.mount === 'dash';
 
-  // 1. Schermo LCD live allineato esattamente al pannello display del volante della scuderia
+  // 1. Schermo LCD live allineato esattamente al pannello display del volante o del cruscotto
+  const canvasW = 512;
+  const canvasH = isCompactStrip ? 128 : 256;
   let lcdCanvas = null;
   let lcdCtx = null;
   let lcdTex = null;
   if (typeof document !== 'undefined') {
     lcdCanvas = document.createElement('canvas');
-    lcdCanvas.width = 512;
-    lcdCanvas.height = 256;
+    lcdCanvas.width = canvasW;
+    lcdCanvas.height = canvasH;
     lcdCtx = lcdCanvas.getContext('2d');
     if (lcdCtx) {
       lcdTex = new THREE.CanvasTexture(lcdCanvas);
@@ -494,7 +500,32 @@ export function createCockpitSteeringOverlay(displayMetrics = null) {
     }
   }
 
-  if (needsBackplate) {
+  // Gruppo locale per schermo + eventuale custodia racing 3D (orientato insieme con lcdPitch)
+  const screenPivot = new THREE.Group();
+  screenPivot.name = isDashMount ? 'DashDisplayHousingPivot' : 'WheelLcdPivot';
+  screenPivot.position.set(lcdPos[0], lcdPos[1], lcdPos[2]);
+  screenPivot.rotation.set(lcdPitch, 0, 0);
+  group.add(screenPivot);
+
+  if (isDashMount) {
+    // Custodia racing motorsport 3D (stile Bosch DDU / Cosworth / MoTeC) in carbonio opaco
+    const housingW = lcdSize[0] + 0.014;
+    const housingH = lcdSize[1] + (hideLeds ? 0.012 : 0.022);
+    const housingD = 0.010;
+    const housingMat = new THREE.MeshStandardMaterial({
+      color: 0x0b0e14,
+      roughness: 0.58,
+      metalness: 0.22,
+      envMapIntensity: 0.35,
+    });
+    const housingMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(housingW, housingH, housingD),
+      housingMat
+    );
+    housingMesh.name = 'DashDisplayHousing';
+    housingMesh.position.set(0, hideLeds ? 0 : 0.004, housingD * 0.5 + 0.0012);
+    screenPivot.add(housingMesh);
+  } else if (needsBackplate) {
     const bezelMat = new THREE.MeshStandardMaterial({
       color: 0x090c12,
       roughness: 0.72,
@@ -506,9 +537,9 @@ export function createCockpitSteeringOverlay(displayMetrics = null) {
       bezelMat
     );
     bezelMesh.name = 'F1CockpitLcdBezel';
-    bezelMesh.position.set(lcdPos[0], lcdPos[1], lcdPos[2] + 0.0008);
-    bezelMesh.rotation.set(lcdPitch, Math.PI, 0);
-    group.add(bezelMesh);
+    bezelMesh.position.set(0, 0, 0.0008);
+    bezelMesh.rotation.set(0, Math.PI, 0);
+    screenPivot.add(bezelMesh);
   }
 
   const lcdMat = new THREE.MeshBasicMaterial({
@@ -518,41 +549,55 @@ export function createCockpitSteeringOverlay(displayMetrics = null) {
   });
   const lcdMesh = new THREE.Mesh(new THREE.PlaneGeometry(lcdSize[0], lcdSize[1]), lcdMat);
   lcdMesh.name = 'F1CockpitLcdScreen';
-  lcdMesh.position.set(lcdPos[0], lcdPos[1], lcdPos[2]);
-  lcdMesh.rotation.set(lcdPitch, Math.PI, 0);
-  group.add(lcdMesh);
+  lcdMesh.position.set(0, 0, 0);
+  lcdMesh.rotation.set(0, Math.PI, 0);
+  screenPivot.add(lcdMesh);
 
   // 2. Barra 15 LED shift-light sopra lo schermo LCD (5 verdi, 5 rossi, 5 blu/viola)
   const ledMats = [];
-  const ledStep = ledSpan / 14;
-  const ledStartX = ledPos[0] - ledSpan * 0.5;
-  const ledGeo = new THREE.BoxGeometry(Math.min(0.0046, ledStep * 0.76), 0.0042, 0.003);
-  for (let i = 0; i < 15; i++) {
-    const mat = new THREE.MeshBasicMaterial({ color: 0x1e293b, toneMapped: false });
-    const led = new THREE.Mesh(ledGeo, mat);
-    led.position.set(ledStartX + i * ledStep, ledPos[1], ledPos[2]);
-    group.add(led);
-    ledMats.push(mat);
+  if (!hideLeds) {
+    const ledStep = ledSpan / 14;
+    const ledGeo = new THREE.BoxGeometry(Math.min(0.0046, ledStep * 0.76), 0.0040, 0.003);
+    if (isDashMount) {
+      const ledStartX = -ledSpan * 0.5;
+      const localLedY = lcdSize[1] * 0.5 + 0.0062;
+      for (let i = 0; i < 15; i++) {
+        const mat = new THREE.MeshBasicMaterial({ color: 0x1e293b, toneMapped: false });
+        const led = new THREE.Mesh(ledGeo, mat);
+        led.position.set(ledStartX + i * ledStep, localLedY, -0.0004);
+        screenPivot.add(led);
+        ledMats.push(mat);
+      }
+    } else {
+      const ledStartX = ledPos[0] - ledSpan * 0.5;
+      for (let i = 0; i < 15; i++) {
+        const mat = new THREE.MeshBasicMaterial({ color: 0x1e293b, toneMapped: false });
+        const led = new THREE.Mesh(ledGeo, mat);
+        led.position.set(ledStartX + i * ledStep, ledPos[1], ledPos[2]);
+        group.add(led);
+        ledMats.push(mat);
+      }
+    }
   }
 
-  // 3. Estensione piantone sterzo in carbonio nero in Prima persona (i guanti/braccia sono in DriverModel3D)
+  // 3. Estensione piantone sterzo in carbonio nero in Prima persona (solo per montaggio su volante F1)
   const handsGroup = new THREE.Group();
   handsGroup.name = 'F1CockpitSteeringColumnExtension';
-  const columnMat = new THREE.MeshStandardMaterial({
-    color: 0x0b0d12,
-    roughness: 0.90,
-    metalness: 0.06,
-    envMapIntensity: 0.25,
-  });
-
-  // Estensione piantone sterzo in carbonio nero (copre lo spazio verso il cruscotto quando il volante è ravvicinato in cockpit)
-  const columnMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.018, 0.022, 0.17, 12),
-    columnMat
-  );
-  columnMesh.rotation.x = Math.PI / 2;
-  columnMesh.position.set(0, 0.0, 0.105);
-  handsGroup.add(columnMesh);
+  if (!isDashMount) {
+    const columnMat = new THREE.MeshStandardMaterial({
+      color: 0x0b0d12,
+      roughness: 0.90,
+      metalness: 0.06,
+      envMapIntensity: 0.25,
+    });
+    const columnMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.018, 0.022, 0.17, 12),
+      columnMat
+    );
+    columnMesh.rotation.x = Math.PI / 2;
+    columnMesh.position.set(0, 0.0, 0.105);
+    handsGroup.add(columnMesh);
+  }
   handsGroup.visible = false;
   group.add(handsGroup);
 
@@ -567,13 +612,16 @@ export function createCockpitSteeringOverlay(displayMetrics = null) {
   };
 
   const updateTelemetry = (carState, clockSec = 0) => {
-    // 1. LED di cambiata RPM sempre reattivi a 60 FPS
-    const rpm = carState?.rpm ?? CAR_PHYSICS_CONFIG.idleRpm;
-    const maxRpm = CAR_PHYSICS_CONFIG.maxRpm || 15000;
-    const rpmNorm = clamp((rpm - 6500) / Math.max(1, maxRpm - 6500), 0, 1);
+    // 1. LED di cambiata RPM sempre reattivi a 60 FPS (scalati sul profilo fisico reale della vettura)
+    const profile = carState ? getVehiclePhysicsProfile(carState) : null;
+    const idleRpm = profile?.car?.idleRpm ?? CAR_PHYSICS_CONFIG.idleRpm;
+    const maxRpm = profile?.car?.maxRpm ?? CAR_PHYSICS_CONFIG.maxRpm ?? 15000;
+    const ledStartRpm = idleRpm + (maxRpm - idleRpm) * 0.38;
+    const rpm = carState?.rpm ?? idleRpm;
+    const rpmNorm = clamp((rpm - ledStartRpm) / Math.max(1, maxRpm - ledStartRpm), 0, 1);
     const litCount = Math.round(rpmNorm * 15);
     const flashShift = rpmNorm >= 0.94 && Math.floor(clockSec * 18) % 2 === 0;
-    for (let i = 0; i < 15; i++) {
+    for (let i = 0; i < ledMats.length; i++) {
       const mat = ledMats[i];
       if (flashShift) {
         mat.color.setRGB(1.45, 0.45, 1.85);
@@ -593,21 +641,85 @@ export function createCockpitSteeringOverlay(displayMetrics = null) {
     lastDrawnGear = curGearLabel;
 
     const ctx = lcdCtx;
-    const w = 512;
-    const h = 256;
+    const w = canvasW;
+    const h = canvasH;
 
-    // Sfondo OLED nero profondo F1
+    if (isCompactStrip) {
+      // Layout compatto LCD (Renault R25): VELOCITÀ KM/H IN PRIMO PIANO al centro + marcia compatta a sinistra + RPM a destra
+      const speedKmh = Math.round(Math.hypot(carState?.vx ?? 0, carState?.vz ?? 0) * 3.6);
+      const gear = String(carState?.gearLabel || 'N');
+      const rpmVal = Math.max(0, Math.round(rpm));
+
+      ctx.fillStyle = '#07140d';
+      ctx.fillRect(0, 0, w, h);
+
+      // Cornice LCD smeraldo scuro
+      ctx.strokeStyle = '#22c55e';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(3, 3, w - 6, h - 6);
+
+      // Sinistra: Box Marcia compatto
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.16)';
+      ctx.fillRect(16, 16, 76, 96);
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(16, 16, 76, 96);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#86efac';
+      ctx.font = '800 15px "Consolas", monospace';
+      ctx.fillText('GEAR', 54, 34);
+      ctx.fillStyle = gear === 'R' ? '#f87171' : '#ecfdf5';
+      ctx.font = '900 60px "Segoe UI", Arial, sans-serif';
+      ctx.fillText(gear, 54, 96);
+
+      // Centro (PRIMO PIANO): Velocità KM/H gigante
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#4ade80';
+      ctx.font = '900 84px "Consolas", monospace';
+      ctx.fillText(String(speedKmh), 212, 86);
+      ctx.fillStyle = '#86efac';
+      ctx.font = '800 20px "Consolas", monospace';
+      ctx.fillText('KM/H', 212, 114);
+
+      // Destra: RPM numerico + barra RPM segmentata
+      ctx.textAlign = 'right';
+      ctx.fillStyle = rpmNorm > 0.90 ? '#f87171' : '#a7f3d0';
+      ctx.font = '800 30px "Consolas", monospace';
+      ctx.fillText(`${rpmVal} RPM`, w - 18, 50);
+
+      const barX = 326;
+      const barY = 68;
+      const barW = w - barX - 18;
+      const barH = 40;
+      const segs = 12;
+      const gap = 4;
+      const segW = (barW - gap * (segs - 1)) / segs;
+      const activeSegs = Math.round(clamp(rpm / Math.max(1, maxRpm), 0.05, 1) * segs);
+      for (let i = 0; i < segs; i++) {
+        if (i < activeSegs) {
+          ctx.fillStyle = i >= 10 ? '#ef4444' : i >= 7 ? '#facc15' : '#22c55e';
+        } else {
+          ctx.fillStyle = '#0f2619';
+        }
+        ctx.fillRect(barX + i * (segW + gap), barY, segW, barH);
+      }
+
+      lcdTex.needsUpdate = true;
+      return;
+    }
+
+    // Sfondo OLED nero profondo motorsport
     ctx.fillStyle = '#06090f';
     ctx.fillRect(0, 0, w, h);
 
-    // Cornice sottile e griglia telemetrica stile F1 23/26
+    // Cornice sottile e griglia telemetrica
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
     ctx.lineWidth = 2;
     ctx.strokeRect(4, 4, w - 8, h - 8);
     ctx.beginPath();
     ctx.moveTo(4, 62); ctx.lineTo(w - 4, 62);
-    ctx.moveTo(156, 4); ctx.lineTo(156, 188);
-    ctx.moveTo(356, 4); ctx.lineTo(356, 188);
+    ctx.moveTo(140, 4); ctx.lineTo(140, 188);
+    ctx.moveTo(372, 4); ctx.lineTo(372, 188);
     ctx.moveTo(4, 188); ctx.lineTo(w - 4, 188);
     ctx.stroke();
 
@@ -624,14 +736,14 @@ export function createCockpitSteeringOverlay(displayMetrics = null) {
       rr: aero.tireTempC ?? 90,
     };
 
-    // TOP LEFT: Velocità / Carico Aero
+    // TOP LEFT: Marcia compatta (in secondo piano rispetto alla velocità)
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '900 28px "Consolas", monospace';
-    ctx.fillText(`${speedKmh}`, 80, 34);
+    ctx.fillStyle = gear === 'R' ? '#f87171' : '#f8fafc';
+    ctx.font = '900 32px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(gear, 72, 36);
     ctx.fillStyle = '#94a3b8';
-    ctx.font = '700 13px sans-serif';
-    ctx.fillText('KM/H', 80, 52);
+    ctx.font = '700 12px sans-serif';
+    ctx.fillText('MARCIA', 72, 54);
 
     // TOP CENTER: Tempo Giro & Delta live
     ctx.fillStyle = '#ffffff';
@@ -654,18 +766,21 @@ export function createCockpitSteeringOverlay(displayMetrics = null) {
     // TOP RIGHT: Posizione & Mescola
     ctx.fillStyle = '#38bdf8';
     ctx.font = '900 24px "Consolas", monospace';
-    ctx.fillText(`P${carState?.racePosition ?? 1}`, 412, 34);
+    ctx.fillText(`P${carState?.racePosition ?? 1}`, 416, 34);
     ctx.fillStyle = compSpec.colorHex;
     ctx.font = '900 22px sans-serif';
-    ctx.fillText(comp, 474, 34);
+    ctx.fillText(comp, 476, 34);
     ctx.fillStyle = '#94a3b8';
     ctx.font = '700 13px "Consolas", monospace';
-    ctx.fillText(`TYRE ${Math.round((aero.tireHealth ?? 1) * 100)}%`, 434, 54);
+    ctx.fillText(`TYRE ${Math.round((aero.tireHealth ?? 1) * 100)}%`, 442, 54);
 
-    // CENTER: MARCIA GIGANTE (stile F1 23)
-    ctx.fillStyle = gear === 'R' ? '#f87171' : '#ffffff';
-    ctx.font = '900 108px "Segoe UI", Arial, sans-serif';
-    ctx.fillText(gear, 256, 158);
+    // CENTER (PRIMO PIANO): VELOCITÀ GIGANTE IN KM/H
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 98px "Consolas", monospace';
+    ctx.fillText(`${speedKmh}`, 256, 150);
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = '800 18px "Consolas", monospace';
+    ctx.fillText('KM/H', 256, 178);
 
     // LEFT & RIGHT: 4 Temperature gomme (FL/RL a sinistra, FR/RR a destra)
     const drawCornerTemp = (label, tempVal, x, y) => {
@@ -682,14 +797,22 @@ export function createCockpitSteeringOverlay(displayMetrics = null) {
       ctx.font = '800 22px "Consolas", monospace';
       ctx.fillText(`${tc}°C`, x, y + 20);
     };
-    drawCornerTemp('FL', wt.fl, 80, 96);
-    drawCornerTemp('RL', wt.rl, 80, 154);
-    drawCornerTemp('FR', wt.fr, 434, 96);
-    drawCornerTemp('RR', wt.rr, 434, 154);
+    drawCornerTemp('FL', wt.fl, 72, 96);
+    drawCornerTemp('RL', wt.rl, 72, 154);
+    drawCornerTemp('FR', wt.fr, 442, 96);
+    drawCornerTemp('RR', wt.rr, 442, 154);
 
-    // BOTTOM STATUS BAR (stile barra arancio/verde "SORPASSO" F1 23 + alert FIA Track Limits)
+    // BOTTOM STATUS BAR (adattata per classe: F1 / WEC / GT3 / Classic + alert FIA Track Limits)
+    const classId = profile?.id || 'f1_modern';
     let barBg = '#16a34a';
-    let barTxt = 'GRIP OK • ERS ATTIVO';
+    let barTxt =
+      classId === 'gt3'
+        ? 'GT3 • ABS / TC OK'
+        : classId === 'wec_hypercar'
+          ? 'WEC • HYPERCAR OK'
+          : classId === 'f1_classic' || classId === 'wec_classic'
+            ? 'CLASSIC • GRIP OK'
+            : 'GRIP OK • ERS ATTIVO';
     if (carState?.pitLimiterActive) {
       barBg = '#2563eb';
       barTxt = `PIT LIMITER ${carState.pitLimitKmh || 80} KM/H`;
@@ -710,12 +833,18 @@ export function createCockpitSteeringOverlay(displayMetrics = null) {
     } else if (aero.wheelLockup) {
       barBg = '#dc2626';
       barTxt = 'BLOCCAGGIO RUOTE!';
+    } else if (aero.absActive) {
+      barBg = '#0284c7';
+      barTxt = 'ABS ATTIVO • FRENATA';
+    } else if (carState?.tcActive) {
+      barBg = '#ca8a04';
+      barTxt = 'TC ATTIVO • TRAZIONE';
     } else if (carState?.pitStopRequested) {
       barBg = '#059669';
       barTxt = `BOX PRENOTATO • NEXT [${carState.nextPitCompound || 'M'}]`;
     } else if (speedKmh >= 265 && (carState?.throttleInput ?? 0) > 0.8) {
       barBg = '#ea580c';
-      barTxt = 'SORPASSO • DEPLOY';
+      barTxt = classId === 'f1_modern' ? 'SORPASSO • DEPLOY' : 'FULL THROTTLE';
     } else if (aero.highSpeedBraking) {
       barBg = '#d97706';
       barTxt = 'STACCATA AL LIMITE';
@@ -727,7 +856,7 @@ export function createCockpitSteeringOverlay(displayMetrics = null) {
     ctx.font = '900 18px "Segoe UI", Arial, sans-serif';
     ctx.fillText(barTxt, 256, 219);
 
-    // Sottile barra progresso RPM / batteria in fondo
+    // Sottile barra progresso RPM in fondo
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(14, 234, w - 28, 12);
     ctx.fillStyle = rpmNorm > 0.85 ? '#ef4444' : '#22c55e';

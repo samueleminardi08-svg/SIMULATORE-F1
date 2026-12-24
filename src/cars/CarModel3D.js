@@ -32,6 +32,7 @@ import {
 } from './CarLiveryAndNumbers.js';
 import { createCockpitDriverAssembly } from './DriverModel3D.js';
 import {
+  getCategoryModelSpecs,
   getDefaultModelForTeam,
   getTemplateKeyForTeamAndVariant,
   isClassicTemplateKey,
@@ -41,6 +42,7 @@ import {
   saveTeamModelVariant,
   TEMPLATE_TO_DRIVER_TEAM_ID,
 } from '../config/classic_cars_data.js';
+import { getVehiclePhysicsProfile } from '../config/vehiclePhysicsProfiles.js';
 import {
   getTireTreadTextureSet,
   getTireTreadTexture,
@@ -486,6 +488,14 @@ function isIgnoredExtraMesh(matName, nodeName = '', teamId = '') {
   if (teamId === 'ferrari_f60' && /^fer04_body_hi/.test(n)) {
     return true;
   }
+  // Ferrari SF71H GLB includes a low-res duplicate cockpit/steering wheel (`Cockpit_LR.001`) behind the high-res wheel
+  if (teamId === 'ferrari_sf71h' && /^cockpit_lr/i.test(m)) {
+    return true;
+  }
+  // Ferrari 296 GT3 GLB includes baked-in static white/grey driver hands & forearms (`Object_104`, `mat_215`)
+  if (teamId === 'ferrari_296_gt3' && /^mat_215$/i.test(m)) {
+    return true;
+  }
   // Ferrari 499P GLB includes low-poly duplicate interior LOD nodes (Object_502..577) overlapping high-poly cockpit
   if (teamId === 'ferrari_499p') {
     const numMatch = n.match(/^object_(\d+)$/);
@@ -517,12 +527,17 @@ const RB16B_TIRE_MATERIALS = new Set([
 const NON_F1_TARGET_LENGTHS_M = Object.freeze({
   alfa_romeo_t33_2: 4.35,
   bugatti_eb110_lm: 4.49,
-  pagani_zonda_cinque: 4.43,
-  alfa_romeo_4c: 4.00,
-  alfa_romeo_giulia_gtam: 4.64,
   bmw_m3_touring_24h: 4.80,
   lamborghini_huracan_gt3: 4.56,
   mercedes_amg_gt3: 4.65,
+  mazda_787b_1991: 4.78,
+  peugeot_9x8_evo_2024: 5.00,
+  cadillac_v_series_r_2023: 5.10,
+  ferrari_296_gt3: 4.56,
+  porsche_992_gt3_r_2024: 4.62,
+  bmw_m4_gt3_2022: 5.02,
+  audi_r8_lms_gt3_2019: 4.57,
+  mclaren_720s_gt3_2020: 4.66,
 });
 
 const BUGATTI_WHEEL_SPIN_MATS = new Set([
@@ -543,11 +558,39 @@ function isWheelSpinRole(matName, nodeName = '', teamId = '') {
   if (teamId === 'bugatti_eb110_lm' && BUGATTI_WHEEL_SPIN_MATS.has(m)) {
     return true;
   }
-  // Alfa Romeo Giulia GTAm: wheel hubs spin, calipers/disks stay in brake group
-  if (teamId === 'alfa_romeo_giulia_gtam') {
-    if (/(sm_brake_|sm_disk_)/.test(n)) return false;
-    if (m.includes('wheel1a') || /sm_hub_/.test(n)) return true;
-    return false;
+  // New Sketchfab F1/WEC/GT3 wheel rules
+  if (teamId === 'ferrari_312t_1976') {
+    return /^(tire|rim)[13]mtl$/.test(m);
+  }
+  if (teamId === 'ferrari_f2004') {
+    return /^(treadlrtread|sidelrside|rimlfsub)/.test(m);
+  }
+  if (teamId === 'lotus_72d_1972') {
+    return m.startsWith('rims__') || m.startsWith('tyres__');
+  }
+  if (teamId === 'mclaren_mp423_2008') {
+    return m.startsWith('tread') || m.startsWith('rim_blur');
+  }
+  if (teamId === 'mazda_787b_1991') {
+    return m === 'tire' || m.startsWith('rims') || m === 'rim_buxiugang';
+  }
+  if (teamId === 'peugeot_9x8_evo_2024') {
+    return m === 'ext_tires' || m.startsWith('ext_rim');
+  }
+  if (teamId === 'cadillac_v_series_r_2023') {
+    return m === 'ext_tyres' || m.startsWith('ext_rim');
+  }
+  if (teamId === 'porsche_992_gt3_r_2024') {
+    return m.startsWith('mi_tyre_flex') || m.startsWith('ext_rim');
+  }
+  if (teamId === 'mclaren_720s_gt3_2020') {
+    return m === 'tyre' || m === 'ext_rim' || m === 'rim_blurred' || m === 'rim_0';
+  }
+  if (teamId === 'bmw_m4_gt3_2022' || teamId === 'audi_r8_lms_gt3_2019') {
+    return m.includes('wheel1a_3d') && !/caliper|calliper|disc|brake/.test(m);
+  }
+  if (teamId === 'ferrari_296_gt3') {
+    return m === 'mat_36' || m === 'mat_75';
   }
   // Exclude Renault R25 carbon steering wheel (`RENAULTWHEELCARBON`), Ferrari F60 steering wheel (`fer_wheel`, `FERWHEEL`),
   // road/GT3 steering wheels, and stationary aero wheel covers (`fer_cov_*`)
@@ -623,7 +666,12 @@ function isWheelBrakeRole(matName, nodeName = '') {
 function isNonSteeringCockpitRole(matName, nodeName = '') {
   const m = String(matName || '').toLowerCase();
   const n = String(nodeName || '').toLowerCase();
-  if (/(glass|windscreen|visor|cinture|harness|seatbelt)/.test(m) || /(windscreen|glass|cinture|belt)/.test(n)) {
+  if (
+    (/(glass|windscreen|visor|cinture|harness|seatbelt)/.test(m) &&
+      !/(steer_glass|display_glass)/.test(m)) ||
+    (/(windscreen|glass|cinture|belt)/.test(n) &&
+      !/(steer_glass|display_glass)/.test(n))
+  ) {
     return true;
   }
   // Il cromo puro dell'abitacolo/cinture (`chrome`, `chrome.002`) non fa parte del volante (il cromo volante è `*_sw_chrome`)
@@ -633,8 +681,9 @@ function isNonSteeringCockpitRole(matName, nodeName = '') {
   return false;
 }
 
-function isSteeringLcdMaterialRole(matName) {
+function isSteeringLcdMaterialRole(matName, teamId = '') {
   const m = String(matName || '').toLowerCase();
+  if (teamId === 'renault_r25' && m === 'material') return true;
   return /(^|_)lcd($|_|\.)|^lcd_|^display$/.test(m);
 }
 
@@ -658,16 +707,10 @@ function isSteeringWheelRole(matName, nodeName = '', teamId = '') {
     return m === 'steer_alcantara' || m === 'int_steer' || m === 'int_steer_carbon';
   }
   if (teamId === 'bmw_m3_touring_24h') {
-    return m === 'int_steer_carbon_forged' || m === 'int_steer' || m === 'lcdsteer' || /^led_steer_/.test(n);
+    return m === 'int_steer_carbon_forged' || m === 'int_steer' || m === 'lcdsteer' || /^led_steer_/.test(m) || /^led_steer_/.test(n);
   }
   if (teamId === 'mercedes_amg_gt3') {
     return m === 'mi_mercedes_amg_gt3_evo_steering_wheel_inst' || m === 'mi_carbon_fiber_tile_tow_normalmap_steering_wheel';
-  }
-  if (teamId === 'alfa_romeo_4c') {
-    return /steering_wheel/.test(n);
-  }
-  if (teamId === 'alfa_romeo_giulia_gtam') {
-    return /anc_steeringwheel_/.test(n);
   }
   if (teamId === 'bugatti_eb110_lm') {
     return n === 'object_178' || n === 'object_176';
@@ -675,15 +718,55 @@ function isSteeringWheelRole(matName, nodeName = '', teamId = '') {
   if (teamId === 'alfa_romeo_t33_2') {
     return m === 'int_steer_badge.003';
   }
-  if (teamId === 'pagani_zonda_cinque') {
+  // New Sketchfab F1/WEC/GT3 steering wheel rules
+  if (teamId === 'ferrari_f2004') {
+    return /^meshpart(64|67|68|70)mtl\.001$/.test(m);
+  }
+  if (teamId === 'ferrari_296_gt3') {
+    return m === 'mat_225';
+  }
+  if (teamId === 'lotus_72d_1972') {
+    return /geo_steer/.test(n) && !/circle_003|cylinder_020/.test(n);
+  }
+  if (teamId === 'mclaren_mp423_2008') {
+    return (/steer_hr|mcl22_swheel/.test(n) || m.startsWith('steeringwheel') || m === 'steer_carbon') && !/mp423_body/.test(n);
+  }
+  if (teamId === 'mclaren_mp44_1988') {
+    return (/steer_hr|^steer_/.test(n)) && !/susp_steer|arm_steer|center_steer/.test(n);
+  }
+  if (teamId === 'mazda_787b_1991') {
+    return (/steer_hr|steeringwheel/.test(n) && !/_lr/.test(n)) || m === 'steerrim' || m === 'steeringseam';
+  }
+  if (teamId === 'cadillac_v_series_r_2023') {
+    return (
+      /steer_hr|steer_decals|steer_buttons|steer_glass|steer_carbon|steer_color|display_glass|ledpit|rpmled/.test(n) ||
+      /^(steer_decals|steer_button|steer_display|steer_carbon|steer_color|display_glass|ledgreen|ledyellow|ledred)$/.test(m)
+    );
+  }
+  if (teamId === 'peugeot_9x8_evo_2024') {
+    // Captured strictly via the STEER_HR hierarchy check (`inSteerHr`) so fixed dashboard
+    // `DISPLAY2_glass` (`INT_GLASS_STEER`) and duplicate `STEER_LR` never leak into the wheel.
     return false;
+  }
+  if (teamId === 'porsche_992_gt3_r_2024') {
+    return /steer_hr/.test(n) || /^(int_steer|steer_plastic)/.test(m);
+  }
+  if (teamId === 'mclaren_720s_gt3_2020') {
+    return /steer_hr|int_steer|int_shifter/.test(n) || /^int_steer/.test(m);
   }
   // Ferrari 499P dashboard displays/shift-lights are fixed to the chassis, NOT the steering wheel
   if (teamId === 'ferrari_499p' && /^(display2|shift_lights|display_transparente)/.test(m)) {
     return false;
   }
-  // Renault R25 Alcantara steering rim + LCD strip
-  if (teamId === 'renault_r25' && (m === 'alc.002' || m === 'renaultwheelcarbon')) {
+  // Ferrari F2001 dedicated steering wheel LEDs & carbon paddle backing plate
+  if (teamId === 'ferrari_f2001' && (m === 'int_leds.001' || m === 'int_carbon1mult250.001' || m === 'steer_glass.001')) {
+    return true;
+  }
+  // Renault R25 Alcantara steering rim & LCD strip (node `Object_13`, mesh `Object_9`, mat `material`)
+  if (
+    teamId === 'renault_r25' &&
+    (m === 'alc.002' || m === 'renaultwheelcarbon' || (m === 'material' && (n === 'object_13' || n === 'object_9')))
+  ) {
     return true;
   }
   // Red Bull RB16B steering wheel carbon body, LEDs, LCD & backing plate
@@ -750,11 +833,38 @@ function isWheelRefTireRole(matName, teamId = '') {
   if (teamId === 'mercedes_amg_gt3') {
     return m === 'mi_mercedes_amg_gt3_evo_tyre_inst';
   }
-  if (teamId === 'alfa_romeo_4c') {
-    return m === 'cvehicle_exterior_mm_tyre1';
+  if (teamId === 'ferrari_312t_1976') {
+    return m === 'tire1mtl' || m === 'tire3mtl';
   }
-  if (teamId === 'alfa_romeo_giulia_gtam') {
-    return m.includes('wheel1a');
+  if (teamId === 'ferrari_f2004') {
+    return m.startsWith('treadlrtread');
+  }
+  if (teamId === 'lotus_72d_1972') {
+    return m.startsWith('tyres__');
+  }
+  if (teamId === 'mclaren_mp423_2008') {
+    return m.startsWith('tread');
+  }
+  if (teamId === 'mazda_787b_1991') {
+    return m === 'tire';
+  }
+  if (teamId === 'peugeot_9x8_evo_2024') {
+    return m === 'ext_tires';
+  }
+  if (teamId === 'cadillac_v_series_r_2023') {
+    return m === 'ext_tyres';
+  }
+  if (teamId === 'porsche_992_gt3_r_2024') {
+    return m.startsWith('mi_tyre_flex');
+  }
+  if (teamId === 'mclaren_720s_gt3_2020') {
+    return m === 'tyre';
+  }
+  if (teamId === 'bmw_m4_gt3_2022' || teamId === 'audi_r8_lms_gt3_2019') {
+    return m.includes('wheel1a_3d');
+  }
+  if (teamId === 'ferrari_296_gt3') {
+    return m === 'mat_36';
   }
   return (
     m === 'treadbs' ||
@@ -1676,6 +1786,8 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
     bodyParts: [],
     steeringParts: [],
     steeringPivot: [...STEERING_PIVOT],
+    steeringColumnPitchRad: 0,
+    enableOledInCockpit: false,
     cockpitWheelPosition: [0, 0.670, 0.326],
     steeringGripMetrics: {
       gripHalfX: 0.1223,
@@ -1730,6 +1842,15 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
     lengthM: TARGET_F1_LENGTH_M,
   };
 
+  const hasNodeAncestor = (obj, rx) => {
+    let cur = obj;
+    while (cur) {
+      if (cur.name && rx.test(cur.name)) return true;
+      cur = cur.parent;
+    }
+    return false;
+  };
+
   gltfScene.traverse((child) => {
     if (!child.isMesh || !child.geometry) return;
 
@@ -1737,6 +1858,15 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
     const rawMatName = rawMat?.name || '';
     const nodeName = child.name || '';
     if (isIgnoredExtraMesh(rawMatName, nodeName, template.teamId)) return;
+    // Mazda 787B & Peugeot 9X8 Evo: remove duplicate low-res cockpit/steering meshes (and Mazda's center wiper,
+    // plus Peugeot's overlapping light-grey `STEEER_DISPLAY` slab behind `STEERWHEEL_GLASS` that can z-fight at 90° steer)
+    if (
+      (template.teamId === 'mazda_787b_1991' && hasNodeAncestor(child, /^(wiper|steer_lr|cockpit_lr)/i)) ||
+      (template.teamId === 'peugeot_9x8_evo_2024' &&
+        (hasNodeAncestor(child, /^(steer_lr|cockpit_lr)/i) || /^steeer_display/i.test(nodeName)))
+    ) {
+      return;
+    }
 
     const material = calibrateCarPbrMaterial(rawMat);
     if (!material) return;
@@ -1761,7 +1891,11 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
       fullCarBounds.union(geo.boundingBox);
     }
 
-    if (isWheelSpinRole(matName, nodeName, template.teamId) || norm.geometricWheelMeshes?.has(child)) {
+    const mp44Wheel =
+      template.teamId === 'mclaren_mp44_1988' &&
+      hasNodeAncestor(child, /^WHEEL_(LF|RF|LR|RR)/i) &&
+      !hasNodeAncestor(child, /(DISC|CALIPER)/i);
+    if (mp44Wheel || isWheelSpinRole(matName, nodeName, template.teamId) || norm.geometricWheelMeshes?.has(child)) {
       const quads = splitGeometryByWheelQuadrant(geo);
       geo.dispose();
       const canonicalWheelMat = isTireTreadRole(matName)
@@ -1797,11 +1931,22 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
       return;
     }
 
-    if (isSteeringWheelRole(matName, nodeName, template.teamId)) {
+    // Universal STEER_HR / GEO_Steer hierarchy capture: ensures ALL buttons, decals, LEDs, and paddles
+    // rotate together with the steering wheel on every car (old & new — e.g. Porsche 992 GT3 R, BMW M3 24H, Cadillac, Peugeot, McLaren, etc.)
+    const isExcludedColumnShaft =
+      (template.teamId === 'mclaren_mp44_1988' && /^light_glass_cover_45$/i.test(matName)) ||
+      (template.teamId === 'lotus_72d_1972' && /^dashboard_nonm__dashboard$/i.test(matName));
+    const inSteerHr =
+      !isExcludedColumnShaft &&
+      hasNodeAncestor(child, /^(steer_hr|geo_steer|steering_?wheel)/i) &&
+      !hasNodeAncestor(child, /(susp_steer|steer_lr)/i) &&
+      !/circle_003|cylinder_020/i.test(nodeName);
+    if (!isExcludedColumnShaft && (inSteerHr || isSteeringWheelRole(matName, nodeName, template.teamId))) {
       rawSteeringParts.push({
         geometry: geo,
         material,
         matName,
+        nodeName,
       });
       return;
     }
@@ -1819,6 +1964,14 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
       }
     }
 
+    // Hide windshield wipers and obstructing driver seat headrests strictly in First-Person Cockpit view
+    const isWiperPart =
+      hasNodeAncestor(child, /^(wiper|ext_wiper|geo_wiper)/i) ||
+      /^(wiper|ext_wiper|geo_wiper)/i.test(nodeName) ||
+      (template.teamId === 'ferrari_296_gt3' && /^mat_236$/i.test(matName));
+    const isCockpitSeatObstacle =
+      template.teamId === 'ferrari_296_gt3' && /^mat_74$/i.test(matName);
+
     geo.computeBoundingSphere();
     if (geo.boundingBox) {
       if (geo.boundingBox.min.z < template.rearLightZ) {
@@ -1833,6 +1986,7 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
       material,
       matName,
       castShadow,
+      hideInCockpitView: Boolean(isWiperPart || isCockpitSeatObstacle),
     });
   });
 
@@ -1871,15 +2025,29 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
     }
   }
 
-  // Extract authentic fused steering wheel sub-meshes on Alfa Romeo T33/2 and Pagani Zonda Cinque
-  if (template.teamId === 'alfa_romeo_t33_2' || template.teamId === 'pagani_zonda_cinque') {
-    const isT33 = template.teamId === 'alfa_romeo_t33_2';
-    const extractBox = isT33
-      ? new THREE.Box3(new THREE.Vector3(0.055, 0.385, 0.455), new THREE.Vector3(0.370, 0.690, 0.565))
-      : new THREE.Box3(new THREE.Vector3(0.135, 0.538, 0.455), new THREE.Vector3(0.495, 0.850, 0.576));
-    const matRx = isT33
-      ? /^(leather\.005|material_3\.003|metal\.001)$/i
-      : /^(mottled\.001|metal\.001|bump_stitching\.001)$/i;
+  // Extract authentic fused steering wheel sub-meshes on Alfa Romeo T33/2, Audi R8 LMS GT3, BMW M4 GT3, and Ferrari 312T
+  const FUSED_STEER_SPLIT_SPECS = {
+    alfa_romeo_t33_2: {
+      box: new THREE.Box3(new THREE.Vector3(0.055, 0.385, 0.455), new THREE.Vector3(0.370, 0.690, 0.565)),
+      matRx: /^(leather\.005|material_3\.003|metal\.001|chrome\.005|bump_stitching\.003)$/i,
+    },
+    audi_r8_lms_gt3_2019: {
+      box: new THREE.Box3(new THREE.Vector3(0.150, 0.520, 0.270), new THREE.Vector3(0.500, 0.840, 0.470)),
+      matRx: /^r?audi_r8lmsgt3_2019(interiora|carbon1)_material1$/i,
+    },
+    bmw_m4_gt3_2022: {
+      box: new THREE.Box3(new THREE.Vector3(0.155, 0.655, 0.000), new THREE.Vector3(0.465, 0.890, 0.110)),
+      matRx: /^bmw_m4gt3_2022(textured2a|coloured|interiora|badgea)_material$/i,
+    },
+    ferrari_312t_1976: {
+      box: new THREE.Box3(new THREE.Vector3(-0.135, 0.520, 0.295), new THREE.Vector3(0.165, 0.925, 0.445)),
+      matRx: /^(meshpart9mtl|meshpart8mtl\.001)$/i,
+    },
+  };
+  const fusedSpec = FUSED_STEER_SPLIT_SPECS[template.teamId];
+  if (fusedSpec) {
+    const extractBox = fusedSpec.box;
+    const matRx = fusedSpec.matRx;
     const keptBody = [];
     for (const part of template.bodyParts) {
       if (!matRx.test(part.matName || '')) {
@@ -1905,6 +2073,103 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
       part.geometry.dispose();
     }
     template.bodyParts = keptBody;
+  }
+
+  // Extract co-located steering wheel buttons, dials, decals, stickers & center hubs that share
+  // interior materials with the dashboard (fixes frozen wheel buttons on Lamborghini, Mercedes GT3,
+  // Ferrari 296 GT3, Porsche 992 GT3 R, F2004, SF71H, Bugatti, Mazda 787B, Alpine, Racing Bulls, etc.)
+  const OVERLAP_STEER_SPLIT_SPECS = {
+    lamborghini_huracan_gt3: {
+      matRx: /^(int_decals|int_electronics|int_mang2|int_metal_gray|int_plastic_gray|int_metal_gray_gray|int_chrome|int_led)$/i,
+      maxDepthZ: 0.095,
+    },
+    mercedes_amg_gt3: {
+      matRx: /^mi_mercedes_amg_gt3_evo_interior_(details|stickers)$/i,
+      maxDepthZ: 0.085,
+    },
+    ferrari_296_gt3: {
+      matRx: /^(mat_46|mat_224)$/i,
+      maxDepthZ: 0.130,
+    },
+    ferrari_f2001: {
+      matRx: /^(int_metal|fasteners|plastic|int_plastic|solid_black|chrome|int_emissive|metal_color_001|metal|f2002_black_001)(\.\d+)?$/i,
+      maxDepthZ: 0.085,
+    },
+    ferrari_f2004: {
+      matRx: /^meshpart(61|62|65|66)mtl\.001$/i,
+      maxDepthZ: 0.110,
+    },
+    ferrari_sf71h: {
+      matRx: /^int_steer_details_metal\.001$/i,
+      maxDepthZ: 0.095,
+    },
+    bugatti_eb110_lm: {
+      matRx: /^facia_alloy\.006_(0|1|26|62)$/i,
+      maxDepthZ: 0.105,
+    },
+    porsche_992_gt3_r_2024: {
+      matRx: /^(int_carbon_1|int_electronics_3|int_metal_parts)$/i,
+      maxDepthZ: 0.085,
+    },
+    mazda_787b_1991: {
+      matRx: /^interior_parts$/i,
+      maxDepthZ: 0.075,
+    },
+    mclaren_720s_gt3_2020: {
+      matRx: /^(int_decals|int_electronics|cockpit_lr)$/i,
+      maxDepthZ: 0.085,
+    },
+    alpine: {
+      matRx: /^(cockpit_buttons|procedural_brushed_chrome)$/i,
+      maxDepthZ: 0.080,
+    },
+    racing_bulls: {
+      matRx: /^material\.007$/i,
+      maxDepthZ: 0.080,
+    },
+  };
+  const overlapSpec = OVERLAP_STEER_SPLIT_SPECS[template.teamId];
+  if (overlapSpec && rawSteeringParts.length > 0) {
+    const swBounds = new THREE.Box3();
+    for (const part of rawSteeringParts) {
+      if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
+      if (part.geometry.boundingBox) swBounds.union(part.geometry.boundingBox);
+    }
+    if (!swBounds.isEmpty()) {
+      const splitBox = new THREE.Box3(
+        new THREE.Vector3(swBounds.min.x - 0.008, swBounds.min.y - 0.008, swBounds.min.z - 0.008),
+        new THREE.Vector3(
+          swBounds.max.x + 0.008,
+          swBounds.max.y + 0.008,
+          Math.min(swBounds.max.z + 0.006, swBounds.min.z + overlapSpec.maxDepthZ)
+        )
+      );
+      const keptBody = [];
+      for (const part of template.bodyParts) {
+        if (!overlapSpec.matRx.test(part.matName || '')) {
+          keptBody.push(part);
+          continue;
+        }
+        if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
+        if (!part.geometry.boundingBox || !splitBox.intersectsBox(part.geometry.boundingBox)) {
+          keptBody.push(part);
+          continue;
+        }
+        const { inside, outside } = splitGeometryByBox(part.geometry, splitBox);
+        if (inside) {
+          rawSteeringParts.push({
+            geometry: inside,
+            material: part.material,
+            matName: part.matName,
+          });
+        }
+        if (outside) {
+          keptBody.push({ ...part, geometry: outside });
+        }
+        part.geometry.dispose();
+      }
+      template.bodyParts = keptBody;
+    }
   }
 
   // Seconda passata di estrazione volante (esclude parabrezza/cinture/cromo abitacolo e
@@ -2078,10 +2343,96 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
     }
   }
 
+  // Alfa Romeo T33/2: hide merged windshield wiper blade triangles strictly in cockpit view
+  const COCKPIT_WIPER_SPLIT = {
+    alfa_romeo_t33_2: {
+      matRx: /^alfa_t33-2_interior_bl\.007$/i,
+      box: new THREE.Box3(new THREE.Vector3(-0.34, 0.56, 0.58), new THREE.Vector3(0.24, 0.98, 1.18)),
+    },
+  };
+  const wiperSplit = COCKPIT_WIPER_SPLIT[template.teamId];
+  if (wiperSplit) {
+    const updatedBody = [];
+    for (const part of template.bodyParts) {
+      if (!wiperSplit.matRx.test(part.matName || '') || !part.geometry.boundingBox || !wiperSplit.box.intersectsBox(part.geometry.boundingBox)) {
+        updatedBody.push(part);
+        continue;
+      }
+      const { inside, outside } = splitGeometryByBox(part.geometry, wiperSplit.box);
+      if (inside) {
+        updatedBody.push({ ...part, geometry: inside, hideInCockpitView: true });
+      }
+      if (outside) {
+        updatedBody.push({ ...part, geometry: outside });
+      }
+      part.geometry.dispose();
+    }
+    template.bodyParts = updatedBody;
+  }
+
   // Calcola ancoraggi camera (`cockpit`, `tcam`) e offset pilota (`driverRigOffset`) dalla geometria reale del GLB
   const computedAnchors = computeTemplateCockpitAndCameraAnchors(template);
   template.driverRigOffset = computedAnchors.driverRigOffset;
   template.cameraAnchors = computedAnchors.cameraAnchors;
+
+  // Fallback closed-cockpit & camera tuning for non-F1 models whose steering wheel is fused into the interior mesh
+  if (rawSteeringParts.length === 0 && isClassicTemplateKey(template.teamId)) {
+    const fallbackNonF1 = {
+      ferrari_296_gt3: {
+        closedCockpit: true,
+        hideHandsInCockpit: true,
+        dx: 0.0, dy: 1.46, dz: 0.42, lookDy: -0.14, tcamY: 1.84, tcamZ: -0.12,
+      },
+      bmw_m4_gt3_2022: {
+        closedCockpit: true,
+        dx: 0.32, dy: 0.96, dz: -0.31, lookDy: -0.23, tcamY: 1.52, tcamZ: -0.15,
+        steeringPivot: [0.32, 0.72, 0.24],
+        handCalibration: { scaleXY: 1.02, offsetX: 0, offsetY: 0.020, offsetZ: 0.004, pitchDeltaX: 0 },
+      },
+      audi_r8_lms_gt3_2019: {
+        closedCockpit: true,
+        dx: 0.31, dy: 0.90, dz: -0.14, lookDy: -0.17, tcamY: 1.46, tcamZ: -0.15,
+        steeringPivot: [0.31, 0.69, 0.25],
+        handCalibration: { scaleXY: 1.02, offsetX: 0, offsetY: 0.008, offsetZ: 0.004, pitchDeltaX: 0 },
+      },
+      ferrari_312t_1976: {
+        closedCockpit: false,
+        dx: 0.0, dy: 1.035, dz: 0.14, lookDy: -0.25, tcamY: 1.38, tcamZ: -0.22,
+        steeringPivot: [0, 0.78, 0.46],
+        handCalibration: { scaleXY: 0.94, offsetX: 0, offsetY: 0.032, offsetZ: 0.004, pitchDeltaX: 0 },
+      },
+    };
+    const fb = fallbackNonF1[template.teamId];
+    if (fb) {
+      template.isClosedCockpit = Boolean(fb.closedCockpit);
+      if (fb.hideHandsInCockpit) template.hideHandsInCockpit = true;
+      if (fb.handCalibration) template.handCalibration = fb.handCalibration;
+      if (fb.steeringPivot) {
+        template.steeringPivot = [...fb.steeringPivot];
+        template.cockpitWheelPosition = [...fb.steeringPivot];
+      }
+      template.cameraAnchors.cockpit = {
+        ...template.cameraAnchors.cockpit,
+        offsetX: fb.dx,
+        offsetY: fb.dy,
+        offsetZ: fb.dz,
+        lookY: fb.dy + fb.lookDy,
+        lookDist: 18.0,
+        fovMin: fb.closedCockpit ? 74 : 72,
+        fovMax: fb.closedCockpit ? 80 : 78,
+      };
+      template.cameraAnchors.tcam = {
+        ...template.cameraAnchors.tcam,
+        offsetX: 0,
+        offsetY: fb.tcamY,
+        offsetZ: fb.tcamZ,
+        lookY: fb.closedCockpit ? -2.45 : -4.00,
+        lookDist: 18.0,
+        fovMin: fb.closedCockpit ? 64 : 61,
+        fovMax: fb.closedCockpit ? 70 : 67,
+      };
+    }
+  }
 
   // Centratura volante sul pivot esatto normalizzato sul piano frontale del display (uniforme su tutti gli 11 team)
   if (rawSteeringParts.length > 0) {
@@ -2089,6 +2440,7 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
     if (!familyInfo.hasSf25Mat) {
       const swBox = new THREE.Box3();
       let rawLcdBox = null;
+      let hubCenterOverride = null;
       for (const part of rawSteeringParts) {
         if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
         if (!part.geometry.boundingBox) continue;
@@ -2096,10 +2448,21 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
         if (!rawLcdBox && isSteeringLcdMaterialRole(part.matName)) {
           rawLcdBox = part.geometry.boundingBox.clone();
         }
+        // True hub / emblem center override (fixes eccentric vertical/lateral rotation on asymmetric butterfly rims)
+        if (
+          (template.teamId === 'mercedes_amg_gt3' && /^mi_carbon_fiber_tile_tow_normalmap_steering_wheel$/i.test(part.matName)) ||
+          (template.teamId === 'bmw_m4_gt3_2022' && /^bmw_m4gt3_2022badgea_material$/i.test(part.matName))
+        ) {
+          hubCenterOverride = part.geometry.boundingBox.getCenter(new THREE.Vector3());
+        }
       }
       if (!swBox.isEmpty()) {
         const swCenter = new THREE.Vector3();
         swBox.getCenter(swCenter);
+        if (hubCenterOverride) {
+          swCenter.x = hubCenterOverride.x;
+          swCenter.y = hubCenterOverride.y;
+        }
         // Allinea il piano frontale (LCD o cornice frontale) a localZ = -0.0211 come la Ferrari SF-26
         const frontFaceZ = rawLcdBox
           ? (rawLcdBox.min.z + rawLcdBox.max.z) * 0.5
@@ -2108,9 +2471,79 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
       }
     }
     template.steeringPivot = pivot;
-    const localSwBox = new THREE.Box3();
+
+    // Translate to hub-centered local space first
     for (const part of rawSteeringParts) {
       part.geometry.translate(-pivot[0], -pivot[1], -pivot[2]);
+      part.geometry.computeBoundingBox();
+    }
+
+    // Measure true tilted steering column plane pitch (dz/dy) on outer rim vertices for classic/WEC/GT3 cars
+    // so tilted steering wheels rotate strictly in their own plane without off-axis wobbling!
+    let columnPitchRad = 0;
+    if (template.teamId === 'ferrari_296_gt3') {
+      // Measure true faceplate pitch strictly from front-facing normals of the wheel rim (`mat_225`)
+      // so turning the wheel stays dead-flat in its column plane instead of tilting backward.
+      let nx = 0, ny = 0, nz = 0, nNorm = 0;
+      for (const part of rawSteeringParts) {
+        if (!/^mat_225$/i.test(part.matName || '')) continue;
+        const normAttr = part.geometry.getAttribute('normal');
+        if (!normAttr) continue;
+        for (let i = 0; i < normAttr.count; i++) {
+          const vx = normAttr.getX(i);
+          const vy = normAttr.getY(i);
+          const vz = normAttr.getZ(i);
+          if (vz < -0.7) {
+            nx += vx;
+            ny += vy;
+            nz += vz;
+            nNorm++;
+          }
+        }
+      }
+      if (nNorm >= 24 && Math.abs(nz) > 1e-4) {
+        const measuredPitch = Math.atan2(ny, -nz);
+        if (Math.abs(measuredPitch) > 0.045 && Math.abs(measuredPitch) < 0.65) {
+          columnPitchRad = measuredPitch;
+        }
+      }
+    } else if (isClassicTemplateKey(template.teamId)) {
+      let sy = 0, sz = 0, syy = 0, syz = 0, nP = 0;
+      for (const part of rawSteeringParts) {
+        const pos = part.geometry.getAttribute('position');
+        if (!pos) continue;
+        const step = Math.max(1, Math.floor(pos.count / 450));
+        for (let i = 0; i < pos.count; i += step) {
+          const vx = pos.getX(i);
+          const vy = pos.getY(i);
+          const vz = pos.getZ(i);
+          if (Math.abs(vx) > 0.045 && vz < 0.065) {
+            sy += vy;
+            sz += vz;
+            syy += vy * vy;
+            syz += vy * vz;
+            nP++;
+          }
+        }
+      }
+      const denom = nP * syy - sy * sy;
+      if (nP >= 24 && denom > 1e-8) {
+        // Plane z = m * y + c: rotating by -atan(m) around +X flattens z' = y*sin(-a) + (m*y)*cos(-a) = 0,
+        // and applying steeringWheelGroup.rotation.x = +atan(m) restores the exact steering column tilt!
+        const rawSlope = (nP * syz - sy * sz) / denom;
+        const measuredPitch = Math.atan(rawSlope);
+        if (Math.abs(measuredPitch) > 0.045 && Math.abs(measuredPitch) < 0.65) {
+          columnPitchRad = measuredPitch;
+        }
+      }
+    }
+    template.steeringColumnPitchRad = columnPitchRad;
+
+    const localSwBox = new THREE.Box3();
+    for (const part of rawSteeringParts) {
+      if (columnPitchRad !== 0) {
+        part.geometry.rotateX(-columnPitchRad);
+      }
       part.geometry.computeBoundingBox();
       part.geometry.computeBoundingSphere();
       if (part.geometry.boundingBox) localSwBox.union(part.geometry.boundingBox);
@@ -2127,8 +2560,50 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
       needsBackplate: false,
     };
 
-    const lcdPart = template.steeringParts.find((p) => isSteeringLcdMaterialRole(p.matName));
-    if (lcdPart && lcdPart.geometry.boundingBox) {
+    const lcdPart = template.steeringParts.find((p) =>
+      isSteeringLcdMaterialRole(p.matName, template.teamId)
+    );
+    if (lcdPart && lcdPart.geometry.boundingBox && template.teamId === 'renault_r25') {
+      // Renault R25: striscia LCD compatta reale (~54 x 13.4 mm) bloccata dentro il volante rotante
+      const lb = lcdPart.geometry.boundingBox;
+      const lcdW = (lb.max.x - lb.min.x) + 0.0012;
+      const lcdH = (lb.max.y - lb.min.y) + 0.0012;
+      const lcdCx = (lb.min.x + lb.max.x) * 0.5;
+      const lcdCy = (lb.min.y + lb.max.y) * 0.5;
+      const lcdFrontZ = lb.min.z;
+
+      let lcdPitch = 0;
+      const nAttr = lcdPart.geometry.getAttribute('normal');
+      if (nAttr && nAttr.count > 0) {
+        const avgN = new THREE.Vector3();
+        for (let i = 0; i < nAttr.count; i++) {
+          avgN.x += nAttr.getX(i);
+          avgN.y += nAttr.getY(i);
+          avgN.z += nAttr.getZ(i);
+        }
+        if (avgN.lengthSq() > 1e-6) {
+          avgN.normalize();
+          if (avgN.z < -0.5) {
+            lcdPitch = Math.asin(clamp(avgN.y, -0.18, 0.18));
+          }
+        }
+      }
+
+      // Nasconde il rettangolo verde statico originale e lo sostituisce con lo schermo LCD live (tachimetro + marcia + RPM)
+      lcdPart.hideInCockpitOverlay = true;
+      template.enableOledInCockpit = true;
+
+      displayMetrics = {
+        lcdPos: [lcdCx, lcdCy, lcdFrontZ - 0.0012],
+        lcdSize: [lcdW, lcdH],
+        lcdPitch,
+        ledPos: [lcdCx, lcdCy + lcdH * 0.8, lcdFrontZ - 0.0012],
+        ledSpan: lcdW,
+        needsBackplate: false,
+        hideLeds: true,
+        layout: 'compact_strip',
+      };
+    } else if (lcdPart && lcdPart.geometry.boundingBox) {
       const lb = lcdPart.geometry.boundingBox;
       const lcdW = clamp((lb.max.x - lb.min.x) + 0.0022, 0.082, 0.108);
       const lcdH = clamp((lb.max.y - lb.min.y) + 0.0022, 0.048, 0.066);
@@ -2264,7 +2739,7 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
         renault_r25: {
           cockpit: { dx: 0, dy: 0.195, dz: -0.370, lookDy: -0.28, fovMin: 72, fovMax: 78 },
           tcam: { offsetX: 0, offsetY: 1.26, offsetZ: -0.26, lookY: -4.15, fovMin: 61, fovMax: 67 },
-          handCalibration: { scaleXY: 1.04, offsetX: 0, offsetY: -0.004, offsetZ: 0.004, pitchDeltaX: 0 },
+          handCalibration: { scaleXY: 1.04, offsetX: 0, offsetY: 0.032, offsetZ: 0.004, pitchDeltaX: 0 },
         },
         red_bull_rb16b: {
           cockpit: { dx: 0, dy: 0.195, dz: -0.370, lookDy: -0.29, fovMin: 72, fovMax: 78 },
@@ -2306,9 +2781,9 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
         },
         mercedes_amg_gt3: {
           closedCockpit: true,
-          cockpit: { dx: p[0], dy: 0.165, dz: -0.380, lookDy: -0.16, fovMin: 74, fovMax: 80 },
+          cockpit: { dx: p[0], dy: 0.215, dz: -0.385, lookDy: -0.26, fovMin: 74, fovMax: 80 },
           tcam: { offsetX: 0, offsetY: 1.46, offsetZ: -0.15, lookY: -2.40, fovMin: 64, fovMax: 70 },
-          handCalibration: { scaleXY: 1.00, offsetX: 0, offsetY: 0.004, offsetZ: 0.004, pitchDeltaX: 0 },
+          handCalibration: { scaleXY: 1.28, offsetX: 0, offsetY: -0.012, offsetZ: -0.006, pitchDeltaX: 0 },
         },
         bmw_m3_touring_24h: {
           closedCockpit: true,
@@ -2316,30 +2791,98 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
           tcam: { offsetX: 0, offsetY: 1.62, offsetZ: -0.15, lookY: -2.60, fovMin: 64, fovMax: 70 },
           handCalibration: { scaleXY: 1.00, offsetX: 0, offsetY: 0.004, offsetZ: 0.004, pitchDeltaX: 0 },
         },
-        alfa_romeo_giulia_gtam: {
-          closedCockpit: true,
-          cockpit: { dx: p[0], dy: 0.230, dz: -0.390, lookDy: -0.20, fovMin: 74, fovMax: 80 },
-          tcam: { offsetX: 0, offsetY: 1.60, offsetZ: -0.15, lookY: -2.60, fovMin: 64, fovMax: 70 },
-          handCalibration: { scaleXY: 1.24, offsetX: 0, offsetY: 0.012, offsetZ: 0.004, pitchDeltaX: 0 },
+        // --- 5 New F1 Classics ---
+        ferrari_f2004: {
+          cockpit: { dx: 0, dy: 0.185, dz: -0.350, lookDy: -0.26, fovMin: 72, fovMax: 78 },
+          tcam: { offsetX: 0, offsetY: 1.24, offsetZ: -0.26, lookY: -4.25, fovMin: 61, fovMax: 67 },
+          handCalibration: { scaleXY: 1.04, offsetX: 0, offsetY: 0.028, offsetZ: 0, pitchDeltaX: 0 },
         },
-        alfa_romeo_4c: {
-          closedCockpit: true,
-          cockpit: { dx: p[0], dy: 0.215, dz: -0.370, lookDy: -0.19, fovMin: 74, fovMax: 80 },
-          tcam: { offsetX: 0, offsetY: 1.42, offsetZ: -0.18, lookY: -2.60, fovMin: 64, fovMax: 70 },
-          handCalibration: { scaleXY: 1.20, offsetX: 0, offsetY: 0.010, offsetZ: 0.004, pitchDeltaX: 0 },
+        ferrari_312t_1976: {
+          cockpitWheelOffset: [0, 0.095, -0.025],
+          cockpit: { dx: 0, dy: 0.365, dz: -0.390, lookDy: -0.35, fovMin: 72, fovMax: 78 },
+          tcam: { offsetX: 0, offsetY: 1.32, offsetZ: -0.22, lookY: -4.00, fovMin: 61, fovMax: 67 },
+          handCalibration: { scaleXY: 1.02, offsetX: 0, offsetY: 0.015, offsetZ: 0.004, pitchDeltaX: 0 },
         },
-        pagani_zonda_cinque: {
+        mclaren_mp44_1988: {
+          cockpitWheelOffset: [0, 0.045, 0],
+          cockpit: { dx: 0, dy: 0.245, dz: -0.355, lookDy: -0.28, fovMin: 72, fovMax: 78 },
+          tcam: { offsetX: 0, offsetY: 1.28, offsetZ: -0.24, lookY: -4.20, fovMin: 61, fovMax: 67 },
+          handCalibration: { scaleXY: 0.96, offsetX: 0, offsetY: 0.020, offsetZ: 0, pitchDeltaX: 0 },
+        },
+        mclaren_mp423_2008: {
+          cockpit: { dx: 0, dy: 0.200, dz: -0.370, lookDy: -0.28, fovMin: 72, fovMax: 78 },
+          tcam: { offsetX: 0, offsetY: 1.25, offsetZ: -0.24, lookY: -4.35, fovMin: 61, fovMax: 67 },
+          handCalibration: { scaleXY: 1.00, offsetX: 0, offsetY: 0.006, offsetZ: 0, pitchDeltaX: 0 },
+        },
+        lotus_72d_1972: {
+          cockpit: { dx: 0, dy: 0.240, dz: -0.360, lookDy: -0.25, fovMin: 72, fovMax: 78 },
+          tcam: { offsetX: 0, offsetY: 1.28, offsetZ: -0.22, lookY: -4.00, fovMin: 61, fovMax: 67 },
+          handCalibration: { scaleXY: 0.86, offsetX: 0, offsetY: 0.010, offsetZ: 0.006, pitchDeltaX: 0 },
+        },
+        // --- WEC / Le Mans ---
+        mazda_787b_1991: {
           closedCockpit: true,
-          cockpit: { dx: p[0], dy: 0.205, dz: -0.380, lookDy: -0.18, fovMin: 74, fovMax: 80 },
-          tcam: { offsetX: 0, offsetY: 1.42, offsetZ: -0.18, lookY: -2.60, fovMin: 64, fovMax: 70 },
-          handCalibration: { scaleXY: 1.22, offsetX: 0, offsetY: 0.010, offsetZ: 0.004, pitchDeltaX: 0 },
+          cockpit: { dx: p[0], dy: 0.195, dz: -0.370, lookDy: -0.18, fovMin: 74, fovMax: 80 },
+          tcam: { offsetX: 0, offsetY: 1.32, offsetZ: -0.22, lookY: -2.60, fovMin: 64, fovMax: 70 },
+          handCalibration: { scaleXY: 1.05, offsetX: 0, offsetY: 0.006, offsetZ: 0.004, pitchDeltaX: 0 },
+        },
+        peugeot_9x8_evo_2024: {
+          closedCockpit: true,
+          cockpit: { dx: p[0], dy: 0.185, dz: -0.370, lookDy: -0.17, fovMin: 74, fovMax: 80 },
+          tcam: { offsetX: 0, offsetY: 1.36, offsetZ: -0.18, lookY: -2.55, fovMin: 64, fovMax: 70 },
+          handCalibration: { scaleXY: 1.02, offsetX: 0, offsetY: 0.004, offsetZ: 0.004, pitchDeltaX: 0 },
+        },
+        cadillac_v_series_r_2023: {
+          closedCockpit: true,
+          cockpit: { dx: p[0], dy: 0.185, dz: -0.370, lookDy: -0.17, fovMin: 74, fovMax: 80 },
+          tcam: { offsetX: 0, offsetY: 1.38, offsetZ: -0.18, lookY: -2.55, fovMin: 64, fovMax: 70 },
+          handCalibration: { scaleXY: 1.02, offsetX: 0, offsetY: 0.004, offsetZ: 0.004, pitchDeltaX: 0 },
+        },
+        // --- 5 New GT3 ---
+        ferrari_296_gt3: {
+          closedCockpit: true,
+          cockpit: { dx: p[0], dy: 0.210, dz: -0.395, lookDy: -0.19, fovMin: 74, fovMax: 80 },
+          tcam: { offsetX: 0, offsetY: 1.48, offsetZ: -0.15, lookY: -2.45, fovMin: 64, fovMax: 70 },
+          handCalibration: { scaleXY: 0.98, offsetX: 0, offsetY: -0.002, offsetZ: 0.002, pitchDeltaX: 0 },
+        },
+        porsche_992_gt3_r_2024: {
+          closedCockpit: true,
+          cockpit: { dx: p[0], dy: 0.195, dz: -0.375, lookDy: -0.18, fovMin: 74, fovMax: 80 },
+          tcam: { offsetX: 0, offsetY: 1.50, offsetZ: -0.15, lookY: -2.45, fovMin: 64, fovMax: 70 },
+          handCalibration: { scaleXY: 1.06, offsetX: 0, offsetY: 0.004, offsetZ: 0.002, pitchDeltaX: 0 },
+        },
+        bmw_m4_gt3_2022: {
+          closedCockpit: true,
+          cockpit: { dx: p[0], dy: 0.195, dz: -0.380, lookDy: -0.20, fovMin: 74, fovMax: 80 },
+          tcam: { offsetX: 0, offsetY: 1.52, offsetZ: -0.15, lookY: -2.45, fovMin: 64, fovMax: 70 },
+          handCalibration: { scaleXY: 1.10, offsetX: 0, offsetY: 0.006, offsetZ: -0.004, pitchDeltaX: 0 },
+        },
+        audi_r8_lms_gt3_2019: {
+          closedCockpit: true,
+          cockpit: { dx: p[0], dy: 0.195, dz: -0.365, lookDy: -0.17, fovMin: 74, fovMax: 80 },
+          tcam: { offsetX: 0, offsetY: 1.46, offsetZ: -0.15, lookY: -2.45, fovMin: 64, fovMax: 70 },
+          handCalibration: { scaleXY: 1.06, offsetX: 0, offsetY: 0.006, offsetZ: 0.002, pitchDeltaX: 0 },
+        },
+        mclaren_720s_gt3_2020: {
+          closedCockpit: true,
+          cockpit: { dx: p[0], dy: 0.185, dz: -0.375, lookDy: -0.17, fovMin: 74, fovMax: 80 },
+          tcam: { offsetX: 0, offsetY: 1.44, offsetZ: -0.15, lookY: -2.45, fovMin: 64, fovMax: 70 },
+          handCalibration: { scaleXY: 1.06, offsetX: 0, offsetY: 0.004, offsetZ: 0.002, pitchDeltaX: 0 },
         },
       };
       const cfg = CLASSIC_MODEL_TUNING[template.teamId];
       if (cfg) {
-        const ckptY = cfg.closedCockpit ? clamp(p[1] + cfg.cockpit.dy, 0.68, 1.18) : clamp(p[1] + cfg.cockpit.dy, 0.72, 0.94);
+        if (Array.isArray(cfg.cockpitWheelOffset)) {
+          template.cockpitWheelPosition = [
+            p[0] + cfg.cockpitWheelOffset[0],
+            p[1] + cfg.cockpitWheelOffset[1],
+            p[2] + cfg.cockpitWheelOffset[2],
+          ];
+        }
+        const ckptY = cfg.closedCockpit ? clamp(p[1] + cfg.cockpit.dy, 0.68, 1.18) : clamp(p[1] + cfg.cockpit.dy, 0.72, 1.12);
         const ckptZ = p[2] + cfg.cockpit.dz;
         template.isClosedCockpit = Boolean(cfg.closedCockpit);
+        if (cfg.hideHandsInCockpit) template.hideHandsInCockpit = true;
         template.handCalibration = cfg.handCalibration || null;
         template.cameraAnchors.cockpit = {
           ...template.cameraAnchors.cockpit,
@@ -2467,7 +3010,7 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
           : -0.171;
 
       template.steeringGripMetrics = {
-        gripHalfX: clamp(computedGripHalfX, 0.106, 0.134),
+        gripHalfX: clamp(computedGripHalfX, 0.100, 0.168),
         gripY: clamp(computedGripY, -0.032, 0.004),
         gripZ: clamp(computedGripZ, -0.022, 0.006),
         wheelPitchRad,
@@ -2610,7 +3153,7 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
         continue;
       }
       const attrSig = Object.keys(part.geometry.attributes).sort().join(',');
-      const key = `${part.material.uuid}|${part.matName}|${part.castShadow ? 1 : 0}|${Boolean(part.geometry.index)}|${attrSig}`;
+      const key = `${part.material.uuid}|${part.matName}|${part.castShadow ? 1 : 0}|${part.hideInCockpitView ? 1 : 0}|${Boolean(part.geometry.index)}|${attrSig}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(part);
     }
@@ -2631,6 +3174,7 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
           material: list[0].material,
           matName: list[0].matName,
           castShadow: list[0].castShadow,
+          hideInCockpitView: Boolean(list[0].hideInCockpitView),
         });
       } else {
         for (const p of list) mergedParts.push(p);
@@ -2674,6 +3218,198 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
       template.wheelParts[qKey].spin = mergedSpin;
     }
   }
+
+  // Grounding exact tire/body bottom to Y=0 for models with stray lower nodes or raised origin (MP4/4, Mazda 787B, Cadillac, Ferrari 296 GT3)
+  if (
+    template.teamId === 'mclaren_mp44_1988' ||
+    template.teamId === 'mazda_787b_1991' ||
+    template.teamId === 'cadillac_v_series_r_2023' ||
+    template.teamId === 'ferrari_296_gt3'
+  ) {
+    let minGroundY = Infinity;
+    if (template.teamId === 'ferrari_296_gt3') {
+      for (const part of template.bodyParts) {
+        if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
+        if (part.geometry.boundingBox) {
+          minGroundY = Math.min(minGroundY, part.geometry.boundingBox.min.y);
+        }
+      }
+    } else {
+      for (const qKey of ['fl', 'fr', 'rl', 'rr']) {
+        const wc = template.wheelCenters[qKey];
+        const sp = template.wheelParts[qKey]?.spin || [];
+        if (!wc || !sp.length) continue;
+        for (const p of sp) {
+          if (!p.geometry.boundingBox) p.geometry.computeBoundingBox();
+          if (p.geometry.boundingBox) {
+            minGroundY = Math.min(minGroundY, wc[1] + p.geometry.boundingBox.min.y);
+          }
+        }
+      }
+    }
+    if (Number.isFinite(minGroundY) && Math.abs(minGroundY) > 0.008 && Math.abs(minGroundY) < 0.8) {
+      const dy = -minGroundY;
+      for (const part of template.bodyParts) {
+        part.geometry.translate(0, dy, 0);
+        part.geometry.computeBoundingBox();
+        part.geometry.computeBoundingSphere();
+      }
+      for (const qKey of ['fl', 'fr', 'rl', 'rr']) {
+        if (template.wheelCenters[qKey]) template.wheelCenters[qKey][1] += dy;
+      }
+      if (template.steeringPivot) template.steeringPivot[1] += dy;
+      if (template.cockpitWheelPosition) template.cockpitWheelPosition[1] += dy;
+      if (template.cameraAnchors?.cockpit) {
+        const minCkptY = (template.steeringPivot ? template.steeringPivot[1] : 0.60) + (template.isClosedCockpit ? 0.18 : 0.22);
+        const rawNewY = template.cameraAnchors.cockpit.offsetY + dy;
+        const deltaLook = template.cameraAnchors.cockpit.lookY - template.cameraAnchors.cockpit.offsetY;
+        template.cameraAnchors.cockpit.offsetY = Math.max(rawNewY, minCkptY);
+        template.cameraAnchors.cockpit.lookY = template.cameraAnchors.cockpit.offsetY + deltaLook;
+        if (template.teamId === 'mclaren_mp44_1988') {
+          template.cameraAnchors.cockpit.offsetY = 0.865;
+          template.cameraAnchors.cockpit.offsetZ = 0.08;
+          template.cameraAnchors.cockpit.lookY = 0.625;
+        }
+      }
+      if (template.cameraAnchors?.tcam && template.teamId !== 'mclaren_mp44_1988' && template.teamId !== 'ferrari_296_gt3') {
+        template.cameraAnchors.tcam.offsetY = Math.max(1.22, template.cameraAnchors.tcam.offsetY + dy);
+      }
+      if (template.teamId === 'mclaren_mp44_1988' && template.cameraAnchors?.tcam) {
+        template.cameraAnchors.tcam.offsetY = 1.28;
+        template.cameraAnchors.tcam.offsetZ = -0.24;
+      }
+    }
+  }
+
+  // Display telemetrico live (velocità in primo piano) su TUTTE le vetture che non hanno già un OLED F1 nativo:
+  // calcolato DOPO il grounding così `wheelPos` e `cameraAnchors.cockpit` sono già allineati al millimetro.
+  const WHEEL_EMBEDDED_DISPLAY_TUNING = {
+    ferrari_499p: { cx: 0, cy: 0.038, w: 0.104, h: 0.062, zOff: -0.005, hideLeds: true },
+    peugeot_9x8_evo_2024: { cx: 0, cy: 0.038, w: 0.110, h: 0.064, zOff: -0.005, hideLeds: true },
+    cadillac_v_series_r_2023: { cx: 0, cy: 0.038, w: 0.108, h: 0.064, zOff: -0.005, hideLeds: true },
+    ferrari_f2001: { cx: 0, cy: 0.072, w: 0.064, h: 0.038, zOff: -0.009, hideLeds: true },
+    ferrari_f2004: { cx: 0, cy: 0.132, w: 0.100, h: 0.056, zOff: -0.010, hideLeds: true },
+  };
+  const wheelScreenCfg = WHEEL_EMBEDDED_DISPLAY_TUNING[template.teamId];
+  const VINTAGE_F1_DASH_MODELS = new Set([
+    'ferrari_312t_1976',
+    'lotus_72d_1972',
+    'mclaren_mp44_1988',
+  ]);
+  if (!template.enableOledInCockpit && wheelScreenCfg && template.steeringParts.length > 0) {
+    // Campiona il piano frontale (min.z verso il pilota) nella regione centrale del volante
+    let centerFrontZ = Infinity;
+    for (const part of template.steeringParts) {
+      if (part.hideInCockpitOverlay) continue;
+      const pos = part.geometry?.getAttribute?.('position');
+      if (!pos) continue;
+      for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i);
+        const vy = pos.getY(i);
+        const vz = pos.getZ(i);
+        if (Math.abs(vx - wheelScreenCfg.cx) <= wheelScreenCfg.w * 0.45 && Math.abs(vy - wheelScreenCfg.cy) <= wheelScreenCfg.h * 0.45) {
+          if (vz < centerFrontZ) centerFrontZ = vz;
+        }
+      }
+    }
+    if (!Number.isFinite(centerFrontZ)) centerFrontZ = -0.020;
+    const lcdZ = centerFrontZ + (wheelScreenCfg.zOff ?? -0.004);
+    template.enableOledInCockpit = true;
+    template.steeringDisplayMetrics = {
+      mount: 'wheel',
+      lcdPos: [wheelScreenCfg.cx, wheelScreenCfg.cy, lcdZ],
+      lcdSize: [wheelScreenCfg.w, wheelScreenCfg.h],
+      lcdPitch: 0,
+      ledPos: [wheelScreenCfg.cx, wheelScreenCfg.cy + wheelScreenCfg.h * 0.5 + 0.007, lcdZ],
+      ledSpan: wheelScreenCfg.w * 0.86,
+      needsBackplate: true,
+      hideLeds: Boolean(wheelScreenCfg.hideLeds),
+    };
+  } else if (
+    !template.enableOledInCockpit &&
+    (isNonF1TemplateKey(template.teamId) || VINTAGE_F1_DASH_MODELS.has(template.teamId))
+  ) {
+    const wheelPos = template.cockpitWheelPosition || template.steeringPivot || STEERING_PIVOT;
+    const cam = template.cameraAnchors?.cockpit || {
+      offsetX: wheelPos[0],
+      offsetY: wheelPos[1] + 0.19,
+      offsetZ: wheelPos[2] - 0.37,
+    };
+    const isClosed = Boolean(template.isClosedCockpit);
+    const DASH_DISPLAY_TUNING = {
+      // WEC Classiche (volante tondo a razze: display centrato pulito dentro l'arco del volante)
+      alfa_romeo_t33_2: { dx: 0, dy: 0.064, dz: 0.110, w: 0.092, h: 0.048 },
+      mazda_787b_1991: { dx: 0, dy: 0.075, dz: 0.110, w: 0.100, h: 0.052 },
+      bugatti_eb110_lm: { dx: 0, dy: 0.090, dz: 0.115, w: 0.102, h: 0.052 },
+      // GT3 & Touring
+      ferrari_296_gt3: { dx: 0, dy: 0.096, dz: 0.095, w: 0.130, h: 0.070 },
+      porsche_992_gt3_r_2024: { dx: 0, dy: 0.108, dz: 0.115, w: 0.132, h: 0.070 },
+      bmw_m4_gt3_2022: { dx: 0, dy: 0.108, dz: 0.115, w: 0.132, h: 0.070 },
+      bmw_m3_touring_24h: { dx: 0, dy: 0.115, dz: 0.115, w: 0.128, h: 0.068 },
+      audi_r8_lms_gt3_2019: { dx: 0, dy: 0.108, dz: 0.115, w: 0.132, h: 0.070 },
+      mclaren_720s_gt3_2020: { dx: 0, dy: 0.095, dz: 0.115, w: 0.130, h: 0.068 },
+      lamborghini_huracan_gt3: { dx: 0, dy: 0.105, dz: 0.115, w: 0.132, h: 0.070 },
+      mercedes_amg_gt3: { dx: 0, dy: 0.112, dz: 0.115, w: 0.132, h: 0.070 },
+      // F1 Classiche / Vintage (volante tondo a razze: display centrato pulito dentro l'arco superiore)
+      ferrari_312t_1976: { dx: 0, dy: 0.068, dz: 0.095, w: 0.086, h: 0.045 },
+      lotus_72d_1972: { dx: 0, dy: 0.076, dz: 0.095, w: 0.086, h: 0.045 },
+      mclaren_mp44_1988: { dx: 0, dy: 0.055, dz: 0.110, w: 0.092, h: 0.048 },
+    };
+    const dt = DASH_DISPLAY_TUNING[template.teamId] || {
+      dx: 0,
+      dy: isClosed ? 0.108 : 0.075,
+      dz: isClosed ? 0.115 : 0.100,
+      w: isClosed ? 0.128 : 0.092,
+      h: isClosed ? 0.068 : 0.048,
+    };
+    const dashX = wheelPos[0] + (dt.dx || 0);
+    const dashY = wheelPos[1] + dt.dy;
+    const dashZ = wheelPos[2] + dt.dz;
+    const autoPitch = clamp(
+      Math.atan2(cam.offsetY - dashY, Math.max(0.15, dashZ - cam.offsetZ)) * 0.72 + (dt.pitchOffset || 0),
+      0.03,
+      0.34
+    );
+    template.enableOledInCockpit = true;
+    template.steeringDisplayMetrics = {
+      mount: 'dash',
+      lcdPos: [dashX, dashY, dashZ],
+      lcdSize: [dt.w, dt.h],
+      lcdPitch: autoPitch,
+      ledPos: [dashX, dashY + dt.h * 0.5 + 0.006, dashZ],
+      ledSpan: dt.w * 0.86,
+      needsBackplate: false,
+      hideLeds: Boolean(dt.hideLeds),
+    };
+  }
+
+  // Auto-compute centered Bonnet ("Cofano") camera anchor for every car from actual hood/cowl height
+  let hoodMaxY = -Infinity;
+  for (const part of template.bodyParts) {
+    const pos = part.geometry?.getAttribute?.('position');
+    if (!pos) continue;
+    const step = Math.max(1, Math.floor(pos.count / 180));
+    for (let i = 0; i < pos.count; i += step) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      if (Math.abs(x) < 0.26 && z >= 0.55 && z <= 1.15) {
+        if (y > hoodMaxY) hoodMaxY = y;
+      }
+    }
+  }
+  const bonnetY = Number.isFinite(hoodMaxY)
+    ? clamp(hoodMaxY + 0.15, 0.78, 1.38)
+    : clamp((template.cameraAnchors?.tcam?.offsetY ?? 1.24) - 0.24, 0.82, 1.30);
+  template.cameraAnchors.bonnet = {
+    offsetX: 0,
+    offsetY: bonnetY,
+    offsetZ: 0.65,
+    lookY: bonnetY - 0.14,
+    lookDist: 18.0,
+    fovMin: 68,
+    fovMax: 74,
+  };
 
   return template;
 }
@@ -2857,6 +3593,23 @@ export async function preloadAllManifestCarModels() {
   return Promise.all([...carIds].map((id) => preloadTeamCarModel(id)));
 }
 
+/**
+ * Precarica tutti i modelli 3D dei bot di una categoria (`wec` o `gt3`).
+ */
+export async function preloadCategoryCarModels(categoryId) {
+  if (typeof window === 'undefined') return [];
+  const specs = getCategoryModelSpecs(categoryId);
+  const seen = new Set();
+  const tasks = [];
+  for (const s of specs) {
+    const key = `${s.teamId}::${s.modelVariant}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tasks.push(preloadTeamCarModel(s.teamId, s.modelVariant));
+  }
+  return Promise.all(tasks);
+}
+
 export function preloadF1CarModel(teamId = BASE_FALLBACK_TEAM_ID) {
   // Caricamento lazy per scuderia: all'avvio carica solo il team richiesto/base (~4-19 MB)
   // invece di scaricare tutti gli 11 GLB contemporaneamente; le altre scuderie vengono
@@ -2977,6 +3730,7 @@ export function createF1CarMesh(options = {}) {
   let isDriverVisible = true;
   const shadowCastingMeshes = [];
   const distantDetailMeshes = [];
+  const cockpitHiddenMeshes = [];
   const lod0Meshes = [];
   const lod1Meshes = [];
   const lod1ShadowMeshes = [];
@@ -3847,6 +4601,7 @@ export function createF1CarMesh(options = {}) {
     }
     shadowCastingMeshes.length = 0;
     distantDetailMeshes.length = 0;
+    cockpitHiddenMeshes.length = 0;
     lod0Meshes.length = 0;
     lod1Meshes.length = 0;
     lod1ShadowMeshes.length = 0;
@@ -3932,6 +4687,10 @@ export function createF1CarMesh(options = {}) {
       if (part.castShadow && !useFastShadowProxy) {
         shadowCastingMeshes.push(mesh);
       }
+      if (part.hideInCockpitView) {
+        mesh.visible = !isCockpitView;
+        cockpitHiddenMeshes.push(mesh);
+      }
       // Non aggiunge `numbers` a distantDetailMeshes per non ri-mostrare mai la decal Ferrari su scuderie non-Ferrari
       if (
         !detailedCar &&
@@ -3950,6 +4709,8 @@ export function createF1CarMesh(options = {}) {
     const cockpitWheelPos = template.cockpitWheelPosition || [0, 0.670, 0.326];
     steeringWheelGroup = new THREE.Group();
     steeringWheelGroup.name = 'SteeringWheelGroup';
+    steeringWheelGroup.rotation.order = 'XYZ';
+    steeringWheelGroup.rotation.x = template.steeringColumnPitchRad || 0;
     if (isCockpitView && detailedCar) {
       baseWheelPos[0] = cockpitWheelPos[0];
       baseWheelPos[1] = cockpitWheelPos[1];
@@ -3967,10 +4728,18 @@ export function createF1CarMesh(options = {}) {
         const mesh = new THREE.Mesh(part.geometry, part.material);
         steeringWheelGroup.add(mesh);
       }
-      if (!isNonF1TemplateKey(template.teamId)) {
+      const isDashDisplay = template.steeringDisplayMetrics?.mount === 'dash';
+      if (
+        (template.enableOledInCockpit || !isNonF1TemplateKey(template.teamId)) &&
+        (isDashDisplay || template.steeringParts.length > 0)
+      ) {
         cockpitWheelOverlay = createCockpitSteeringOverlay(template.steeringDisplayMetrics);
         cockpitWheelOverlay.setVisibleInCockpit(isCockpitView);
-        steeringWheelGroup.add(cockpitWheelOverlay.group);
+        if (isDashDisplay) {
+          bodyGroup.add(cockpitWheelOverlay.group);
+        } else {
+          steeringWheelGroup.add(cockpitWheelOverlay.group);
+        }
       }
       bodyGroup.add(steeringWheelGroup);
     }
@@ -4077,7 +4846,7 @@ export function createF1CarMesh(options = {}) {
         cockpitOffsetY: driverRigOffset.y,
         cockpitOffsetZ: driverRigOffset.z,
       });
-      if (detailedCar && steeringWheelGroup) {
+      if (detailedCar && steeringWheelGroup && !template.hideHandsInCockpit) {
         driverAssembly.attachToSteeringWheel(steeringWheelGroup, {
           ...gripMetrics,
           teamId: driverTeamId,
@@ -4359,13 +5128,18 @@ export function createF1CarMesh(options = {}) {
      */
     setCockpitView(isCockpit) {
       isCockpitView = Boolean(isCockpit);
+      for (let i = 0; i < cockpitHiddenMeshes.length; i++) {
+        cockpitHiddenMeshes[i].visible = !isCockpitView;
+      }
       driverAssembly?.setCockpitView(Boolean(isCockpitView || activeTemplate?.isClosedCockpit));
       if (cockpitWheelOverlay) {
         cockpitWheelOverlay.setVisibleInCockpit(isCockpitView);
       }
-      if (cockpitWheelOverlay && detailedCar && steeringWheelGroup) {
+      if (detailedCar && steeringWheelGroup) {
+        steeringWheelGroup.rotation.order = 'XYZ';
+        steeringWheelGroup.rotation.x = activeTemplate?.steeringColumnPitchRad || 0;
         const pivot = activeTemplate?.steeringPivot || STEERING_PIVOT;
-        const cockpitPos = activeTemplate?.cockpitWheelPosition || [0, 0.670, 0.326];
+        const cockpitPos = activeTemplate?.cockpitWheelPosition || pivot;
         if (isCockpitView) {
           baseWheelPos[0] = cockpitPos[0];
           baseWheelPos[1] = cockpitPos[1];
@@ -4520,31 +5294,30 @@ export function createF1CarMesh(options = {}) {
         return;
       }
 
-      // 1. Sospensioni attive visive stile F1 reale (smorzate 1 - exp(-12 * dt), zero rimbalzi)
+      // 1. Sospensioni attive visive scalate per classe (F1 rigidissime, GT3/storiche con beccheggio e rollio visibili)
       const susp = carState.suspension;
+      const vehProfile = getVehiclePhysicsProfile(carState);
+      const suspCfg = vehProfile.advanced.suspension;
+      const pitchScale = suspCfg?.pitchScale ?? 1.0;
+      const rollScale = suspCfg?.rollScale ?? 1.0;
+      const maxVisualPitch = VISUAL_SUSPENSION_LIMITS.maxPitchRad * pitchScale;
+      const maxVisualRoll = VISUAL_SUSPENSION_LIMITS.maxRollRad * rollScale;
       const targetPitch = susp
-        ? clamp(
-            (susp.pitch ?? 0) * 0.22,
-            -VISUAL_SUSPENSION_LIMITS.maxPitchRad,
-            VISUAL_SUSPENSION_LIMITS.maxPitchRad
-          )
+        ? clamp((susp.pitch ?? 0) * 0.22 * pitchScale, -maxVisualPitch, maxVisualPitch)
         : 0;
       const targetRoll = susp
-        ? clamp(
-            (susp.roll ?? 0) * 0.165,
-            -VISUAL_SUSPENSION_LIMITS.maxRollRad,
-            VISUAL_SUSPENSION_LIMITS.maxRollRad
-          )
+        ? clamp((susp.roll ?? 0) * 0.165 * rollScale, -maxVisualRoll, maxVisualRoll)
         : 0;
 
       let targetHeave = 0;
       const downforceKg = carState.aeroTire?.downforceKg;
+      const maxDfKg = vehProfile.advanced.maxDownforceKg || 1250;
       if (
         typeof downforceKg === 'number' &&
         Number.isFinite(downforceKg) &&
         (downforceKg > 0 || Math.abs(carState.forwardSpeed ?? 0) > 1.0)
       ) {
-        const downforceRatio = clamp(downforceKg / 1250, 0, 1);
+        const downforceRatio = clamp(downforceKg / maxDfKg, 0, 1);
         targetHeave = -VISUAL_SUSPENSION_LIMITS.maxAeroDropM * downforceRatio;
       } else if (susp && typeof susp.heave === 'number' && Number.isFinite(susp.heave)) {
         targetHeave = clamp(susp.heave * 0.4, -VISUAL_SUSPENSION_LIMITS.maxAeroDropM, 0);

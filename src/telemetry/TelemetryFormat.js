@@ -177,6 +177,7 @@ export function normalizeTelemetryLap(raw) {
     username: typeof raw.username === 'string' ? raw.username.trim().slice(0, 24) : '',
     teamId: String(raw.teamId ?? raw.team_id ?? 'ferrari').trim(),
     carName: String(raw.carName ?? raw.car_name ?? 'F1 2026').trim().slice(0, 48),
+    physicsClassId: String(raw.physicsClassId ?? raw.physics_class_id ?? 'f1_modern').trim().slice(0, 24),
     physicsActiveCount: Math.max(
       0,
       Math.min(7, Math.floor(Number(raw.physicsActiveCount ?? raw.physics_active_count ?? 7)))

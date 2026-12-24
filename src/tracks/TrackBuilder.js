@@ -88,6 +88,11 @@ const KERB_PALETTES = {
   bahrain: ['#b21d2b', '#dfe3e8'],
   saudi: ['#19613a', '#dfe3e8'],
   miami: ['#1f84ad', '#c84b86', '#dfe3e8'],
+  le_mans_aco: ['#1b4f9c', '#e5b818'],
+  laguna_michelin: ['#1d5fa7', '#e5b818'],
+  sebring_endurance: ['#b92b27', '#d8dce2', '#1d4ed8', '#d8dce2'],
+  bathurst_concrete: ['#c41e2a', '#e4e7ec'],
+  nordschleife_historic: ['#b62b26', '#d6dae0'],
   standard: ['#ba1c2c', '#dde1e6'],
 };
 
@@ -106,13 +111,24 @@ function createKerbTexture(style, repeatY, maxAnisotropy = 16, overrideColors = 
     const y1 = Math.round(((i + 1) * canvas.height) / colors.length);
     ctx.fillStyle = colors[i];
     ctx.fillRect(0, y0, canvas.width, y1 - y0);
+    // Scanalatura/giunto tra blocchi di cemento + leggero smusso superiore per lettura ravvicinata
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.fillRect(0, y0 + 2, canvas.width, 4);
+    ctx.fillStyle = 'rgba(12, 16, 22, 0.24)';
+    ctx.fillRect(0, y0, canvas.width, 3);
   }
+  ctx.fillStyle = 'rgba(12, 16, 22, 0.22)';
+  ctx.fillRect(0, canvas.height - 2, canvas.width, 2);
 
   // Leggera usura gomma longitudinale realistica sui cordoli
   ctx.fillStyle = 'rgba(18, 22, 28, 0.08)';
   ctx.fillRect(0, 0, 28, canvas.height);
   ctx.fillStyle = 'rgba(18, 22, 28, 0.06)';
   ctx.fillRect(canvas.width - 22, 0, 22, canvas.height);
+
+  // Sottile scanalatura centrale lungo il blocco per effetto rumble-strip 3D
+  ctx.fillStyle = 'rgba(10, 14, 20, 0.10)';
+  ctx.fillRect(Math.round(canvas.width * 0.48), 0, 6, canvas.height);
 
   const texture = new THREE.CanvasTexture(canvas);
   return configureTrackTexture(texture, maxAnisotropy, {
@@ -239,25 +255,28 @@ function createRunoffTexture(visualStyle, maxAnisotropy = 16) {
 
   const stripes = visualStyle.runoffStripes || ['#b91c1c', '#eab308'];
   if (mode === 'striped_asphalt') {
-    // Bande diagonali FIA (es. rosso/giallo/nero a Spa Eau Rouge)
-    const bandW = 64;
+    // Bande diagonali continue 100% seamless (dx=512 su dy=512 => zero tagli/salti di tile)
+    const slotCount = stripes.length + 1;
+    const slotW = 512 / slotCount;
+    const stripeDrawW = slotW * 0.42;
     ctx.save();
-    for (let x = -512; x < 1024; x += bandW) {
-      const idx = Math.abs(Math.floor(x / bandW)) % (stripes.length + 1);
-      if (idx < stripes.length) {
+    ctx.globalAlpha = 0.72;
+    for (let rep = -2; rep <= 2; rep++) {
+      for (let idx = 0; idx < stripes.length; idx++) {
+        const x = rep * 512 + idx * slotW;
         ctx.fillStyle = stripes[idx];
         ctx.beginPath();
         ctx.moveTo(x, 0);
-        ctx.lineTo(x + bandW * 0.72, 0);
-        ctx.lineTo(x + bandW * 0.72 + 256, 512);
-        ctx.lineTo(x + 256, 512);
+        ctx.lineTo(x + stripeDrawW, 0);
+        ctx.lineTo(x + stripeDrawW + 512, 512);
+        ctx.lineTo(x + 512, 512);
         ctx.closePath();
         ctx.fill();
       }
     }
     ctx.restore();
-    // Leggera grana scura sopra per evitare effetto neon
-    ctx.fillStyle = 'rgba(15, 18, 24, 0.24)';
+    // Leggera grana/velatura asfalto sopra per evitare effetto neon
+    ctx.fillStyle = 'rgba(18, 22, 29, 0.28)';
     ctx.fillRect(0, 0, 512, 512);
   } else if (mode === 'italian_apron_gravel') {
     // Grembiule verde/bianco/rosso bordo pista + ghiaia naturale esterna (stile Monza)
@@ -523,14 +542,33 @@ function buildRubberedAsphaltGeometry(samples, defaultHalfWidth, trackSurface, u
   return geometry;
 }
 
+const KERB_HEIGHT_PROFILES = Object.freeze({
+  fia_standard: [0.018, 0.072, 0.068, 0.014],
+  imola_fia: [0.016, 0.056, 0.098, 0.020],
+  nordschleife_low: [0.014, 0.048, 0.044, 0.012],
+  le_mans_wide: [0.016, 0.068, 0.062, 0.014],
+  bathurst_steep: [0.022, 0.118, 0.106, 0.020],
+  flat_ripple: [0.014, 0.054, 0.050, 0.012],
+  flat_concrete: [0.013, 0.044, 0.042, 0.012],
+  fia_wide_smooth: [0.015, 0.062, 0.056, 0.012],
+});
+
 /**
  * Costruisce cordoli FIA 3D smussati (profilo trapezoidale rialzato con rampa interna ed esterna).
  */
-function build3DKerbGeometry(samples, sideSign, kerbWidth, defaultHalfWidth, filterFn = null) {
+function build3DKerbGeometry(
+  samples,
+  sideSign,
+  kerbWidth,
+  defaultHalfWidth,
+  filterFn = null,
+  kerbProfile = 'fia_standard'
+) {
   const count = samples.length;
   const positions = [];
   const uvs = [];
   const indices = [];
+  const heights = KERB_HEIGHT_PROFILES[kerbProfile] || KERB_HEIGHT_PROFILES.fia_standard;
 
   for (let i = 0; i <= count; i++) {
     const sIdx = i % count;
@@ -545,10 +583,10 @@ function build3DKerbGeometry(samples, sideSign, kerbWidth, defaultHalfWidth, fil
     const d3 = sideSign * (hw + kerbWidth * 1.02);
 
     const offsets = [
-      [d0, 0.018, 0.0],
-      [d1, 0.072, 0.25],
-      [d2, 0.068, 0.82],
-      [d3, 0.014, 1.0],
+      [d0, Math.max(0.022, heights[0]), 0.0],
+      [d1, heights[1], 0.25],
+      [d2, heights[2], 0.82],
+      [d3, heights[3], 1.0],
     ];
     for (const [d, dy, u] of offsets) {
       positions.push(s.x + s.nx * d, baseY + dy, s.z + s.nz * d);
@@ -560,11 +598,13 @@ function build3DKerbGeometry(samples, sideSign, kerbWidth, defaultHalfWidth, fil
       const n = b + 4;
       for (let k = 0; k < 3; k++) {
         if (sideSign > 0) {
-          indices.push(b + k, b + k + 1, n + k);
-          indices.push(b + k + 1, n + k + 1, n + k);
-        } else {
+          // Lato sinistro (+nx): (b->n) x (b->b+1) = fwd x left = UP (0, +1, 0)
           indices.push(b + k, n + k, b + k + 1);
           indices.push(b + k + 1, n + k, n + k + 1);
+        } else {
+          // Lato destro (-nx): (b->b+1) x (b->n) = right x fwd = UP (0, +1, 0)
+          indices.push(b + k, b + k + 1, n + k);
+          indices.push(b + k + 1, n + k + 1, n + k);
         }
       }
     }
@@ -2480,19 +2520,22 @@ export function buildTrackMeshGroup(trackData, options = {}) {
     envMapIntensity: 0.20,
   });
 
+  const kerbProfile = trackData.kerbProfile || 'fia_standard';
   const leftKerbGeo = build3DKerbGeometry(
     samples,
     1,
     kerbWidth,
     halfTrackWidth,
-    (s, i) => (s.leftHasKerb ?? s.hasKerb) && !isLeftPitOpen(i)
+    (s, i) => (s.leftHasKerb ?? s.hasKerb) && !isLeftPitOpen(i),
+    kerbProfile
   );
   const rightKerbGeo = build3DKerbGeometry(
     samples,
     -1,
     kerbWidth,
     halfTrackWidth,
-    (s, i) => (s.rightHasKerb ?? s.hasKerb) && !isRightPitOpen(i)
+    (s, i) => (s.rightHasKerb ?? s.hasKerb) && !isRightPitOpen(i),
+    kerbProfile
   );
   const leftKerbMesh = new THREE.Mesh(leftKerbGeo, kerbMat);
   const rightKerbMesh = new THREE.Mesh(rightKerbGeo, kerbMat);

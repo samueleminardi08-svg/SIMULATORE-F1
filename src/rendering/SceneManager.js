@@ -2125,15 +2125,16 @@ export class SceneManager {
       const isPlayerCar = carId === followedCarId;
       let carModel = this.carMeshes.get(carId);
       const desiredModelVariant =
-        isPlayerCar && getDefaultModelForTeam(carState.teamId)
-          ? (carState.modelVariant || loadSavedTeamModelVariants()[carState.teamId])
-          : null;
+        carState.modelVariant ||
+        (isPlayerCar && getDefaultModelForTeam(carState.teamId)
+          ? loadSavedTeamModelVariants()[carState.teamId]
+          : null);
       if (
         carModel &&
         (carModel._teamId !== carState.teamId ||
           carModel._primaryColor !== carState.color ||
           carModel._isPlayerCar !== isPlayerCar ||
-          (isPlayerCar && carModel._modelVariant !== desiredModelVariant))
+          carModel._modelVariant !== desiredModelVariant)
       ) {
         carModel.dispose?.();
         this.scene.remove(carModel.root);

@@ -299,6 +299,9 @@ export function createTrackPreviewSurface(trackData, sampleCount = 480) {
  * @param {number} [sampleCount=3200]
  */
 export function createTrackSurface(trackData, sampleCount = 3200) {
+  if (sampleCount === 3200 && Number(trackData?.officialLength) > 8500) {
+    sampleCount = Math.min(7200, Math.max(3200, Math.round(trackData.officialLength / 2.8)));
+  }
   if (trackData && typeof trackData === 'object') {
     const cachedMap = _fullTrackSurfaceCache.get(trackData);
     if (cachedMap?.has(sampleCount)) {
@@ -445,17 +448,82 @@ export function createTrackSurface(trackData, sampleCount = 3200) {
     }
   }
 
-  for (let i = 0; i < sampleCount; i++) {
-    let hasKerb = false;
-    for (let k = -curvWindowRadius; k <= curvWindowRadius; k++) {
-      if (rawKerbMask[(i + k + sampleCount) % sampleCount]) {
-        hasKerb = true;
-        break;
+  const kerbCfg = trackData.kerbConfig;
+  if (kerbCfg && kerbCfg.directional) {
+    const maxRadiusM = kerbCfg.maxRadiusM ?? 200;
+    const apexLead = Math.max(1, Math.round((kerbCfg.apexLeadM ?? 14) / avgStepM));
+    const apexTrail = Math.max(1, Math.round((kerbCfg.apexTrailM ?? 14) / avgStepM));
+    const exitLead = Math.max(0, Math.round((kerbCfg.exitLeadM ?? 4) / avgStepM));
+    const exitTrail = Math.max(1, Math.round((kerbCfg.exitTrailM ?? 38) / avgStepM));
+    const entryMaxRadiusM = kerbCfg.entryMaxRadiusM ?? 85;
+    const entryLead = Math.max(1, Math.round((kerbCfg.entryLeadM ?? 26) / avgStepM));
+    const entryTrail = Math.max(0, Math.round((kerbCfg.entryTrailM ?? 6) / avgStepM));
+    const excludeRanges = Array.isArray(kerbCfg.excludeRanges) ? kerbCfg.excludeRanges : [];
+
+    const isExcludedFrac = (frac) => {
+      const f = ((frac % 1) + 1) % 1;
+      for (const [start, end] of excludeRanges) {
+        const s = ((start % 1) + 1) % 1;
+        const e = ((end % 1) + 1) % 1;
+        if (s <= e ? f >= s && f <= e : f >= s || f <= e) return true;
+      }
+      return false;
+    };
+
+    const leftMask = new Array(sampleCount).fill(false);
+    const rightMask = new Array(sampleCount).fill(false);
+    const dirChord = Math.max(2, Math.round(6.5 / avgStepM));
+
+    for (let i = 0; i < sampleCount; i++) {
+      const s = samples[i];
+      if (s.radius >= maxRadiusM || isExcludedFrac(i / sampleCount)) continue;
+      const prev = samples[(i - dirChord + sampleCount) % sampleCount];
+      const next = samples[(i + dirChord) % sampleCount];
+      const mx = (prev.x + next.x) * 0.5 - s.x;
+      const mz = (prev.z + next.z) * 0.5 - s.z;
+      const bendProj = mx * s.nx + mz * s.nz;
+      if (Math.abs(bendProj) < 1e-4) continue;
+
+      const insideMask = bendProj > 0 ? leftMask : rightMask;
+      const outsideMask = bendProj > 0 ? rightMask : leftMask;
+
+      for (let k = -apexLead; k <= apexTrail; k++) {
+        insideMask[(i + k + sampleCount) % sampleCount] = true;
+      }
+      for (let k = -exitLead; k <= exitTrail; k++) {
+        outsideMask[(i + k + sampleCount) % sampleCount] = true;
+      }
+      if (s.radius < entryMaxRadiusM) {
+        for (let k = -entryLead; k <= -entryTrail; k++) {
+          outsideMask[(i + k + sampleCount) % sampleCount] = true;
+        }
       }
     }
-    samples[i].hasKerb = hasKerb;
-    samples[i].leftHasKerb = hasKerb;
-    samples[i].rightHasKerb = hasKerb;
+
+    for (let i = 0; i < sampleCount; i++) {
+      if (isExcludedFrac(i / sampleCount)) {
+        samples[i].leftHasKerb = false;
+        samples[i].rightHasKerb = false;
+        samples[i].hasKerb = false;
+      } else {
+        samples[i].leftHasKerb = leftMask[i];
+        samples[i].rightHasKerb = rightMask[i];
+        samples[i].hasKerb = leftMask[i] || rightMask[i];
+      }
+    }
+  } else {
+    for (let i = 0; i < sampleCount; i++) {
+      let hasKerb = false;
+      for (let k = -curvWindowRadius; k <= curvWindowRadius; k++) {
+        if (rawKerbMask[(i + k + sampleCount) % sampleCount]) {
+          hasKerb = true;
+          break;
+        }
+      }
+      samples[i].hasKerb = hasKerb;
+      samples[i].leftHasKerb = hasKerb;
+      samples[i].rightHasKerb = hasKerb;
+    }
   }
 
   const trackWidth = trackData.width ?? trackData.trackWidth ?? 14.0;

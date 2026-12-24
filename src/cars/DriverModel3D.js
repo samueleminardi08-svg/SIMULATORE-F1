@@ -177,6 +177,106 @@ export const TEAM_GLOVE_LIVERIES = {
     sleeveStripe: '#f2c12e',
     palmHex: '#15181e',
   },
+  renault: {
+    gloveBase: '#f5c400',
+    gloveSecondary: '#102347',
+    stripePrimary: '#1898e0',
+    stripeSecondary: '#ffffff',
+    stitchColor: 'rgba(16, 35, 71, 0.72)',
+    sleeveBase: '#e8b800',
+    sleeveStripe: '#1898e0',
+    palmHex: '#161a22',
+  },
+  alfa_romeo: {
+    gloveBase: '#a6101c',
+    gloveSecondary: '#181c22',
+    stripePrimary: '#ffffff',
+    stripeSecondary: '#15803d',
+    stitchColor: 'rgba(255, 255, 255, 0.84)',
+    sleeveBase: '#99101a',
+    sleeveStripe: '#ffffff',
+    palmHex: '#161a22',
+  },
+  bugatti: {
+    gloveBase: '#0a66c2',
+    gloveSecondary: '#0e1e42',
+    stripePrimary: '#ffffff',
+    stripeSecondary: '#d91620',
+    stitchColor: 'rgba(255, 255, 255, 0.86)',
+    sleeveBase: '#095cb0',
+    sleeveStripe: '#ffffff',
+    palmHex: '#161a22',
+  },
+  lamborghini: {
+    gloveBase: '#181c22',
+    gloveSecondary: '#101318',
+    stripePrimary: '#6cc417',
+    stripeSecondary: '#f0c84b',
+    stitchColor: 'rgba(108, 196, 23, 0.85)',
+    sleeveBase: '#161a20',
+    sleeveStripe: '#6cc417',
+    palmHex: '#14171d',
+  },
+  mercedes_amg: {
+    gloveBase: '#1a1f28',
+    gloveSecondary: '#b8c3ce',
+    stripePrimary: '#e11d48',
+    stripeSecondary: '#00d4be',
+    stitchColor: 'rgba(241, 245, 249, 0.84)',
+    sleeveBase: '#181d25',
+    sleeveStripe: '#e11d48',
+    palmHex: '#15181e',
+  },
+  bmw: {
+    gloveBase: '#edf1f7',
+    gloveSecondary: '#0f1f48',
+    stripePrimary: '#009ada',
+    stripeSecondary: '#e21a2c',
+    stitchColor: 'rgba(15, 31, 72, 0.70)',
+    sleeveBase: '#e5eaf2',
+    sleeveStripe: '#009ada',
+    palmHex: '#171a20',
+  },
+  lotus: {
+    gloveBase: '#0a523e',
+    gloveSecondary: '#182430',
+    stripePrimary: '#f5c518',
+    stripeSecondary: '#e2e8f0',
+    stitchColor: 'rgba(245, 197, 24, 0.84)',
+    sleeveBase: '#094a38',
+    sleeveStripe: '#f5c518',
+    palmHex: '#15191d',
+  },
+  porsche: {
+    gloveBase: '#eceff4',
+    gloveSecondary: '#181b22',
+    stripePrimary: '#d61720',
+    stripeSecondary: '#d4a72c',
+    stitchColor: 'rgba(24, 27, 34, 0.68)',
+    sleeveBase: '#e5e9f0',
+    sleeveStripe: '#d61720',
+    palmHex: '#161920',
+  },
+  mazda: {
+    gloveBase: '#f05a14',
+    gloveSecondary: '#146b3a',
+    stripePrimary: '#ffffff',
+    stripeSecondary: '#146b3a',
+    stitchColor: 'rgba(255, 255, 255, 0.85)',
+    sleeveBase: '#e6520f',
+    sleeveStripe: '#146b3a',
+    palmHex: '#161a20',
+  },
+  peugeot: {
+    gloveBase: '#242933',
+    gloveSecondary: '#141820',
+    stripePrimary: '#b6f224',
+    stripeSecondary: '#ffffff',
+    stitchColor: 'rgba(182, 242, 36, 0.85)',
+    sleeveBase: '#20252e',
+    sleeveStripe: '#b6f224',
+    palmHex: '#15181e',
+  },
 };
 
 export function resolveTeamGloveLivery(teamId, primaryColor = '#dc0000', accentColor = '#f8fafc') {
@@ -224,6 +324,16 @@ const KNOWN_GLOVE_LIVERY_TEAMS = new Set([
   'haas',
   'audi',
   'cadillac',
+  'renault',
+  'alfa_romeo',
+  'bugatti',
+  'lamborghini',
+  'mercedes_amg',
+  'bmw',
+  'lotus',
+  'porsche',
+  'mazda',
+  'peugeot',
 ]);
 
 /**
@@ -3429,7 +3539,7 @@ export function createAnimatedDriverArmsAssembly(initialOptions = {}) {
   let lastCalibration = { scaleXY: 1.0, offsetX: 0.0, offsetY: 0.0, offsetZ: 0.0, pitchDeltaX: 0.0 };
   let customCalibration = null;
   let lastGripMetrics = {
-    gripHalfX: clamp(Number(initialOptions.steeringGripHalfX) || REF_WHEEL_GRIP_HALF_X, 0.106, 0.134),
+    gripHalfX: clamp(Number(initialOptions.steeringGripHalfX) || REF_WHEEL_GRIP_HALF_X, 0.100, 0.168),
     gripY: Number.isFinite(initialOptions.steeringGripY) ? initialOptions.steeringGripY : REF_WHEEL_GRIP_Y,
     gripZ: Number.isFinite(initialOptions.steeringGripZ) ? initialOptions.steeringGripZ : REF_WHEEL_GRIP_Z,
     wheelPitchRad: Number.isFinite(initialOptions.steeringWheelPitchRad)
@@ -3439,7 +3549,7 @@ export function createAnimatedDriverArmsAssembly(initialOptions = {}) {
 
   const applyCalibration = (metrics) => {
     if (metrics) {
-      const gx = clamp(Number(metrics.gripHalfX) || REF_WHEEL_GRIP_HALF_X, 0.106, 0.134);
+      const gx = clamp(Number(metrics.gripHalfX) || REF_WHEEL_GRIP_HALF_X, 0.100, 0.168);
       const gy = Number.isFinite(metrics.gripY) ? metrics.gripY : REF_WHEEL_GRIP_Y;
       const gz = Number.isFinite(metrics.gripZ) ? metrics.gripZ : REF_WHEEL_GRIP_Z;
       const wp = Number.isFinite(metrics.wheelPitchRad) ? metrics.wheelPitchRad : REF_WHEEL_PITCH_RAD;
@@ -3903,7 +4013,7 @@ export function createCockpitDriverAssembly(initialOptions = {}) {
   let isLodDetailed = detailedCar;
   let animatedArmsAssembly = null;
   let currentGripMetrics = {
-    gripHalfX: clamp(Number(initialOptions.steeringGripHalfX) || REF_WHEEL_GRIP_HALF_X, 0.106, 0.134),
+    gripHalfX: clamp(Number(initialOptions.steeringGripHalfX) || REF_WHEEL_GRIP_HALF_X, 0.100, 0.168),
     gripY: Number.isFinite(initialOptions.steeringGripY) ? initialOptions.steeringGripY : REF_WHEEL_GRIP_Y,
     gripZ: Number.isFinite(initialOptions.steeringGripZ) ? initialOptions.steeringGripZ : REF_WHEEL_GRIP_Z,
     wheelPitchRad: Number.isFinite(initialOptions.steeringWheelPitchRad)

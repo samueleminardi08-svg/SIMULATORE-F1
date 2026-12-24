@@ -13,6 +13,7 @@
 
 import { CAR_PHYSICS_CONFIG, WEATHER_CONFIG } from '../config/constants.js';
 import { getDifficultyConfig } from '../config/difficulty.js';
+import { getVehiclePhysicsProfile } from '../config/vehiclePhysicsProfiles.js';
 import {
   PIT_EXIT_GATE_INTERVAL_S,
   PIT_QUEUE_CENTER_SPACING_M,
@@ -710,7 +711,24 @@ export function computeBotInput(botCar, worldState) {
     hasSideBySide
   );
 
-  // --- LAYER 3 (preparazione): Ritmo personalizzato + Profilo Velocità al limite fisico reale ---
+  // --- LAYER 3 (preparazione): Ritmo personalizzato + Profilo Velocità al limite fisico reale di classe ---
+  const vehicleProfile = getVehiclePhysicsProfile(botCar);
+  const vCfg = vehicleProfile.car;
+  const vAdv = vehicleProfile.advanced;
+  const vElec = vehicleProfile.electronics;
+  const vGearCount = vCfg.gearCount ?? (vCfg.gearTopSpeeds.length - 1);
+  const classTopSpeed = vCfg.gearTopSpeeds[vGearCount] ?? 93.5;
+  const classCornerRef = Math.sqrt(clamp((vCfg.maxLateralAccel ?? 40.5) / 40.5, 0.35, 1.15));
+  const aeroCornerRef =
+    rlNow.baseSpeed > 42
+      ? clamp(1.0 - (0.48 - (vAdv.downforceGripGain ?? 0.48)) * 0.16, 0.88, 1.0)
+      : 1.0;
+  const classBrakeRef =
+    vCfg.baseBrakeDecel && vCfg.peakBrakeDecel
+      ? (vCfg.baseBrakeDecel + vCfg.peakBrakeDecel) * 0.5
+      : (vCfg.maxBrakeDecel ?? 35.4);
+  const classBrakeScale = clamp(classBrakeRef / 35.4, 0.45, 1.05);
+
   const rawSkill = botCar.skillFactor ?? 0.96;
   const skillNorm = clamp((rawSkill - 0.91) / 0.08, 0, 1);
   const teamDriverScale = 0.986 + 0.022 * skillNorm; // ~0.986 backmarker .. ~1.008 top team
@@ -734,7 +752,7 @@ export function computeBotInput(botCar, worldState) {
 
   const paceScale = aiPaceCurve * teamDriverScale;
   const maxStraightSpeed =
-    93.5 *
+    classTopSpeed *
     (0.992 + 0.010 * skillNorm) *
     straightPace *
     rainStraightScale *
@@ -742,6 +760,8 @@ export function computeBotInput(botCar, worldState) {
 
   const cornerSpeedScale =
     paceScale *
+    classCornerRef *
+    aeroCornerRef *
     rainCornerScale *
     windCornerAdapt *
     Math.sqrt(clamp(tireGrip, 0.76, 1.08)) *
@@ -750,6 +770,7 @@ export function computeBotInput(botCar, worldState) {
 
   const effectiveBrakeDecel =
     (isStreet ? 31.2 : 35.4) *
+    classBrakeScale *
     rainBrakeScale *
     windBrakeAdapt *
     clamp(tireGrip, 0.76, 1.08) *
@@ -1102,9 +1123,13 @@ export function computeBotInput(botCar, worldState) {
   let analogThrottle = 0;
   if (speedExcess > brakeThreshold) {
     // Threshold braking proattivo: resta sul picco Pacejka (~0.15 slip) azzerando i bloccaggi in staccata
-    const baseCap = (isRain ? 0.76 : 0.88) + (profile.brakingSkill - 0.85) * 0.10 - steerAbs * 0.34;
-    const slipMod = maxFrontSlip > 0.14 ? clamp(1.0 - (maxFrontSlip - 0.14) * 2.1, 0.40, 1.0) : 1.0;
-    const maxSafeBrake = clamp(baseCap * slipMod, 0.38, 0.90);
+    const baseCap = (isRain ? 0.76 : vElec?.defaultAbs ? 0.94 : 0.88) + (profile.brakingSkill - 0.85) * 0.10 - steerAbs * 0.34;
+    const slipMod = vElec?.defaultAbs
+      ? 1.0
+      : maxFrontSlip > 0.14
+        ? clamp(1.0 - (maxFrontSlip - 0.14) * 2.1, 0.40, 1.0)
+        : 1.0;
+    const maxSafeBrake = clamp(baseCap * slipMod, 0.38, vElec?.defaultAbs ? 0.96 : 0.90);
     const demand = clamp(0.46 + (speedExcess - brakeThreshold) * 0.22, 0.46, 1.0);
     analogBrake = Math.min(demand, maxSafeBrake);
     if (botCar.aeroTire?.wheelLockup) {

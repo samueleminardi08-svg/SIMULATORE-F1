@@ -428,6 +428,329 @@ const TEAM_DESIGNS = {
       return col;
     },
   },
+
+  renault: {
+    base: hexToRgb('#f5c400'),        // Renault Championship Yellow 2005
+    secondary: hexToRgb('#102347'),   // Deep Navy
+    accent1: hexToRgb('#1898e0'),     // Mild Seven Sky Blue
+    accent2: hexToRgb('#f8fafc'),     // White
+    cuffBase: hexToRgb('#1898e0'),
+    sleeveBase: hexToRgb('#e8b800'),
+    sleeveAccent: hexToRgb('#1898e0'),
+    sleeveAccent2: hexToRgb('#102347'),
+    logoFile: 'renault.svg',
+    logoCm: 3.1,
+    cockpitLogoCm: 2.35,
+    cuffLogoCm: 2.0,
+    logoTint: null,
+    cockpitLogoTint: null,
+    pattern(x, y, z, nx, ny, nz, p) {
+      let col = p.base;
+      const cuffZone = smoothstep(-0.156, -0.152, z);
+      col = mixRgb(col, p.cuffBase, cuffZone * 0.96);
+      const blueWrist = crispBand(z, -0.150, 0.0048);
+      const navyPin = crispBand(z, -0.141, 0.0024);
+      col = mixRgb(col, p.accent1, blueWrist * 0.98);
+      col = mixRgb(col, p.secondary, navyPin * 0.94);
+      const thumbBlue = smoothstep(-0.044, -0.050, x) * crispBand(y, 0.004, 0.005) * smoothstep(-0.205, -0.215, z) * (1 - smoothstep(-0.275, -0.285, z));
+      col = mixRgb(col, p.accent1, thumbBlue * 0.95);
+      const topTrim = smoothstep(-0.079, -0.076, z);
+      col = mixRgb(col, p.base, topTrim * 0.95);
+      return col;
+    },
+  },
+
+  alfa_romeo: {
+    base: hexToRgb('#a6101c'),        // Rosso Competizione Alfa Romeo
+    secondary: hexToRgb('#181c22'),   // Carbon Black
+    accent1: hexToRgb('#15803d'),     // Quadrifoglio Green
+    accent2: hexToRgb('#f8fafc'),     // White
+    cuffBase: hexToRgb('#181c22'),
+    sleeveBase: hexToRgb('#99101a'),
+    sleeveAccent: hexToRgb('#f8fafc'),
+    sleeveAccent2: hexToRgb('#15803d'),
+    logoFile: 'alfa_romeo.svg',
+    logoCm: 3.1,
+    cockpitLogoCm: 2.4,
+    cuffLogoCm: 2.0,
+    logoTint: null,
+    cockpitLogoTint: null,
+    pattern(x, y, z, nx, ny, nz, p) {
+      let col = p.base;
+      const cuffZone = smoothstep(-0.156, -0.152, z);
+      col = mixRgb(col, p.cuffBase, cuffZone * 0.96);
+      // Fascia tricolore italiano al polso
+      const gBand = crispBand(z, -0.152, 0.0030);
+      const wBand = crispBand(z, -0.145, 0.0030);
+      const rBand = crispBand(z, -0.138, 0.0030);
+      col = mixRgb(col, p.accent1, gBand * 0.98);
+      col = mixRgb(col, p.accent2, wBand * 0.98);
+      col = mixRgb(col, hexToRgb('#dc2626'), rBand * 0.98);
+      const thumbStripe = smoothstep(-0.044, -0.050, x) * crispBand(y, 0.004, 0.005) * smoothstep(-0.205, -0.215, z) * (1 - smoothstep(-0.275, -0.285, z));
+      col = mixRgb(col, p.accent2, thumbStripe * 0.90);
+      return col;
+    },
+  },
+
+  bugatti: {
+    base: hexToRgb('#0a66c2'),        // Bugatti French Racing Blue
+    secondary: hexToRgb('#0e1e42'),   // Deep Midnight Blue
+    accent1: hexToRgb('#d91620'),     // Bugatti Oval Red
+    accent2: hexToRgb('#f8fafc'),     // Pearl White
+    cuffBase: hexToRgb('#0e1e42'),
+    sleeveBase: hexToRgb('#095cb0'),
+    sleeveAccent: hexToRgb('#f8fafc'),
+    sleeveAccent2: hexToRgb('#d91620'),
+    logoFile: 'bugatti.svg',
+    logoCm: 3.5,
+    cockpitLogoCm: 2.75,
+    cuffLogoCm: 2.2,
+    logoTint: null,
+    cockpitLogoTint: null,
+    pattern(x, y, z, nx, ny, nz, p) {
+      let col = p.base;
+      const cuffZone = smoothstep(-0.156, -0.152, z);
+      col = mixRgb(col, p.cuffBase, cuffZone * 0.96);
+      const wBand = crispBand(z, -0.151, 0.0034);
+      const rBand = crispBand(z, -0.143, 0.0034);
+      col = mixRgb(col, p.accent2, wBand * 0.96);
+      col = mixRgb(col, p.accent1, rBand * 0.96);
+      const thumbStripe = smoothstep(-0.044, -0.050, x) * crispBand(y, 0.004, 0.005) * smoothstep(-0.205, -0.215, z) * (1 - smoothstep(-0.275, -0.285, z));
+      col = mixRgb(col, p.accent2, thumbStripe * 0.92);
+      return col;
+    },
+  },
+
+  lamborghini: {
+    base: hexToRgb('#181c22'),        // Nero Carbonio Squadra Corse
+    secondary: hexToRgb('#101318'),
+    accent1: hexToRgb('#6cc417'),     // Verde Mantis Lamborghini
+    accent2: hexToRgb('#f0c84b'),     // Oro Toro
+    cuffBase: hexToRgb('#12151b'),
+    sleeveBase: hexToRgb('#161a20'),
+    sleeveAccent: hexToRgb('#6cc417'),
+    sleeveAccent2: hexToRgb('#f0c84b'),
+    logoFile: 'lamborghini.svg',
+    logoCm: 3.2,
+    cockpitLogoCm: 2.5,
+    cuffLogoCm: 2.0,
+    logoTint: null,
+    cockpitLogoTint: null,
+    pattern(x, y, z, nx, ny, nz, p) {
+      let col = p.base;
+      const cuffZone = smoothstep(-0.156, -0.152, z);
+      col = mixRgb(col, p.cuffBase, cuffZone * 0.95);
+      // Chevron affilato stile Y-Lamborghini Verde Mantis + filetto Oro
+      const chev = z + 0.34 * Math.abs(x - 0.002);
+      const greenBand = crispBand(chev, -0.150, 0.0055);
+      const goldPin = crispBand(chev, -0.139, 0.0024);
+      col = mixRgb(col, p.accent1, greenBand * 0.98);
+      col = mixRgb(col, p.accent2, goldPin * 0.96);
+      const knuckleGreen = crispBand(z, -0.282, 0.0045) * smoothstep(0.05, -0.25, ny);
+      col = mixRgb(col, p.accent1, knuckleGreen * 0.96);
+      const thumbGreen = smoothstep(-0.044, -0.050, x) * crispBand(y, 0.004, 0.0052) * smoothstep(-0.205, -0.215, z) * (1 - smoothstep(-0.275, -0.285, z));
+      col = mixRgb(col, p.accent1, thumbGreen * 0.98);
+      const topTrim = smoothstep(-0.079, -0.076, z);
+      col = mixRgb(col, p.accent1, topTrim * 0.96);
+      return col;
+    },
+  },
+
+  mercedes_amg: {
+    base: hexToRgb('#1a1f28'),        // Obsidian Black AMG GT3
+    secondary: hexToRgb('#b8c3ce'),   // AMG Silver
+    accent1: hexToRgb('#e11d48'),     // AMG Performance Red
+    accent2: hexToRgb('#00d4be'),     // Petronas Accent
+    cuffBase: hexToRgb('#141820'),
+    sleeveBase: hexToRgb('#181d25'),
+    sleeveAccent: hexToRgb('#e11d48'),
+    sleeveAccent2: hexToRgb('#c8d3de'),
+    logoFile: 'mercedes.svg',
+    logoCm: 3.1,
+    cockpitLogoCm: 2.4,
+    cuffLogoCm: 2.0,
+    logoTint: '#eef4fa',
+    cockpitLogoTint: '#eef4fa',
+    pattern(x, y, z, nx, ny, nz, p) {
+      let col = p.base;
+      const fingerSilver = smoothstep(-0.274, -0.288, z);
+      col = mixRgb(col, p.secondary, fingerSilver * 0.80);
+      const slash = z + 0.28 * x;
+      const redBand = crispBand(slash, -0.152, 0.0046);
+      const silverPin = crispBand(slash, -0.143, 0.0024);
+      col = mixRgb(col, p.accent1, redBand * 0.98);
+      col = mixRgb(col, p.secondary, silverPin * 0.95);
+      const thumbRed = smoothstep(-0.044, -0.050, x) * crispBand(y, 0.004, 0.005) * smoothstep(-0.205, -0.215, z) * (1 - smoothstep(-0.275, -0.285, z));
+      col = mixRgb(col, p.accent1, thumbRed * 0.95);
+      const topTrim = smoothstep(-0.079, -0.076, z);
+      col = mixRgb(col, p.accent1, topTrim * 0.94);
+      return col;
+    },
+  },
+
+  bmw: {
+    base: hexToRgb('#edf1f7'),        // BMW Motorsport White
+    secondary: hexToRgb('#0f1f48'),   // M Dark Navy
+    accent1: hexToRgb('#009ada'),     // M Light Blue
+    accent2: hexToRgb('#e21a2c'),     // M Crimson Red
+    cuffBase: hexToRgb('#0f1f48'),
+    sleeveBase: hexToRgb('#e5eaf2'),
+    sleeveAccent: hexToRgb('#009ada'),
+    sleeveAccent2: hexToRgb('#e21a2c'),
+    logoFile: 'bmw.svg',
+    logoCm: 3.1,
+    cockpitLogoCm: 2.4,
+    cuffLogoCm: 2.0,
+    logoTint: null,
+    cockpitLogoTint: null,
+    pattern(x, y, z, nx, ny, nz, p) {
+      let col = p.base;
+      const cuffZone = smoothstep(-0.156, -0.152, z);
+      col = mixRgb(col, p.cuffBase, cuffZone * 0.98);
+      // Iconiche 3 strisce diagonali BMW M (Azzurro + Blu Navy + Rosso)
+      const diag = z - 0.36 * x;
+      const s1 = crispBand(diag, -0.156, 0.0032);
+      const s2 = crispBand(diag, -0.148, 0.0032);
+      const s3 = crispBand(diag, -0.140, 0.0032);
+      col = mixRgb(col, p.accent1, s1 * 0.98);
+      col = mixRgb(col, p.secondary, s2 * 0.98);
+      col = mixRgb(col, p.accent2, s3 * 0.98);
+      const thumbM = smoothstep(-0.044, -0.050, x) * crispBand(y, 0.004, 0.0052) * smoothstep(-0.205, -0.215, z) * (1 - smoothstep(-0.275, -0.285, z));
+      col = mixRgb(col, p.accent1, thumbM * 0.96);
+      const topTrim = smoothstep(-0.079, -0.076, z);
+      col = mixRgb(col, p.accent2, topTrim * 0.95);
+      return col;
+    },
+  },
+
+  lotus: {
+    base: hexToRgb('#0a523e'),        // Classic Team Lotus Racing Green
+    secondary: hexToRgb('#182430'),   // Dark Slate
+    accent1: hexToRgb('#f5c518'),     // Lotus Heritage Gold
+    accent2: hexToRgb('#e2e8f0'),     // Classic Silver
+    cuffBase: hexToRgb('#182430'),
+    sleeveBase: hexToRgb('#094a38'),
+    sleeveAccent: hexToRgb('#f5c518'),
+    sleeveAccent2: hexToRgb('#e2e8f0'),
+    logoFile: 'lotus.svg',
+    logoCm: 3.1,
+    cockpitLogoCm: 2.4,
+    cuffLogoCm: 2.0,
+    logoTint: null,
+    cockpitLogoTint: null,
+    pattern(x, y, z, nx, ny, nz, p) {
+      let col = p.base;
+      const cuffZone = smoothstep(-0.156, -0.152, z);
+      col = mixRgb(col, p.cuffBase, cuffZone * 0.95);
+      const goldBand = crispBand(z, -0.149, 0.0044);
+      const silverPin = crispBand(z, -0.140, 0.0022);
+      col = mixRgb(col, p.accent1, goldBand * 0.98);
+      col = mixRgb(col, p.accent2, silverPin * 0.94);
+      const thumbGold = smoothstep(-0.044, -0.050, x) * crispBand(y, 0.004, 0.005) * smoothstep(-0.205, -0.215, z) * (1 - smoothstep(-0.275, -0.285, z));
+      col = mixRgb(col, p.accent1, thumbGold * 0.95);
+      const topTrim = smoothstep(-0.079, -0.076, z);
+      col = mixRgb(col, p.accent1, topTrim * 0.95);
+      return col;
+    },
+  },
+
+  porsche: {
+    base: hexToRgb('#eceff4'),        // Porsche Motorsport White
+    secondary: hexToRgb('#181b22'),   // Carbon Black
+    accent1: hexToRgb('#d61720'),     // Guards Red
+    accent2: hexToRgb('#d4a72c'),     // Porsche Crest Gold
+    cuffBase: hexToRgb('#181b22'),
+    sleeveBase: hexToRgb('#e5e9f0'),
+    sleeveAccent: hexToRgb('#d61720'),
+    sleeveAccent2: hexToRgb('#181b22'),
+    logoFile: 'porsche.svg',
+    logoCm: 3.1,
+    cockpitLogoCm: 2.4,
+    cuffLogoCm: 2.0,
+    logoTint: null,
+    cockpitLogoTint: null,
+    pattern(x, y, z, nx, ny, nz, p) {
+      let col = p.base;
+      const cuffZone = smoothstep(-0.156, -0.152, z);
+      col = mixRgb(col, p.cuffBase, cuffZone * 0.98);
+      // Doppia fascia Rosso Guards + Nero Motorsport
+      const redBand = crispBand(z, -0.151, 0.0048);
+      const blkBand = crispBand(z, -0.141, 0.0028);
+      col = mixRgb(col, p.accent1, redBand * 0.98);
+      col = mixRgb(col, p.secondary, blkBand * 0.96);
+      const fingerBlack = smoothstep(-0.284, -0.292, z);
+      col = mixRgb(col, p.secondary, fingerBlack * 0.90);
+      const thumbRed = smoothstep(-0.044, -0.050, x) * crispBand(y, 0.004, 0.0052) * smoothstep(-0.205, -0.215, z) * (1 - smoothstep(-0.275, -0.285, z));
+      col = mixRgb(col, p.accent1, thumbRed * 0.96);
+      const topTrim = smoothstep(-0.079, -0.076, z);
+      col = mixRgb(col, p.accent1, topTrim * 0.96);
+      return col;
+    },
+  },
+
+  mazda: {
+    base: hexToRgb('#f05a14'),        // Mazdaspeed 787B Renown Orange
+    secondary: hexToRgb('#146b3a'),   // Renown Racing Green
+    accent1: hexToRgb('#f8fafc'),     // Renown White Stitches
+    accent2: hexToRgb('#146b3a'),
+    cuffBase: hexToRgb('#146b3a'),
+    sleeveBase: hexToRgb('#e6520f'),
+    sleeveAccent: hexToRgb('#146b3a'),
+    sleeveAccent2: hexToRgb('#f8fafc'),
+    logoFile: 'mazda.svg',
+    logoCm: 3.4,
+    cockpitLogoCm: 2.65,
+    cuffLogoCm: 2.1,
+    logoTint: '#ffffff',
+    cockpitLogoTint: '#ffffff',
+    pattern(x, y, z, nx, ny, nz, p) {
+      let col = p.base;
+      // Blocco verde Renown su polsino e lato mignolo + filetto bianco
+      const cuffZone = smoothstep(-0.156, -0.152, z);
+      col = mixRgb(col, p.cuffBase, cuffZone * 0.98);
+      const greenSlash = smoothstep(0.018, 0.026, x) * smoothstep(-0.160, -0.172, z);
+      col = mixRgb(col, p.secondary, greenSlash * 0.94);
+      const whiteWrist = crispBand(z, -0.154, 0.0032);
+      const whiteEdge = crispBand(x, 0.022, 0.0022) * smoothstep(-0.160, -0.170, z);
+      col = mixRgb(col, p.accent1, clamp(whiteWrist + whiteEdge, 0, 1) * 0.96);
+      const topTrim = smoothstep(-0.079, -0.076, z);
+      col = mixRgb(col, p.accent1, topTrim * 0.95);
+      return col;
+    },
+  },
+
+  peugeot: {
+    base: hexToRgb('#242933'),        // Peugeot 9X8 Selenium Grey / Carbon
+    secondary: hexToRgb('#141820'),   // Obsidian Black
+    accent1: hexToRgb('#b6f224'),     // Kryptonite Acid Lime-Yellow
+    accent2: hexToRgb('#f8fafc'),     // Crisp White
+    cuffBase: hexToRgb('#141820'),
+    sleeveBase: hexToRgb('#20252e'),
+    sleeveAccent: hexToRgb('#b6f224'),
+    sleeveAccent2: hexToRgb('#f8fafc'),
+    logoFile: 'peugeot.svg',
+    logoCm: 3.1,
+    cockpitLogoCm: 2.4,
+    cuffLogoCm: 2.0,
+    logoTint: null,
+    cockpitLogoTint: null,
+    pattern(x, y, z, nx, ny, nz, p) {
+      let col = p.base;
+      const cuffZone = smoothstep(-0.156, -0.152, z);
+      col = mixRgb(col, p.cuffBase, cuffZone * 0.96);
+      // 3 artigli diagonali Kryptonite Lime Peugeot Sport
+      const claw = z - 0.42 * x;
+      const c1 = crispBand(claw, -0.158, 0.0024);
+      const c2 = crispBand(claw, -0.150, 0.0024);
+      const c3 = crispBand(claw, -0.142, 0.0024);
+      col = mixRgb(col, p.accent1, clamp(c1 + c2 + c3, 0, 1) * 0.98);
+      const thumbLime = smoothstep(-0.044, -0.050, x) * crispBand(y, 0.004, 0.0052) * smoothstep(-0.205, -0.215, z) * (1 - smoothstep(-0.275, -0.285, z));
+      col = mixRgb(col, p.accent1, thumbLime * 0.98);
+      const topTrim = smoothstep(-0.079, -0.076, z);
+      col = mixRgb(col, p.accent1, topTrim * 0.96);
+      return col;
+    },
+  },
 };
 
 function recolorSvgString(svgText, tintHex) {

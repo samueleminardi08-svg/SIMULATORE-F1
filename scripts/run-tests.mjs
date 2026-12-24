@@ -9,7 +9,7 @@ import { stepVirtualInput } from '../src/input/VirtualInputFilter.js';
 import { LoadingScreenManager } from '../src/ui/LoadingScreenManager.js';
 import { WorldState } from '../src/core/WorldState.js';
 import { computeBotInput } from '../src/ai/BotController.js';
-import { getTrackById, CALENDAR_2026_TRACKS } from '../src/tracks/calendar2026/index.js';
+import { ALL_TRACKS, getTrackById, CALENDAR_2026_TRACKS } from '../src/tracks/calendar2026/index.js';
 import { getTrackBiomeConfig } from '../src/tracks/TrackBiomes.js';
 import { TRACK_SCENERY_PROFILES, getTrackSceneryProfile } from '../src/tracks/TrackSceneryProfiles.js';
 import { createTrackSurface, normalizeSectorSplits, queryTrackSurface, queryTrackSurfaceInto } from '../src/tracks/TrackSurface.js';
@@ -34,6 +34,11 @@ import {
 import { loadCareerState, saveCareerState } from '../src/career/CareerStorage.js';
 import { RoomManager } from '../src/network/RoomManager.js';
 import { F1_2026_DRIVERS } from '../src/config/f1_2026_data.js';
+import {
+  VEHICLE_PHYSICS_PROFILES,
+  getVehiclePhysicsProfile,
+  resolveVehicleClassId,
+} from '../src/config/vehiclePhysicsProfiles.js';
 import {
   createCarTimingState,
   createSessionTimingState,
@@ -1510,7 +1515,7 @@ async function runAllTests() {
 
   console.log('\n--- Test Step 7: 24-Track Real Scenery, Zero-Artifact & Preset Scaling ---');
   {
-    assert.equal(Object.keys(TRACK_SCENERY_PROFILES).length, 24, 'TRACK_SCENERY_PROFILES must cover all 24 circuits');
+    assert.equal(Object.keys(TRACK_SCENERY_PROFILES).length, ALL_TRACKS.length, 'TRACK_SCENERY_PROFILES must cover all 34 circuits (24 F1 + 10 WEC/GT3)');
     assert.equal(GRAPHICS_QUALITY_PRESETS.low.vegetationDensity, 0.35);
     assert.equal(GRAPHICS_QUALITY_PRESETS.medium.vegetationDensity, 0.65);
     assert.equal(GRAPHICS_QUALITY_PRESETS.high.vegetationDensity, 0.95);
@@ -2172,6 +2177,294 @@ async function runAllTests() {
     assert.equal(listSavedTelemetries(pcBStorage).length, 0, 'Deleting telemetry from library must succeed');
   }
   console.log('  PASS Step 10 Cloud Multi-PC Accounts, Lap Telemetry Recorder, .f1tel.json/CSV & Global Top 20');
+
+  // --- Test Step 11: Multi-Class Dedicated Physics (F1 Modern / F1 Classic / WEC Hypercar / WEC Classic / GT3) ---
+  console.log('\n--- Test Step 11: Multi-Class Dedicated Physics (5 Profiles, ABS/TC, Suspension, Endurance Wear) ---');
+  {
+    const DT = 1 / 60;
+    const defaultRealisticSettings = {
+      aerodynamics: true,
+      tireDegradation: true,
+      wheelLockup: true,
+      tractionControlOff: false,
+      highSpeedBrakeInstability: true,
+      offTrackPenalties: true,
+      rainPhysics: true,
+      botAiLevel: 94,
+    };
+
+    const sampleCars = [
+      { id: 'f1_modern', teamId: 'ferrari', modelVariant: 'sf26' },
+      { id: 'f1_classic', teamId: 'lotus', modelVariant: 'lotus_72d' },
+      { id: 'wec_hypercar', teamId: 'ferrari', modelVariant: '499p' },
+      { id: 'wec_classic', teamId: 'mazda', modelVariant: '787b' },
+      { id: 'gt3', teamId: 'porsche', modelVariant: '992_gt3_r' },
+    ];
+
+    // 11a. Top speed, max gear, 0-100 / 0-200 & RPM range across all 5 classes (45s full throttle)
+    const topSpeeds = {};
+    const accelStats = {};
+    for (const spec of sampleCars) {
+      assert.equal(resolveVehicleClassId(spec.teamId, spec.modelVariant), spec.id);
+      const prof = VEHICLE_PHYSICS_PROFILES[spec.id];
+      const car = createInitialCarState(`mc_top_${spec.id}`, { x: 0, y: 0, z: 0, heading: 0 }, spec);
+      assert.equal(car.physicsClassId, spec.id);
+      let maxGearSeen = 0;
+      let maxRpmSeen = 0;
+      let t100 = null;
+      let t200 = null;
+      for (let i = 1; i <= 45 * 60; i++) {
+        stepCarPhysics(car, { forward: true, analogThrottle: 1 }, DT, null, 'dry', defaultRealisticSettings);
+        const kmh = car.forwardSpeed * 3.6;
+        if (t100 === null && kmh >= 100) t100 = i * DT;
+        if (t200 === null && kmh >= 200) t200 = i * DT;
+        if (car.gear > maxGearSeen) maxGearSeen = car.gear;
+        if (car.rpm > maxRpmSeen) maxRpmSeen = car.rpm;
+      }
+      assert.ok(Number.isFinite(car.forwardSpeed), `${spec.id} forwardSpeed finite`);
+      assert.equal(maxGearSeen, prof.car.gearCount, `${spec.id} must reach exact gearCount (${prof.car.gearCount}), got ${maxGearSeen}`);
+      assert.ok(
+        car.forwardSpeed <= prof.car.gearTopSpeeds[prof.car.gearCount] + 0.05,
+        `${spec.id} must not exceed top gear cap`
+      );
+      assert.ok(maxRpmSeen <= prof.car.maxRpm + 5, `${spec.id} RPM must stay <= ${prof.car.maxRpm}`);
+      topSpeeds[spec.id] = car.forwardSpeed;
+      accelStats[spec.id] = { t100, t200, topKmh: car.forwardSpeed * 3.6 };
+    }
+    // Check prompt-velocità.md exact targets (F1: 345 / 2.6s / 4.8s, WEC: 330 / 3.0s / 7.0s, GT3: 285 / 3.2s / 9.8s)
+    assert.ok(Math.abs(accelStats.f1_modern.topKmh - 345) <= 2.0, `F1 top speed ${accelStats.f1_modern.topKmh.toFixed(1)} != 345`);
+    assert.ok(Math.abs(accelStats.wec_hypercar.topKmh - 330) <= 2.0, `WEC top speed ${accelStats.wec_hypercar.topKmh.toFixed(1)} != 330`);
+    assert.ok(Math.abs(accelStats.gt3.topKmh - 285) <= 2.0, `GT3 top speed ${accelStats.gt3.topKmh.toFixed(1)} != 285`);
+    assert.ok(Math.abs(accelStats.f1_modern.t100 - 2.6) <= 0.2, `F1 0-100 ${accelStats.f1_modern.t100?.toFixed(2)}s != 2.6s`);
+    assert.ok(Math.abs(accelStats.f1_modern.t200 - 4.8) <= 0.3, `F1 0-200 ${accelStats.f1_modern.t200?.toFixed(2)}s != 4.8s`);
+    assert.ok(Math.abs(accelStats.wec_hypercar.t100 - 3.0) <= 0.2, `WEC 0-100 ${accelStats.wec_hypercar.t100?.toFixed(2)}s != 3.0s`);
+    assert.ok(Math.abs(accelStats.wec_hypercar.t200 - 7.0) <= 0.4, `WEC 0-200 ${accelStats.wec_hypercar.t200?.toFixed(2)}s != 7.0s`);
+    assert.ok(Math.abs(accelStats.gt3.t100 - 3.2) <= 0.2, `GT3 0-100 ${accelStats.gt3.t100?.toFixed(2)}s != 3.2s`);
+    assert.ok(Math.abs(accelStats.gt3.t200 - 9.8) <= 0.5, `GT3 0-200 ${accelStats.gt3.t200?.toFixed(2)}s != 9.8s`);
+    assert.ok(
+      topSpeeds.f1_modern > topSpeeds.wec_hypercar &&
+        topSpeeds.wec_hypercar > topSpeeds.f1_classic &&
+        topSpeeds.f1_classic > topSpeeds.gt3,
+      `Top speed order invalid: F1=${topSpeeds.f1_modern.toFixed(1)}, WEC=${topSpeeds.wec_hypercar.toFixed(1)}, F1C=${topSpeeds.f1_classic.toFixed(1)}, GT3=${topSpeeds.gt3.toFixed(1)}`
+    );
+
+    // 11b. Braking distance from 200 km/h (55.56 m/s): F1 < WEC < GT3
+    const measureBrakeDist = (spec) => {
+      const car = createInitialCarState(`mc_brk_${spec.id}`, { x: 0, y: 0, z: 0, heading: 0 }, spec);
+      const v0 = 200 / 3.6;
+      car.vz = v0;
+      car.forwardSpeed = v0;
+      car.speed = v0;
+      car.gear = Math.min(5, getVehiclePhysicsProfile(car).car.gearCount);
+      for (let i = 0; i < 10 * 60 && car.forwardSpeed > 1.0; i++) {
+        stepCarPhysics(car, { backward: true, analogBrake: 0.72 }, DT, null, 'dry', defaultRealisticSettings);
+      }
+      return car.z;
+    };
+    const brkF1 = measureBrakeDist(sampleCars[0]);
+    const brkWec = measureBrakeDist(sampleCars[2]);
+    const brkGt3 = measureBrakeDist(sampleCars[4]);
+    assert.ok(
+      brkF1 < brkWec && brkWec < brkGt3,
+      `Braking distance order invalid: F1=${brkF1.toFixed(1)}m, WEC=${brkWec.toFixed(1)}m, GT3=${brkGt3.toFixed(1)}m`
+    );
+
+    // 11c. GT3 Racing ABS prevents front wheel lockup during hard turn-in braking, while F1 & WEC lock up
+    const runHardTrailBrake = (spec) => {
+      const car = createInitialCarState(`mc_abs_${spec.id}`, { x: 0, y: 0, z: 0, heading: 0 }, spec);
+      car.vz = 62.0;
+      car.forwardSpeed = 62.0;
+      car.speed = 62.0;
+      car.gear = 4;
+      let anyLock = false;
+      let anyAbs = false;
+      for (let i = 0; i < 90 && car.forwardSpeed > 12; i++) {
+        stepCarPhysics(
+          car,
+          { backward: true, left: true, analogBrake: 1.0, analogSteer: 0.55 },
+          DT,
+          null,
+          'dry',
+          defaultRealisticSettings
+        );
+        if (car.aeroTire.wheelLockup) anyLock = true;
+        if (car.absActive) anyAbs = true;
+      }
+      return { anyLock, anyAbs };
+    };
+    const absF1 = runHardTrailBrake(sampleCars[0]);
+    const absWec = runHardTrailBrake(sampleCars[2]);
+    const absGt3 = runHardTrailBrake(sampleCars[4]);
+    assert.equal(absF1.anyLock, true, 'F1 must lock up on hard trail braking with wheelLockup=true');
+    assert.equal(absWec.anyLock, true, 'WEC Hypercar must lock up (no ABS) on hard trail braking');
+    assert.equal(absGt3.anyLock, false, 'GT3 Racing ABS must prevent wheel lockup');
+    assert.equal(absGt3.anyAbs, true, 'GT3 Racing ABS must report absActive=true');
+
+    // 11d. Cornering downforce, lateral G, body roll & endurance tire wear (F1 vs WEC vs GT3)
+    const runCornering = (spec, seconds = 6) => {
+      const car = createInitialCarState(`mc_cor_${spec.id}`, { x: 0, y: 0, z: 0, heading: 0 }, spec);
+      car.vz = 50.0;
+      car.forwardSpeed = 50.0;
+      car.speed = 50.0;
+      car.gear = 4;
+      let peakLat = 0;
+      let peakDf = 0;
+      let peakRoll = 0;
+      for (let i = 0; i < seconds * 60; i++) {
+        // Hold speed around ~50 m/s while cornering
+        const keepThrottle = car.forwardSpeed < 50.0 ? 0.85 : 0.2;
+        stepCarPhysics(
+          car,
+          { forward: true, left: true, analogThrottle: keepThrottle, analogSteer: 0.65 },
+          DT,
+          null,
+          'dry',
+          defaultRealisticSettings
+        );
+        peakLat = Math.max(peakLat, Math.abs(car.lastLatAccel));
+        peakDf = Math.max(peakDf, car.aeroTire.downforceKg);
+        peakRoll = Math.max(peakRoll, Math.abs(car.suspension.roll));
+      }
+      return { peakLat, peakDf, peakRoll, wear: 1.0 - car.aeroTire.tireHealth };
+    };
+    const corF1 = runCornering(sampleCars[0]);
+    const corWec = runCornering(sampleCars[2]);
+    const corGt3 = runCornering(sampleCars[4]);
+    assert.ok(corF1.peakDf > corWec.peakDf && corWec.peakDf > corGt3.peakDf, 'Downforce order F1 > WEC > GT3');
+    assert.ok(corF1.peakLat > corWec.peakLat && corWec.peakLat > corGt3.peakLat, 'Lateral accel order F1 > WEC > GT3');
+    assert.ok(corGt3.peakRoll > corF1.peakRoll * 1.15, `GT3 roll (${corGt3.peakRoll.toFixed(4)}) must exceed F1 roll (${corF1.peakRoll.toFixed(4)})`);
+    assert.ok(corWec.wear < corF1.wear * 0.80 && corGt3.wear < corF1.wear * 0.80, 'WEC/GT3 endurance tire wear must be lower than F1');
+
+    // 11e. GT3 Racing TC activates on hard corner-exit throttle and obeys tractionControlOff override
+    const runExitThrottle = (tcOff) => {
+      const car = createInitialCarState('mc_tc_gt3', { x: 0, y: 0, z: 0, heading: 0 }, sampleCars[4]);
+      car.vz = 18.0;
+      car.forwardSpeed = 18.0;
+      car.speed = 18.0;
+      car.gear = 1;
+      let anyTc = false;
+      let maxSpin = 0;
+      const settings = { ...defaultRealisticSettings, tractionControlOff: tcOff };
+      for (let i = 0; i < 60; i++) {
+        stepCarPhysics(
+          car,
+          { forward: true, left: true, analogThrottle: 1.0, analogSteer: 0.75 },
+          DT,
+          null,
+          'rain',
+          settings
+        );
+        if (car.tcActive) anyTc = true;
+        maxSpin = Math.max(maxSpin, car.wheelSpinSlip);
+      }
+      return { anyTc, maxSpin };
+    };
+    const tcDefault = runExitThrottle(false);
+    const tcDisabled = runExitThrottle(true);
+    assert.equal(tcDefault.anyTc, true, 'GT3 Racing TC must activate on wet corner exit');
+    assert.equal(tcDisabled.anyTc, false, 'tractionControlOff=true must disable GT3 Racing TC');
+    assert.ok(tcDisabled.maxSpin > tcDefault.maxSpin, 'Disabling GT3 Racing TC must increase rear wheelspin');
+
+    console.log(
+      `  PASS Step 11 Multi-Class Physics (Top km/h: F1 ${(topSpeeds.f1_modern * 3.6).toFixed(0)} | WEC ${(topSpeeds.wec_hypercar * 3.6).toFixed(0)} | F1C ${(topSpeeds.f1_classic * 3.6).toFixed(0)} | GT3 ${(topSpeeds.gt3 * 3.6).toFixed(0)}; 0-100/0-200: F1 ${accelStats.f1_modern.t100.toFixed(2)}/${accelStats.f1_modern.t200.toFixed(2)}s | WEC ${accelStats.wec_hypercar.t100.toFixed(2)}/${accelStats.wec_hypercar.t200.toFixed(2)}s | GT3 ${accelStats.gt3.t100.toFixed(2)}/${accelStats.gt3.t200.toFixed(2)}s; Brake 200->0: F1 ${brkF1.toFixed(0)}m | WEC ${brkWec.toFixed(0)}m | GT3 ${brkGt3.toFixed(0)}m)`
+    );
+  }
+
+  console.log('\n--- Test Step 12: Multi-Class AI Grids (17 GT3 @ Imola, 16 WEC @ Le Mans) & Qualifying ---');
+  {
+    const { LOCAL_PLAYER_ID } = await import('../src/config/constants.js');
+    const { getCategoryGridRoster } = await import('../src/config/classic_cars_data.js');
+    const { normalizeTelemetryLap } = await import('../src/telemetry/TelemetryFormat.js');
+
+    const gt3Roster = getCategoryGridRoster('gt3');
+    const wecRoster = getCategoryGridRoster('wec');
+    assert.equal(gt3Roster.length, 17, `Expected 17 GT3 drivers, got ${gt3Roster.length}`);
+    assert.equal(wecRoster.length, 16, `Expected 16 WEC drivers, got ${wecRoster.length}`);
+    assert.equal(getCategoryGridRoster('f1'), null, 'F1 grid must keep F1_2026_DRIVERS default');
+
+    const runGridSmoke = (trackId, teamId, modelVariant, driverId, expectedCount, expectedClasses) => {
+      const ws = new WorldState(getTrackById(trackId));
+      ws.startSession(
+        {
+          trackId,
+          mode: 'race',
+          withBots: true,
+          playerTeamId: teamId,
+          playerModelVariant: modelVariant,
+          playerDriverId: driverId,
+          playerGridIndex: 4,
+          lapLimit: 3,
+          skipCountdown: true,
+        },
+        LOCAL_PLAYER_ID
+      );
+      if (ws.raceState) {
+        ws.raceState.status = 'racing';
+        ws.raceState.lightsOn = 0;
+      }
+      const cars = Object.values(ws.cars);
+      assert.equal(cars.length, expectedCount, `${trackId} expected ${expectedCount} cars, got ${cars.length}`);
+      for (const c of cars) {
+        assert.ok(c.modelVariant, `${c.id} must have modelVariant assigned`);
+        assert.ok(expectedClasses.includes(c.physicsClassId), `${c.id} invalid physicsClassId ${c.physicsClassId}`);
+      }
+      // Step 120 ticks (2.0s) with player holding full throttle
+      for (let t = 0; t < 120; t++) {
+        ws.step({ [LOCAL_PLAYER_ID]: { forward: true, analogThrottle: 1.0 } }, 1 / 60);
+      }
+      for (const c of Object.values(ws.cars)) {
+        assert.ok(Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.speed), `${c.id} produced NaN`);
+        const prof = getVehiclePhysicsProfile(c);
+        const topCap = prof.car.gearTopSpeeds[prof.car.gearCount] * 1.12;
+        assert.ok(c.speed <= topCap, `${c.id} speed ${c.speed.toFixed(1)} exceeded cap ${topCap.toFixed(1)}`);
+      }
+      return ws;
+    };
+
+    const gt3Ws = runGridSmoke('imola_wec', 'porsche', '992_gt3_r', 'estre_992', 17, ['gt3']);
+    const wecWs = runGridSmoke('le_mans_sarthe', 'ferrari', '499p', 'fuoco', 16, ['wec_hypercar', 'wec_classic']);
+
+    // Verify F1 2026 grid remains strictly 22 f1_modern cars
+    const f1Ws = new WorldState(getTrackById('monza_2026'));
+    f1Ws.startSession(
+      { trackId: 'monza_2026', mode: 'race', withBots: true, playerTeamId: 'ferrari', playerModelVariant: 'sf26', playerDriverId: 'leclerc' },
+      LOCAL_PLAYER_ID
+    );
+    assert.equal(Object.keys(f1Ws.cars).length, 22, 'F1 2026 grid must stay 22 cars');
+    assert.ok(Object.values(f1Ws.cars).every((c) => c.physicsClassId === 'f1_modern'), 'All F1 2026 cars must be f1_modern');
+
+    // Verify Qualifying dynamic cutoffs for GT3 (17 -> 13 -> 8) & WEC (16 -> 12 -> 8)
+    for (const [tid, tm, mv, drv, expectedTotal, q1Next, q2Next] of [
+      ['imola_wec', 'porsche', '992_gt3_r', 'estre_992', 17, 13, 8],
+      ['le_mans_sarthe', 'ferrari', '499p', 'fuoco', 16, 12, 8],
+    ]) {
+      const qws = new WorldState(getTrackById(tid));
+      qws.startSession(
+        { trackId: tid, mode: 'qualifying', withBots: true, playerTeamId: tm, playerModelVariant: mv, playerDriverId: drv },
+        LOCAL_PLAYER_ID
+      );
+      assert.equal(qws.qualifyingState.activeDriverIds.length, expectedTotal, `${tid} Q1 count`);
+      qws.skipAllQualifyingToRace(LOCAL_PLAYER_ID);
+      assert.equal(Object.keys(qws.cars).length, expectedTotal, `${tid} race grid after quali must keep ${expectedTotal} cars`);
+      assert.ok(
+        Object.values(qws.cars).every((c) => c.modelVariant),
+        `${tid} race cars after quali must keep modelVariant`
+      );
+    }
+
+    // Verify telemetry metadata preserves physicsClassId
+    const telLap = normalizeTelemetryLap({
+      trackId: 'imola_wec',
+      lapTimeSec: 102.456,
+      physicsClassId: 'gt3',
+      samples: { d: [0, 0.5, 1], t: [0, 51, 102.456], v: [120, 210, 140], th: [100, 100, 100], br: [0, 0, 0] },
+    });
+    assert.equal(telLap.physicsClassId, 'gt3', 'Telemetry lap must preserve physicsClassId');
+
+    console.log(
+      `  PASS Step 12 Multi-Class Grids (${Object.keys(gt3Ws.cars).length} GT3 @ Imola, ${Object.keys(wecWs.cars).length} WEC @ Le Mans, 22 F1 @ Monza + dynamic Q1/Q2/Q3 & telemetry class)`
+    );
+  }
   console.log('\nALL TESTS PASSED!');
 }
 

@@ -5,12 +5,34 @@
  */
 
 import { F1_2026_DRIVERS, F1_2026_TEAMS } from '../config/f1_2026_data.js';
+import { findAnyDriverById, getTeamMetaAny } from '../config/classic_cars_data.js';
 import { getDifficultyConfig } from '../config/difficulty.js';
 import { formatLapTime } from './TimingSystem.js';
 
 const _driverByIdMap = new Map(F1_2026_DRIVERS.map((d) => [d.id, d]));
 const _qualiCarsByDriverScratch = new Map();
 const _qualiEntriesScratch = [];
+
+function resolveQualifyingCutoffs(totalCars) {
+  const n = Math.max(2, Number(totalCars) || 22);
+  if (n >= 20) return { q1Advance: 16, q2Advance: 10 };
+  if (n >= 14) {
+    const q1 = Math.max(8, n - 4);
+    const q2 = Math.max(6, Math.min(10, Math.round(n * 0.5)));
+    return { q1Advance: q1, q2Advance: q2 };
+  }
+  const q1 = Math.max(4, Math.ceil(n * 0.75));
+  const q2 = Math.max(2, Math.ceil(n * 0.5));
+  return { q1Advance: q1, q2Advance: q2 };
+}
+
+function getStageAdvanceCount(qualifyingState) {
+  const total = qualifyingState?.totalGridCount || qualifyingState?.activeDriverIds?.length || 22;
+  const { q1Advance, q2Advance } = resolveQualifyingCutoffs(total);
+  if (qualifyingState?.stageId === 'Q1') return Math.min(total, q1Advance);
+  if (qualifyingState?.stageId === 'Q2') return Math.min(total, q2Advance);
+  return qualifyingState?.activeDriverIds?.length || q2Advance;
+}
 
 export const QUALIFYING_STAGES = {
   Q1: {
@@ -96,6 +118,7 @@ export function createInitialQualifyingState(
     elapsedInStage: 0,
     inLapElapsed: 0,
     autoAdvanceTimer: 0,
+    totalGridCount: allDriverIds.length,
     activeDriverIds: [...allDriverIds],
     nextActiveDriverIds: [],
     eliminatedAfterQ1: [],
@@ -138,8 +161,8 @@ export function voteSkipQualifying(qualifyingState, playerId = 'player_1') {
  * Stima un tempo sul giro realistico per bot (o giocatore in caso di skip anticipato).
  */
 export function computeSimulatedQualifyingLap(driverId, car, worldState, stageIndex) {
-  const driver = F1_2026_DRIVERS.find((d) => d.id === driverId);
-  const team = driver ? F1_2026_TEAMS[driver.teamId] : null;
+  const driver = _driverByIdMap.get(driverId) || findAnyDriverById(driverId);
+  const team = driver ? (getTeamMetaAny(driver.teamId) || F1_2026_TEAMS[driver.teamId]) : null;
   const rawPerf = car?.skillFactor ?? ((driver?.skill ?? 0.94) * (team?.pace ?? 0.96));
 
   const diff = getDifficultyConfig(worldState.physicsSettings || worldState.difficultyId);
@@ -182,8 +205,8 @@ function buildQualifyingStandings(worldState, qualifyingState) {
   for (let i = 0; i < activeIds.length; i++) {
     const driverId = activeIds[i];
     const car = carsByDriverId.get(driverId) || null;
-    const driver = _driverByIdMap.get(driverId);
-    const team = driver ? F1_2026_TEAMS[driver.teamId] : null;
+    const driver = _driverByIdMap.get(driverId) || findAnyDriverById(driverId);
+    const team = driver ? (getTeamMetaAny(driver.teamId) || F1_2026_TEAMS[driver.teamId]) : null;
     const bestLapTime = car?.timing?.bestLapTime ?? null;
     const perf = car?.skillFactor ?? ((driver?.skill ?? 0.94) * (team?.pace ?? 0.96));
 
@@ -276,7 +299,10 @@ function buildQualifyingStandings(worldState, qualifyingState) {
     row.penaltySeconds = 0;
     row.currentLapInvalidated = entry.currentLapInvalidated;
     row.gapToLeader = gapToLeader;
-    row.inEliminationZone = stage.advanceCount < stage.activeCount && pos > stage.advanceCount;
+    row.inEliminationZone =
+      qualifyingState.stageId !== 'Q3' &&
+      getStageAdvanceCount(qualifyingState) < entries.length &&
+      pos > getStageAdvanceCount(qualifyingState);
     row.stageEliminated = qualifyingState.stageId;
   }
 
@@ -503,12 +529,13 @@ export function finalizeQualifyingStage(
   q.autoAdvanceTimer = STAGE_AUTO_ADVANCE_SECONDS;
 
   if (q.stageId === 'Q1') {
-    q.eliminatedAfterQ1 = q.standings.slice(16, 22).map((row, idx) => ({
+    const cut = Math.min(q.standings.length, resolveQualifyingCutoffs(q.totalGridCount || q.standings.length).q1Advance);
+    q.eliminatedAfterQ1 = q.standings.slice(cut).map((row, idx) => ({
       ...row,
-      position: 17 + idx,
+      position: cut + 1 + idx,
       stageEliminated: 'Q1',
     }));
-    q.nextActiveDriverIds = q.standings.slice(0, 16).map((row) => row.driverId);
+    q.nextActiveDriverIds = q.standings.slice(0, cut).map((row) => row.driverId);
     const humanIds = q.humanDriverIds || [q.playerDriverId];
     if (!q.eliminatedByDriverId) q.eliminatedByDriverId = {};
     for (const row of q.eliminatedAfterQ1) {
@@ -523,12 +550,13 @@ export function finalizeQualifyingStage(
     q.allHumansEliminated = humanIds.every((id) => !q.nextActiveDriverIds.includes(id));
     q.status = 'stage_complete';
   } else if (q.stageId === 'Q2') {
-    q.eliminatedAfterQ2 = q.standings.slice(10, 16).map((row, idx) => ({
+    const cut = Math.min(q.standings.length, resolveQualifyingCutoffs(q.totalGridCount || q.standings.length).q2Advance);
+    q.eliminatedAfterQ2 = q.standings.slice(cut).map((row, idx) => ({
       ...row,
-      position: 11 + idx,
+      position: cut + 1 + idx,
       stageEliminated: 'Q2',
     }));
-    q.nextActiveDriverIds = q.standings.slice(0, 10).map((row) => row.driverId);
+    q.nextActiveDriverIds = q.standings.slice(0, cut).map((row) => row.driverId);
     const humanIds = q.humanDriverIds || [q.playerDriverId];
     if (!q.eliminatedByDriverId) q.eliminatedByDriverId = {};
     for (const row of q.eliminatedAfterQ2) {
@@ -543,7 +571,7 @@ export function finalizeQualifyingStage(
     q.allHumansEliminated = humanIds.every((id) => !q.nextActiveDriverIds.includes(id));
     q.status = 'stage_complete';
   } else {
-    q.top10Results = q.standings.slice(0, 10).map((row, idx) => ({
+    q.top10Results = q.standings.map((row, idx) => ({
       ...row,
       position: idx + 1,
       stageEliminated: 'Q3',

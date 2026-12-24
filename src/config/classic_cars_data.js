@@ -1,5 +1,5 @@
 /**
- * Catalogo centralizzato scuderie e vetture storiche / WEC / GT3 / Stradali selezionabili
+ * Catalogo centralizzato scuderie e vetture storiche / WEC / GT3 selezionabili
  * nel GARAGE senza inquinare `F1_2026_TEAMS` / `F1_2026_DRIVERS` (che governano Carriera 2026,
  * Classifica Ufficiale, 11 box pit-lane e griglia bot).
  */
@@ -36,14 +36,6 @@ export const GARAGE_CATEGORIES = Object.freeze([
     subtitle: 'Gran Turismo da competizione e vetture 24 Ore.',
     accent: '#38bdf8',
   }),
-  Object.freeze({
-    id: 'street',
-    label: 'AUTO COMUNI',
-    shortLabel: 'STRADALI',
-    badge: 'STRADALI & HYPERCAR',
-    subtitle: 'Sportive stradali, berline ad alte prestazioni e hypercar.',
-    accent: '#10b981',
-  }),
 ]);
 
 /**
@@ -60,7 +52,7 @@ export const CLASSIC_TEAMS = Object.freeze({
     isClassic: true,
     defaultModel: 'r25',
     badgeLabel: '2005',
-    driverGloveTeamId: 'alpine',
+    driverGloveTeamId: 'renault',
   }),
   alfa_romeo: Object.freeze({
     id: 'alfa_romeo',
@@ -70,9 +62,9 @@ export const CLASSIC_TEAMS = Object.freeze({
     wingColor: '#f8fafc',
     pace: 0.960,
     isClassic: true,
-    defaultModel: 'giulia_gtam',
+    defaultModel: 't33_2',
     badgeLabel: 'ITALIA',
-    driverGloveTeamId: 'ferrari',
+    driverGloveTeamId: 'alfa_romeo',
   }),
   bugatti: Object.freeze({
     id: 'bugatti',
@@ -84,7 +76,7 @@ export const CLASSIC_TEAMS = Object.freeze({
     isClassic: true,
     defaultModel: 'eb110_lm',
     badgeLabel: 'LE MANS',
-    driverGloveTeamId: 'alpine',
+    driverGloveTeamId: 'bugatti',
   }),
   lamborghini: Object.freeze({
     id: 'lamborghini',
@@ -96,7 +88,7 @@ export const CLASSIC_TEAMS = Object.freeze({
     isClassic: true,
     defaultModel: 'huracan_gt3',
     badgeLabel: 'GT3',
-    driverGloveTeamId: 'aston_martin',
+    driverGloveTeamId: 'lamborghini',
   }),
   mercedes_amg: Object.freeze({
     id: 'mercedes_amg',
@@ -108,7 +100,7 @@ export const CLASSIC_TEAMS = Object.freeze({
     isClassic: true,
     defaultModel: 'amg_gt3',
     badgeLabel: 'GT3 EVO',
-    driverGloveTeamId: 'red_bull',
+    driverGloveTeamId: 'mercedes_amg',
   }),
   bmw: Object.freeze({
     id: 'bmw',
@@ -120,19 +112,55 @@ export const CLASSIC_TEAMS = Object.freeze({
     isClassic: true,
     defaultModel: 'm3_touring_24h',
     badgeLabel: '24H',
-    driverGloveTeamId: 'williams',
+    driverGloveTeamId: 'bmw',
   }),
-  pagani: Object.freeze({
-    id: 'pagani',
-    name: 'Pagani',
-    primaryColor: '#e2e8f0',
-    secondaryColor: '#18181b',
-    wingColor: '#dc2626',
-    pace: 0.965,
+  lotus: Object.freeze({
+    id: 'lotus',
+    name: 'Team Lotus',
+    primaryColor: '#64748b',
+    secondaryColor: '#0284c7',
+    wingColor: '#facc15',
+    pace: 0.985,
     isClassic: true,
-    defaultModel: 'zonda_cinque',
+    defaultModel: 'lotus_72d',
+    badgeLabel: '1972',
+    driverGloveTeamId: 'lotus',
+  }),
+  porsche: Object.freeze({
+    id: 'porsche',
+    name: 'Porsche Motorsport',
+    primaryColor: '#f8fafc',
+    secondaryColor: '#dc2626',
+    wingColor: '#0f172a',
+    pace: 0.978,
+    isClassic: true,
+    defaultModel: '992_gt3_r',
+    badgeLabel: 'GT3',
+    driverGloveTeamId: 'porsche',
+  }),
+  mazda: Object.freeze({
+    id: 'mazda',
+    name: 'Mazdaspeed',
+    primaryColor: '#f97316',
+    secondaryColor: '#15803d',
+    wingColor: '#f8fafc',
+    pace: 0.974,
+    isClassic: true,
+    defaultModel: '787b',
+    badgeLabel: 'LE MANS',
+    driverGloveTeamId: 'mazda',
+  }),
+  peugeot: Object.freeze({
+    id: 'peugeot',
+    name: 'Peugeot Sport',
+    primaryColor: '#1e293b',
+    secondaryColor: '#84cc16',
+    wingColor: '#f8fafc',
+    pace: 0.976,
+    isClassic: true,
+    defaultModel: '9x8_evo',
     badgeLabel: 'HYPERCAR',
-    driverGloveTeamId: 'mercedes',
+    driverGloveTeamId: 'peugeot',
   }),
 });
 
@@ -142,7 +170,7 @@ export const ALL_SELECTABLE_TEAMS = Object.freeze({
 });
 
 /**
- * Modelli selezionabili per ogni marca, ciascuno assegnato alla propria categoria (`f1`, `wec`, `gt3`, `street`).
+ * Modelli selezionabili per ogni marca, ciascuno assegnato alla propria categoria (`f1`, `wec`, `gt3`).
  */
 export const CAR_MODELS_BY_TEAM = Object.freeze({
   ferrari: Object.freeze([
@@ -191,6 +219,28 @@ export const CAR_MODELS_BY_TEAM = Object.freeze({
       driverTeamId: 'ferrari',
     }),
     Object.freeze({
+      id: 'f2004',
+      label: 'F2004 (2004)',
+      shortLabel: 'F2004',
+      year: 2004,
+      category: 'f1',
+      templateKey: 'ferrari_f2004',
+      is2026Default: false,
+      paceLabel: 'F1 CLASSIC • CAMPIONE 2004 V10',
+      driverTeamId: 'ferrari',
+    }),
+    Object.freeze({
+      id: '312t',
+      label: '312T (1976)',
+      shortLabel: '312T',
+      year: 1976,
+      category: 'f1',
+      templateKey: 'ferrari_312t_1976',
+      is2026Default: false,
+      paceLabel: 'F1 CLASSIC • STAGIONE 1976 FLAT-12',
+      driverTeamId: 'ferrari',
+    }),
+    Object.freeze({
       id: '499p',
       label: '499P (2024)',
       shortLabel: '499P',
@@ -202,6 +252,119 @@ export const CAR_MODELS_BY_TEAM = Object.freeze({
       isNonF1: true,
       paceLabel: 'WEC HYPERCAR #50 • LE MANS 2024',
       driverTeamId: 'ferrari',
+    }),
+    Object.freeze({
+      id: '296_gt3',
+      label: '296 GT3 (2024)',
+      shortLabel: '296 GT3',
+      year: 2024,
+      category: 'gt3',
+      templateKey: 'ferrari_296_gt3',
+      is2026Default: false,
+      isClosedCockpit: true,
+      isNonF1: true,
+      paceLabel: 'GT3 • COMPETIZIONI GT V6 BITURBO',
+      driverTeamId: 'ferrari',
+    }),
+  ]),
+  mclaren: Object.freeze([
+    Object.freeze({
+      id: 'mcl40',
+      label: 'MCL40 (2026)',
+      shortLabel: 'MCL40',
+      year: 2026,
+      category: 'f1',
+      templateKey: 'mclaren',
+      is2026Default: true,
+      paceLabel: 'PASSO TELAIO 2026: 99.6%',
+      driverTeamId: 'mclaren',
+    }),
+    Object.freeze({
+      id: 'mp4_23',
+      label: 'MP4/23 (2008)',
+      shortLabel: 'MP4/23',
+      year: 2008,
+      category: 'f1',
+      templateKey: 'mclaren_mp423_2008',
+      is2026Default: false,
+      paceLabel: 'F1 CLASSIC • CAMPIONE 2008 V8',
+      driverTeamId: 'mclaren',
+    }),
+    Object.freeze({
+      id: 'mp4_4',
+      label: 'MP4/4 (1988)',
+      shortLabel: 'MP4/4',
+      year: 1988,
+      category: 'f1',
+      templateKey: 'mclaren_mp44_1988',
+      is2026Default: false,
+      paceLabel: 'F1 CLASSIC • SENNA / PROST 1988',
+      driverTeamId: 'mclaren',
+    }),
+    Object.freeze({
+      id: '720s_gt3',
+      label: '720S GT3 (2020)',
+      shortLabel: '720S GT3',
+      year: 2020,
+      category: 'gt3',
+      templateKey: 'mclaren_720s_gt3_2020',
+      is2026Default: false,
+      isClosedCockpit: true,
+      isNonF1: true,
+      paceLabel: 'GT3 • V8 BITURBO',
+      driverTeamId: 'mclaren',
+    }),
+  ]),
+  audi: Object.freeze([
+    Object.freeze({
+      id: 'r26',
+      label: 'R26 (2026)',
+      shortLabel: 'R26',
+      year: 2026,
+      category: 'f1',
+      templateKey: 'audi',
+      is2026Default: true,
+      paceLabel: 'PASSO TELAIO 2026: 97.6%',
+      driverTeamId: 'audi',
+    }),
+    Object.freeze({
+      id: 'r8_lms_gt3',
+      label: 'R8 LMS GT3 (2019)',
+      shortLabel: 'R8 GT3',
+      year: 2019,
+      category: 'gt3',
+      templateKey: 'audi_r8_lms_gt3_2019',
+      is2026Default: false,
+      isClosedCockpit: true,
+      isNonF1: true,
+      paceLabel: 'GT3 • V10 5.2 ASPIRATO',
+      driverTeamId: 'audi',
+    }),
+  ]),
+  cadillac: Object.freeze([
+    Object.freeze({
+      id: 'mac26',
+      label: 'MAC-26 (2026)',
+      shortLabel: 'MAC-26',
+      year: 2026,
+      category: 'f1',
+      templateKey: 'cadillac',
+      is2026Default: true,
+      paceLabel: 'PASSO TELAIO 2026: 97.1%',
+      driverTeamId: 'cadillac',
+    }),
+    Object.freeze({
+      id: 'v_series_r',
+      label: 'V-Series.R (2023)',
+      shortLabel: 'V-Series.R',
+      year: 2023,
+      category: 'wec',
+      templateKey: 'cadillac_v_series_r_2023',
+      is2026Default: false,
+      isClosedCockpit: true,
+      isNonF1: true,
+      paceLabel: 'WEC LMDH • V8 ASPIRATO 5.5',
+      driverTeamId: 'cadillac',
     }),
   ]),
   red_bull: Object.freeze([
@@ -238,7 +401,7 @@ export const CAR_MODELS_BY_TEAM = Object.freeze({
       templateKey: 'renault_r25',
       is2026Default: false,
       paceLabel: 'F1 CLASSIC • CAMPIONE 2005',
-      driverTeamId: 'alpine',
+      driverTeamId: 'renault',
     }),
   ]),
   alfa_romeo: Object.freeze([
@@ -253,33 +416,7 @@ export const CAR_MODELS_BY_TEAM = Object.freeze({
       isClosedCockpit: true,
       isNonF1: true,
       paceLabel: 'WEC PROTOTIPO • LE MANS 1968',
-      driverTeamId: 'ferrari',
-    }),
-    Object.freeze({
-      id: 'giulia_gtam',
-      label: 'Giulia GTAm (2021)',
-      shortLabel: 'GTAm',
-      year: 2021,
-      category: 'street',
-      templateKey: 'alfa_romeo_giulia_gtam',
-      is2026Default: false,
-      isClosedCockpit: true,
-      isNonF1: true,
-      paceLabel: 'STRADALE SPORT • 2.9 V6 BITURBO 540 CV',
-      driverTeamId: 'ferrari',
-    }),
-    Object.freeze({
-      id: '4c',
-      label: '4C Type 960 (2018)',
-      shortLabel: '4C',
-      year: 2018,
-      category: 'street',
-      templateKey: 'alfa_romeo_4c',
-      is2026Default: false,
-      isClosedCockpit: true,
-      isNonF1: true,
-      paceLabel: 'STRADALE SPORT • MONOSCOCCA CARBONIO',
-      driverTeamId: 'ferrari',
+      driverTeamId: 'alfa_romeo',
     }),
   ]),
   bugatti: Object.freeze([
@@ -294,7 +431,7 @@ export const CAR_MODELS_BY_TEAM = Object.freeze({
       isClosedCockpit: true,
       isNonF1: true,
       paceLabel: 'WEC GT1 • 24H LE MANS 1994',
-      driverTeamId: 'alpine',
+      driverTeamId: 'bugatti',
     }),
   ]),
   lamborghini: Object.freeze([
@@ -309,7 +446,7 @@ export const CAR_MODELS_BY_TEAM = Object.freeze({
       isClosedCockpit: true,
       isNonF1: true,
       paceLabel: 'GT3 • SQUADRA CORSE V10',
-      driverTeamId: 'aston_martin',
+      driverTeamId: 'lamborghini',
     }),
   ]),
   mercedes_amg: Object.freeze([
@@ -323,8 +460,8 @@ export const CAR_MODELS_BY_TEAM = Object.freeze({
       is2026Default: false,
       isClosedCockpit: true,
       isNonF1: true,
-      paceLabel: 'GT3 EVO • RED BULL RACING V8',
-      driverTeamId: 'red_bull',
+      paceLabel: 'GT3 EVO • MERCEDES-AMG V8',
+      driverTeamId: 'mercedes_amg',
     }),
   ]),
   bmw: Object.freeze([
@@ -339,28 +476,84 @@ export const CAR_MODELS_BY_TEAM = Object.freeze({
       isClosedCockpit: true,
       isNonF1: true,
       paceLabel: 'GT / TOURING 24H • SHELL HELIX',
-      driverTeamId: 'williams',
+      driverTeamId: 'bmw',
     }),
-  ]),
-  pagani: Object.freeze([
     Object.freeze({
-      id: 'zonda_cinque',
-      label: 'Zonda Cinque (2009)',
-      shortLabel: 'Cinque',
-      year: 2009,
-      category: 'street',
-      templateKey: 'pagani_zonda_cinque',
+      id: 'm4_gt3',
+      label: 'M4 GT3 (2022)',
+      shortLabel: 'M4 GT3',
+      year: 2022,
+      category: 'gt3',
+      templateKey: 'bmw_m4_gt3_2022',
       is2026Default: false,
       isClosedCockpit: true,
       isNonF1: true,
-      paceLabel: 'HYPERCAR STRADALE • V12 AMG 678 CV',
-      driverTeamId: 'mercedes',
+      paceLabel: 'GT3 • P58 3.0 BITURBO',
+      driverTeamId: 'bmw',
+    }),
+  ]),
+  lotus: Object.freeze([
+    Object.freeze({
+      id: 'lotus_72d',
+      label: '72D (1972)',
+      shortLabel: '72D',
+      year: 1972,
+      category: 'f1',
+      templateKey: 'lotus_72d_1972',
+      is2026Default: false,
+      paceLabel: 'F1 CLASSIC • CLASSIC TEAM LOTUS #5 (1972)',
+      driverTeamId: 'lotus',
+    }),
+  ]),
+  porsche: Object.freeze([
+    Object.freeze({
+      id: '992_gt3_r',
+      label: '911 (992) GT3 R (2024)',
+      shortLabel: '992 GT3 R',
+      year: 2024,
+      category: 'gt3',
+      templateKey: 'porsche_992_gt3_r_2024',
+      is2026Default: false,
+      isClosedCockpit: true,
+      isNonF1: true,
+      paceLabel: 'GT3 • FLAT-6 4.2 ASPIRATO',
+      driverTeamId: 'porsche',
+    }),
+  ]),
+  mazda: Object.freeze([
+    Object.freeze({
+      id: '787b',
+      label: '787B (1991)',
+      shortLabel: '787B',
+      year: 1991,
+      category: 'wec',
+      templateKey: 'mazda_787b_1991',
+      is2026Default: false,
+      isClosedCockpit: true,
+      isNonF1: true,
+      paceLabel: 'WEC GRUPPO C • LE MANS 1991 ROTARY',
+      driverTeamId: 'mazda',
+    }),
+  ]),
+  peugeot: Object.freeze([
+    Object.freeze({
+      id: '9x8_evo',
+      label: '9X8 EVO (2024)',
+      shortLabel: '9X8 EVO',
+      year: 2024,
+      category: 'wec',
+      templateKey: 'peugeot_9x8_evo_2024',
+      is2026Default: false,
+      isClosedCockpit: true,
+      isNonF1: true,
+      paceLabel: 'WEC HYPERCAR • LE MANS 2024',
+      driverTeamId: 'peugeot',
     }),
   ]),
 });
 
 /**
- * Piloti ufficiali storici / endurance / GT3 / stradali associati a ciascun modello non-2026.
+ * Piloti ufficiali storici / endurance / GT3 associati a ciascun modello non-2026.
  * `photoId` punta a `public/assets/drivers/<photoId>.webp` (con fallback SVG nitido).
  */
 export const CLASSIC_DRIVERS_BY_TEMPLATE = Object.freeze({
@@ -409,14 +602,61 @@ export const CLASSIC_DRIVERS_BY_TEMPLATE = Object.freeze({
     Object.freeze({ id: 'farfus_24h', name: 'Augusto Farfus', code: 'FAR', number: 98, teamId: 'bmw', helmetColor: '#eab308', skill: 0.980, roleLabel: 'BMW 24H Shell Helix' }),
     Object.freeze({ id: 'harper_24h', name: 'Dan Harper', code: 'HAR', number: 98, teamId: 'bmw', helmetColor: '#0284c7', skill: 0.978, roleLabel: 'BMW 24H Shell Helix' }),
   ]),
-  alfa_romeo_giulia_gtam: Object.freeze([
-    Object.freeze({ id: 'test_alfa_gtam', name: 'Collaudatore Alfa', code: 'ALF', number: 10, teamId: 'alfa_romeo', helmetColor: '#b91c1c', skill: 0.960, roleLabel: 'Alfa Romeo Stradale' }),
+  ferrari_f2004: Object.freeze([
+    Object.freeze({ id: 'schumacher_2004', photoId: 'schumacher', name: 'Michael Schumacher', code: 'MSC', number: 1, teamId: 'ferrari', helmetColor: '#dc2626', skill: 0.999, roleLabel: 'Scuderia Ferrari 2004' }),
+    Object.freeze({ id: 'barrichello_2004', photoId: 'barrichello', name: 'Rubens Barrichello', code: 'BAR', number: 2, teamId: 'ferrari', helmetColor: '#f8fafc', skill: 0.984, roleLabel: 'Scuderia Ferrari 2004' }),
   ]),
-  alfa_romeo_4c: Object.freeze([
-    Object.freeze({ id: 'test_alfa_4c', name: 'Collaudatore Alfa', code: 'ALF', number: 4, teamId: 'alfa_romeo', helmetColor: '#b91c1c', skill: 0.955, roleLabel: 'Alfa Romeo Stradale' }),
+  ferrari_312t_1976: Object.freeze([
+    Object.freeze({ id: 'lauda_1976', name: 'Niki Lauda', code: 'LAU', number: 1, teamId: 'ferrari', helmetColor: '#dc2626', skill: 0.996, roleLabel: 'Scuderia Ferrari 1976' }),
+    Object.freeze({ id: 'regazzoni_1976', name: 'Clay Regazzoni', code: 'REG', number: 2, teamId: 'ferrari', helmetColor: '#f8fafc', skill: 0.980, roleLabel: 'Scuderia Ferrari 1976' }),
   ]),
-  pagani_zonda_cinque: Object.freeze([
-    Object.freeze({ id: 'test_pagani', name: 'Collaudatore Pagani', code: 'PAG', number: 5, teamId: 'pagani', helmetColor: '#e2e8f0', skill: 0.970, roleLabel: 'Pagani Automobili' }),
+  mclaren_mp44_1988: Object.freeze([
+    Object.freeze({ id: 'senna_1988', name: 'Ayrton Senna', code: 'SEN', number: 12, teamId: 'mclaren', helmetColor: '#facc15', skill: 0.999, roleLabel: 'McLaren Honda 1988' }),
+    Object.freeze({ id: 'prost_1988', name: 'Alain Prost', code: 'PRO', number: 11, teamId: 'mclaren', helmetColor: '#f8fafc', skill: 0.996, roleLabel: 'McLaren Honda 1988' }),
+  ]),
+  mclaren_mp423_2008: Object.freeze([
+    Object.freeze({ id: 'hamilton_2008', photoId: 'hamilton', name: 'Lewis Hamilton', code: 'HAM', number: 22, teamId: 'mclaren', helmetColor: '#facc15', skill: 0.996, roleLabel: 'McLaren Mercedes 2008' }),
+    Object.freeze({ id: 'kovalainen_2008', name: 'Heikki Kovalainen', code: 'KOV', number: 23, teamId: 'mclaren', helmetColor: '#94a3b8', skill: 0.974, roleLabel: 'McLaren Mercedes 2008' }),
+  ]),
+  lotus_72d_1972: Object.freeze([
+    Object.freeze({ id: 'fittipaldi_1972', name: 'Emerson Fittipaldi', code: 'FIT', number: 8, teamId: 'lotus', helmetColor: '#facc15', skill: 0.992, roleLabel: 'JPS Team Lotus 1972' }),
+    Object.freeze({ id: 'walker_1972', name: 'Dave Walker', code: 'WAL', number: 9, teamId: 'lotus', helmetColor: '#0f172a', skill: 0.968, roleLabel: 'JPS Team Lotus 1972' }),
+  ]),
+  mazda_787b_1991: Object.freeze([
+    Object.freeze({ id: 'herbert_787b', name: 'Johnny Herbert', code: 'HER', number: 55, teamId: 'mazda', helmetColor: '#f97316', skill: 0.985, roleLabel: 'Mazdaspeed #55' }),
+    Object.freeze({ id: 'weidler_787b', name: 'Volker Weidler', code: 'WEI', number: 55, teamId: 'mazda', helmetColor: '#15803d', skill: 0.982, roleLabel: 'Mazdaspeed #55' }),
+    Object.freeze({ id: 'gachot_787b', name: 'Bertrand Gachot', code: 'GAC', number: 55, teamId: 'mazda', helmetColor: '#f8fafc', skill: 0.981, roleLabel: 'Mazdaspeed #55' }),
+  ]),
+  peugeot_9x8_evo_2024: Object.freeze([
+    Object.freeze({ id: 'vergne_9x8', name: 'Jean-Éric Vergne', code: 'VER', number: 93, teamId: 'peugeot', helmetColor: '#84cc16', skill: 0.984, roleLabel: 'Peugeot Total #93' }),
+    Object.freeze({ id: 'jensen_9x8', name: 'Mikkel Jensen', code: 'JEN', number: 93, teamId: 'peugeot', helmetColor: '#f8fafc', skill: 0.981, roleLabel: 'Peugeot Total #93' }),
+    Object.freeze({ id: 'muller_9x8', name: 'Nico Müller', code: 'MUL', number: 93, teamId: 'peugeot', helmetColor: '#38bdf8', skill: 0.980, roleLabel: 'Peugeot Total #93' }),
+  ]),
+  cadillac_v_series_r_2023: Object.freeze([
+    Object.freeze({ id: 'bourdais_cad', name: 'Sébastien Bourdais', code: 'BOU', number: 1, teamId: 'cadillac', helmetColor: '#facc15', skill: 0.985, roleLabel: 'Cadillac Racing #01' }),
+    Object.freeze({ id: 'bamber_cad', name: 'Earl Bamber', code: 'BAM', number: 2, teamId: 'cadillac', helmetColor: '#0284c7', skill: 0.982, roleLabel: 'Cadillac Racing #2' }),
+    Object.freeze({ id: 'lynn_cad', name: 'Alex Lynn', code: 'LYN', number: 2, teamId: 'cadillac', helmetColor: '#f8fafc', skill: 0.981, roleLabel: 'Cadillac Racing #2' }),
+  ]),
+  ferrari_296_gt3: Object.freeze([
+    Object.freeze({ id: 'rigon_296', name: 'Davide Rigon', code: 'RIG', number: 54, teamId: 'ferrari', helmetColor: '#dc2626', skill: 0.984, roleLabel: 'AF Corse Vista #54' }),
+    Object.freeze({ id: 'flohr_296', name: 'Thomas Flohr', code: 'FLO', number: 54, teamId: 'ferrari', helmetColor: '#f8fafc', skill: 0.978, roleLabel: 'AF Corse Vista #54' }),
+    Object.freeze({ id: 'castellacci_296', name: 'Francesco Castellacci', code: 'CAS', number: 54, teamId: 'ferrari', helmetColor: '#facc15', skill: 0.980, roleLabel: 'AF Corse Vista #54' }),
+  ]),
+  porsche_992_gt3_r_2024: Object.freeze([
+    Object.freeze({ id: 'estre_992', name: 'Kévin Estre', code: 'EST', number: 911, teamId: 'porsche', helmetColor: '#dc2626', skill: 0.986, roleLabel: 'Manthey EMA #911' }),
+    Object.freeze({ id: 'vanthoor_992', name: 'Laurens Vanthoor', code: 'VAN', number: 911, teamId: 'porsche', helmetColor: '#f8fafc', skill: 0.984, roleLabel: 'Manthey EMA #911' }),
+  ]),
+  bmw_m4_gt3_2022: Object.freeze([
+    Object.freeze({ id: 'vdl_m4', name: 'Sheldon van der Linde', code: 'VDL', number: 31, teamId: 'bmw', helmetColor: '#0284c7', skill: 0.984, roleLabel: 'BMW M Team WRT' }),
+    Object.freeze({ id: 'dvanthoor_m4', name: 'Dries Vanthoor', code: 'VAN', number: 32, teamId: 'bmw', helmetColor: '#f8fafc', skill: 0.983, roleLabel: 'BMW M Team WRT' }),
+  ]),
+  audi_r8_lms_gt3_2019: Object.freeze([
+    Object.freeze({ id: 'mies_r8', name: 'Christopher Mies', code: 'MIE', number: 29, teamId: 'audi', helmetColor: '#dc2626', skill: 0.983, roleLabel: 'Audi Sport Land' }),
+    Object.freeze({ id: 'kvdl_r8', name: 'Kelvin van der Linde', code: 'VDL', number: 31, teamId: 'audi', helmetColor: '#f8fafc', skill: 0.984, roleLabel: 'Audi Sport Land' }),
+  ]),
+  mclaren_720s_gt3_2020: Object.freeze([
+    Object.freeze({ id: 'kirchhofer_720s', name: 'Marvin Kirchhöfer', code: 'KIR', number: 7, teamId: 'mclaren', helmetColor: '#f97316', skill: 0.984, roleLabel: 'Inception #7 GT3' }),
+    Object.freeze({ id: 'bell_720s', name: 'Rob Bell', code: 'BEL', number: 59, teamId: 'mclaren', helmetColor: '#f8fafc', skill: 0.981, roleLabel: 'McLaren Factory' }),
   ]),
 });
 
@@ -429,22 +669,35 @@ export const TEMPLATE_TO_DRIVER_TEAM_ID = Object.freeze({
   ferrari_f2001: 'ferrari',
   ferrari_499p: 'ferrari',
   red_bull_rb16b: 'red_bull',
-  renault_r25: 'alpine',
-  renault: 'alpine',
-  alfa_romeo_t33_2: 'ferrari',
-  alfa_romeo_giulia_gtam: 'ferrari',
-  alfa_romeo_4c: 'ferrari',
-  alfa_romeo: 'ferrari',
-  bugatti_eb110_lm: 'alpine',
-  bugatti: 'alpine',
-  lamborghini_huracan_gt3: 'aston_martin',
-  lamborghini: 'aston_martin',
-  mercedes_amg_gt3: 'red_bull',
-  mercedes_amg: 'red_bull',
-  bmw_m3_touring_24h: 'williams',
-  bmw: 'williams',
-  pagani_zonda_cinque: 'mercedes',
-  pagani: 'mercedes',
+  renault_r25: 'renault',
+  renault: 'renault',
+  alfa_romeo_t33_2: 'alfa_romeo',
+  alfa_romeo: 'alfa_romeo',
+  bugatti_eb110_lm: 'bugatti',
+  bugatti: 'bugatti',
+  lamborghini_huracan_gt3: 'lamborghini',
+  lamborghini: 'lamborghini',
+  mercedes_amg_gt3: 'mercedes_amg',
+  mercedes_amg: 'mercedes_amg',
+  bmw_m3_touring_24h: 'bmw',
+  bmw_m4_gt3_2022: 'bmw',
+  bmw: 'bmw',
+  ferrari_f2004: 'ferrari',
+  ferrari_312t_1976: 'ferrari',
+  ferrari_296_gt3: 'ferrari',
+  mclaren_mp44_1988: 'mclaren',
+  mclaren_mp423_2008: 'mclaren',
+  mclaren_720s_gt3_2020: 'mclaren',
+  lotus_72d_1972: 'lotus',
+  lotus: 'lotus',
+  porsche_992_gt3_r_2024: 'porsche',
+  porsche: 'porsche',
+  mazda_787b_1991: 'mazda',
+  mazda: 'mazda',
+  peugeot_9x8_evo_2024: 'peugeot',
+  peugeot: 'peugeot',
+  cadillac_v_series_r_2023: 'cadillac',
+  audi_r8_lms_gt3_2019: 'audi',
 });
 
 export const TEMPLATE_META_BY_KEY = Object.freeze(
@@ -492,7 +745,7 @@ export function getTeamModels(teamId, categoryFilter = null) {
 export function getGarageBrandsForCategory(categoryId) {
   const cat = String(categoryId || 'f1').trim().toLowerCase();
   if (cat === 'f1') {
-    return [...Object.values(F1_2026_TEAMS), CLASSIC_TEAMS.renault];
+    return [...Object.values(F1_2026_TEAMS), CLASSIC_TEAMS.renault, CLASSIC_TEAMS.lotus];
   }
   const seen = new Set();
   const brands = [];
@@ -523,6 +776,65 @@ export function getGarageCategoryCounts(categoryId) {
     }
   }
   return { brands: brands.length, cars };
+}
+
+/**
+ * Restituisce i modelli unici (teamId + modelVariant + templateKey) di una categoria.
+ */
+export function getCategoryModelSpecs(categoryId) {
+  const cat = String(categoryId || 'f1').trim().toLowerCase();
+  const specs = [];
+  for (const [brandId, models] of Object.entries(CAR_MODELS_BY_TEAM)) {
+    for (const m of models) {
+      if ((m.category || 'f1') === cat) {
+        specs.push({
+          teamId: brandId,
+          modelVariant: m.id,
+          templateKey: m.templateKey,
+          year: m.year,
+          label: m.label,
+        });
+      }
+    }
+  }
+  return specs;
+}
+
+/**
+ * Restituisce la griglia reale completa di una categoria (`wec`: 16 piloti / 6 modelli, `gt3`: 17 piloti / 8 modelli).
+ * Per `f1` restituisce `null` perché la griglia ufficiale resta governata da `F1_2026_DRIVERS` (22 vetture).
+ */
+export function getCategoryGridRoster(categoryId) {
+  const cat = String(categoryId || 'f1').trim().toLowerCase();
+  if (cat !== 'wec' && cat !== 'gt3') return null;
+
+  const roster = [];
+  for (const [brandId, models] of Object.entries(CAR_MODELS_BY_TEAM)) {
+    for (const m of models) {
+      if ((m.category || 'f1') !== cat) continue;
+      const teamMeta = ALL_SELECTABLE_TEAMS[brandId] || null;
+      const drivers = CLASSIC_DRIVERS_BY_TEMPLATE[m.templateKey] || [];
+      for (const d of drivers) {
+        roster.push({
+          id: d.id,
+          photoId: d.photoId || null,
+          name: d.name,
+          code: d.code,
+          number: d.number,
+          teamId: brandId,
+          modelVariant: m.id,
+          templateKey: m.templateKey,
+          category: cat,
+          year: m.year,
+          helmetColor: d.helmetColor || '#f8fafc',
+          skill: d.skill ?? 0.98,
+          pace: teamMeta?.pace ?? 0.97,
+          roleLabel: d.roleLabel || m.label,
+        });
+      }
+    }
+  }
+  return roster;
 }
 
 export function getDefaultModelForTeam(teamId, categoryFilter = null) {
@@ -576,12 +888,18 @@ export function loadSavedTeamModelVariants() {
     ferrari: 'sf26',
     red_bull: 'rb22',
     renault: 'r25',
-    alfa_romeo: 'giulia_gtam',
+    alfa_romeo: 't33_2',
     bugatti: 'eb110_lm',
     lamborghini: 'huracan_gt3',
     mercedes_amg: 'amg_gt3',
     bmw: 'm3_touring_24h',
-    pagani: 'zonda_cinque',
+    mclaren: 'mcl40',
+    audi: 'r26',
+    cadillac: 'mac26',
+    lotus: 'lotus_72d',
+    porsche: '992_gt3_r',
+    mazda: '787b',
+    peugeot: '9x8_evo',
   };
   try {
     if (typeof window === 'undefined' || !window.localStorage) return defaults;

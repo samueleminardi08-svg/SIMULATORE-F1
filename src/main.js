@@ -53,6 +53,11 @@ import { CloudSyncService } from './cloud/CloudSyncService.js';
 import { LapTelemetryRecorder } from './telemetry/LapTelemetryRecorder.js';
 import { TelemetryAndCloudController } from './ui/TelemetryAndCloudController.js';
 import { RoomManager } from './network/RoomManager.js';
+import { preloadCategoryCarModels } from './cars/CarModel3D.js';
+import {
+  getCategoryForTemplateKey,
+  getTemplateKeyForTeamAndVariant,
+} from './config/classic_cars_data.js';
 import { ProceduralAudioEngine } from './audio/ProceduralAudioEngine.js';
 
 function initGame() {
@@ -493,6 +498,14 @@ function initGame() {
     hudOverlay.setCameraMode(defaultCam);
     inputManager.reset();
     worldState.startSession(config, LOCAL_PLAYER_ID);
+    if (config?.withBots !== false && config?.mode !== 'practice' && !config?.isCareer) {
+      const cat = getCategoryForTemplateKey(
+        getTemplateKeyForTeamAndVariant(config?.playerTeamId || 'ferrari', config?.playerModelVariant || null)
+      );
+      if (cat === 'wec' || cat === 'gt3') {
+        preloadCategoryCarModels(cat).catch(() => {});
+      }
+    }
     const activeAcc = getActiveAccount();
     const st = cloudSync.getStatus();
     lapRecorder.resetSession({

@@ -16,17 +16,21 @@ export const CAR_PHYSICS_CONFIG = {
   upshiftRpm: 13500,
   downshiftRpm: 8800,
   shiftCooldown: 0.18, // secondi tra una cambiata e la successiva
-  // Velocità massime per marcia (m/s): 8ª marcia ≈ 336 km/h
-  gearTopSpeeds: [0, 31.0, 44.0, 55.5, 65.5, 74.0, 81.5, 88.0, 93.5],
-  gearAccelMultipliers: [0, 1.45, 1.25, 1.10, 0.98, 0.88, 0.78, 0.68, 0.58],
+  // Velocità massime per marcia (m/s): 8ª marcia = 345 km/h (95.833 m/s)
+  // Taratura reale F1 (1000 CV, 768 kg): 0-100 in 2.6 s, 0-200 in 4.8 s, Vmax 345 km/h
+  gearTopSpeeds: [0, 32.0, 45.5, 57.5, 67.5, 76.2, 83.8, 90.2, 95.833],
+  gearAccelMultipliers: [0, 0.99, 1.15, 1.22, 1.12, 1.00, 0.88, 0.78, 0.72],
   maxReverseSpeed: 15.0, // ~54 km/h
   reverseAccel: 14.0,
 
   // Dinamica longitudinale
-  baseEngineAccel: 22.0,   // m/s^2 accelerazione base
-  maxBrakeDecel: 42.0,     // m/s^2 potenza frenante F1
-  rollingResistance: 1.6,  // m/s^2 attrito di rotolamento
-  aeroDragCoeff: 0.0012,   // resistenza aerodinamica proporzionale a v^2
+  powerCv: 1000,
+  baseEngineAccel: 13.0,   // m/s^2 accelerazione base (0-100 2.6s, 0-200 4.8s)
+  baseBrakeDecel: 36.0,    // m/s^2 decelerazione base a bassa velocità (senza carico aero)
+  peakBrakeDecel: 51.0,    // m/s^2 decelerazione di picco ad alta velocità (5.2 G)
+  maxBrakeDecel: 51.0,     // m/s^2 potenza frenante massima F1 (5.2 G)
+  rollingResistance: 1.30, // m/s^2 attrito di rotolamento
+  aeroDragCoeff: 0.00050,  // resistenza aerodinamica proporzionale a v^2 (consente 345 km/h reali)
 
   // Dinamica sterzo, quote reali F1 2026 (1 unità = 1 metro) e aderenza laterale
   carWidth: 1.90,              // larghezza massima monoposto F1 2026 (metri)
@@ -106,7 +110,7 @@ export const COLLISION_CONFIG = {
 // Fisica avanzata: aerodinamica, gomme, bloccaggio per-ruota, contaminazione off-track, sospensioni (Step 5+)
 export const ADVANCED_PHYSICS_CONFIG = {
   downforceGripGain: 0.48,       // bonus massimo aderenza aerodinamica alle alte velocità
-  maxDownforceKg: 1250,          // carico aerodinamico massimo a 336 km/h (kg)
+  maxDownforceKg: 1250,          // carico aerodinamico massimo a 345 km/h (kg)
   carMassKg: 768,                // massa minima F1 2026 con pilota (kg)
   cgHeightM: 0.30,               // altezza baricentro monoposto F1 (m)
   staticFrontWeightDist: 0.46,   // ripartizione statica anteriore (46% F / 54% R)
@@ -146,7 +150,7 @@ export const ADVANCED_PHYSICS_CONFIG = {
   lockupSingleFrontSteerLoss: 0.42, // perdita autorità sterzo con 1 anteriore bloccata (anteriore interna)
   lockupBothFrontSteerLoss: 0.62,   // perdita autorità sterzo con entrambe le anteriori bloccate
   lockupBrakePenalty: 0.76,      // riduzione potere frenante a ruote bloccate (coerente con mu_slide)
-  lockupRearYawTorque: 0.62,     // coppia di imbardata/sovrasterzo indotta da bloccaggio posteriore
+  lockupRearYawTorque: 0.72,     // coppia di imbardata/sovrasterzo indotta da bloccaggio posteriore
   highSpeedBrakeThresholdMs: 48.0, // > ~173 km/h attiva controllo frenata brusca
   highSpeedBrakeYawTorque: 0.18, // leggera instabilità retrotreno in staccata violenta ad alta velocità senza innescare drift
   suspension: {
@@ -268,10 +272,11 @@ export const TIMING_CONFIG = {
   },
 };
 
-// Le 2 viste della camera commutabili con il tasto C (Onboard T-Cam e Prima Persona Abitacolo)
+// Le 3 viste della camera commutabili con il tasto C (Onboard T-Cam, Prima Persona Abitacolo, Cofano Centrata)
 export const CAMERA_MODES = [
   { id: 'tcam', label: 'Onboard (T-Cam)' },
   { id: 'cockpit', label: 'Prima persona (Abitacolo)' },
+  { id: 'bonnet', label: 'Cofano (Centrata)' },
 ];
 
 export const LOCAL_PLAYER_ID = 'player_1';

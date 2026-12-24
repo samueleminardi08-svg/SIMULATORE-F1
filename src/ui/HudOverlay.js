@@ -28,6 +28,7 @@ import {
   saveHudLayout,
 } from '../config/hudLayouts.js';
 import { PHYSICS_TOGGLE_DEFS, normalizePhysicsSettings } from '../config/physicsSettings.js';
+import { getVehiclePhysicsProfile } from '../config/vehiclePhysicsProfiles.js';
 import { computePitStopVisualState } from '../race/PitLaneManager.js';
 import { CAREER_RACE_LAPS, RACE_TOTAL_LAPS } from '../config/f1_2026_data.js';
 import { formatAwardsSummary } from '../career/F1Awards.js';
@@ -281,6 +282,14 @@ export class HudOverlay {
     this.haloRpmArcEl = document.getElementById('halo-rpm-arc');
     this.haloRechargeArcEl = document.getElementById('halo-recharge-arc');
     this.haloDeployArcEl = document.getElementById('halo-deploy-arc');
+    this.haloRechargeLabelEl = document.getElementById('halo-recharge-label');
+    this.haloDeployLabelEl = document.getElementById('halo-deploy-label');
+    this.haloAeroLine1El = document.getElementById('halo-aero-line1');
+    this.haloAeroLine2El = document.getElementById('halo-aero-line2');
+    this.haloRpmMaxLabelEl = document.getElementById('halo-rpm-max-label');
+    this.haloClassBadgeGroupEl = document.getElementById('halo-class-badge-group');
+    this.haloClassBadgeBgEl = document.getElementById('halo-class-badge-bg');
+    this.haloClassBadgeEl = document.getElementById('halo-class-badge');
     this.haloTireFillEl = document.getElementById('halo-tire-fill');
     this.haloStatusPrimaryEl = document.getElementById('halo-status-primary');
     this.haloStatusPrimaryBgEl = document.getElementById('halo-status-primary-bg');
@@ -1657,22 +1666,74 @@ export class HudOverlay {
       );
     }
 
-    // Arco RPM x1000 (lunghezza 172)
+    const profile = getVehiclePhysicsProfile(playerCar);
+    const classId = profile.id;
+    const isF1Modern = classId === 'f1_modern';
+    const isGt3 = classId === 'gt3';
+    const isWecHypercar = classId === 'wec_hypercar';
+    const isClassicClass = Boolean(profile.isClassic);
+    const vCfg = profile.car;
+    const gearCount = vCfg?.gearCount ?? 8;
+    const classMaxRpm = vCfg?.maxRpm || CAR_PHYSICS_CONFIG.maxRpm;
+
+    // Badge classe (nascosto su F1 2026 moderna per zero variazioni visive)
+    if (this.haloClassBadgeGroupEl) {
+      if (isF1Modern) {
+        this._setDisplay(this.haloClassBadgeGroupEl, 'none');
+      } else {
+        this._setDisplay(this.haloClassBadgeGroupEl, '');
+        const badgeText = profile.hud?.badge || (isGt3 ? 'GT3' : isWecHypercar ? 'WEC' : 'CLASSIC');
+        const badgeBg = isGt3 ? '#38bdf8' : isWecHypercar ? '#f59e0b' : '#e2e8f0';
+        this._setText(this.haloClassBadgeEl, badgeText);
+        this._setAttr(this.haloClassBadgeBgEl, 'fill', badgeBg);
+      }
+    }
+
+    // Etichette laterali e box Aero dedicate per classe
+    if (isF1Modern) {
+      this._setText(this.haloRechargeLabelEl, 'RECHARGE');
+      this._setText(this.haloDeployLabelEl, 'DEPLOY');
+      this._setText(this.haloAeroLine1El, 'ACTIVE');
+      this._setText(this.haloAeroLine2El, 'AERO');
+    } else if (isGt3) {
+      this._setText(this.haloRechargeLabelEl, 'ABS');
+      this._setText(this.haloDeployLabelEl, 'TC');
+      this._setText(this.haloAeroLine1El, 'DOWN');
+      this._setText(this.haloAeroLine2El, 'FORCE');
+    } else if (isWecHypercar) {
+      this._setText(this.haloRechargeLabelEl, 'BRAKE');
+      this._setText(this.haloDeployLabelEl, 'TC');
+      this._setText(this.haloAeroLine1El, 'DOWN');
+      this._setText(this.haloAeroLine2El, 'FORCE');
+    } else {
+      this._setText(this.haloRechargeLabelEl, 'BRAKE');
+      this._setText(this.haloDeployLabelEl, 'MECH');
+      this._setText(this.haloAeroLine1El, 'DOWN');
+      this._setText(this.haloAeroLine2El, 'FORCE');
+    }
+    const maxRpmLabel =
+      classMaxRpm % 1000 === 0
+        ? String(classMaxRpm / 1000)
+        : (classMaxRpm / 1000).toFixed(1);
+    this._setText(this.haloRpmMaxLabelEl, maxRpmLabel);
+
+    // Arco RPM x1000 (lunghezza 172) normalizzato sul limitatore reale della classe
     const roundedRpm = Math.round(playerCar.rpm || 0);
-    const rpmRatio = Math.max(0, Math.min(1, roundedRpm / CAR_PHYSICS_CONFIG.maxRpm));
+    const rpmRatio = Math.max(0, Math.min(1, roundedRpm / classMaxRpm));
     if (this.haloRpmArcEl) {
       const rpmOffset = (172 * (1 - rpmRatio)).toFixed(1);
       this._setAttr(this.haloRpmArcEl, 'stroke-dashoffset', rpmOffset);
       this._setAttr(this.haloRpmArcEl, 'stroke', getRpmBarColor(rpmRatio));
     }
 
-    // Marce R / N / 1..8 lungo l'arco destro (il primo slot mostra 'R' in rosso in retromarcia)
+    // Marce R / N / 1..gearCount lungo l'arco destro (nasconde le marce inesistenti per la classe)
     const activeGear = String(playerCar.gearLabel || 'N');
     const isReverse = activeGear === 'R';
     for (let gIdx = 0; gIdx < this.haloGearEntries.length; gIdx++) {
       const [gearKey, gearEl] = this.haloGearEntries[gIdx];
       if (!gearEl) continue;
       if (gearKey === 'N') {
+        this._setDisplay(gearEl, '');
         this._setText(gearEl, isReverse ? 'R' : 'N');
         this._setAttr(
           gearEl,
@@ -1684,11 +1745,17 @@ export class HudOverlay {
               : 'halo-gear-item'
         );
       } else {
-        this._setAttr(
-          gearEl,
-          'class',
-          gearKey === activeGear ? 'halo-gear-item is-active' : 'halo-gear-item'
-        );
+        const gearNum = Number(gearKey);
+        if (Number.isFinite(gearNum) && gearNum > gearCount) {
+          this._setDisplay(gearEl, 'none');
+        } else {
+          this._setDisplay(gearEl, '');
+          this._setAttr(
+            gearEl,
+            'class',
+            gearKey === activeGear ? 'halo-gear-item is-active' : 'halo-gear-item'
+          );
+        }
       }
     }
 
@@ -1729,12 +1796,17 @@ export class HudOverlay {
     }
     this._setText(this.haloDownforceValEl, `${downforceKg} KG`);
 
-    // Pillole centrali BOOST / OVERTAKE / LOCKUP / PIOGGIA / PIOGGIA FORTE
+    // Pillole centrali class-aware (F1 invariata; GT3 ABS/TC; WEC TC; Classic MECH)
     const isRain = worldState.weather === 'rain';
     const isHeavyRain = worldState.skyPresetId === 'heavy_rain';
+    const isAbsActive = Boolean(playerCar.absActive || aero?.absActive);
+    const isTcActive = Boolean(playerCar.tcActive);
     if (aero?.wheelLockup) {
       this._setText(this.haloStatusPrimaryEl, 'LOCKUP');
       this._setAttr(this.haloStatusPrimaryBgEl, 'fill', 'rgba(220,38,38,0.86)');
+    } else if (isGt3 && isAbsActive) {
+      this._setText(this.haloStatusPrimaryEl, 'ABS ATTIVO');
+      this._setAttr(this.haloStatusPrimaryBgEl, 'fill', 'rgba(245,158,11,0.90)');
     } else if (isRain) {
       this._setText(this.haloStatusPrimaryEl, isHeavyRain ? 'PIOGGIA FORTE' : 'PIOGGIA');
       this._setAttr(
@@ -1742,19 +1814,36 @@ export class HudOverlay {
         'fill',
         isHeavyRain ? 'rgba(14,116,144,0.92)' : 'rgba(2,132,199,0.78)'
       );
-    } else if (speedKmh >= 295 && (playerCar.throttleInput || 0) > 0.8) {
-      this._setText(this.haloStatusPrimaryEl, 'BOOST');
-      this._setAttr(this.haloStatusPrimaryBgEl, 'fill', 'rgba(56,189,248,0.45)');
-    } else {
-      this._setText(this.haloStatusPrimaryEl, 'ERS OK');
-      this._setAttr(this.haloStatusPrimaryBgEl, 'fill', 'rgba(148,163,184,0.26)');
+    } else if (isF1Modern) {
+      if (speedKmh >= 295 && (playerCar.throttleInput || 0) > 0.8) {
+        this._setText(this.haloStatusPrimaryEl, 'BOOST');
+        this._setAttr(this.haloStatusPrimaryBgEl, 'fill', 'rgba(56,189,248,0.45)');
+      } else {
+        this._setText(this.haloStatusPrimaryEl, 'ERS OK');
+        this._setAttr(this.haloStatusPrimaryBgEl, 'fill', 'rgba(148,163,184,0.26)');
+      }
+    } else if (isGt3) {
+      this._setText(this.haloStatusPrimaryEl, 'ABS / TC');
+      this._setAttr(this.haloStatusPrimaryBgEl, 'fill', 'rgba(56,189,248,0.34)');
+    } else if (isWecHypercar) {
+      this._setText(this.haloStatusPrimaryEl, 'HYPERCAR');
+      this._setAttr(this.haloStatusPrimaryBgEl, 'fill', 'rgba(245,158,11,0.36)');
+    } else if (isClassicClass) {
+      this._setText(this.haloStatusPrimaryEl, 'MECH');
+      this._setAttr(this.haloStatusPrimaryBgEl, 'fill', 'rgba(148,163,184,0.32)');
     }
 
-    if (aero?.highSpeedBraking) {
+    if ((isGt3 || isWecHypercar) && isTcActive) {
+      this._setText(this.haloStatusSecondaryEl, 'TC ATTIVO');
+      this._setAttr(this.haloStatusSecondaryBgEl, 'fill', 'rgba(14,165,233,0.90)');
+    } else if (aero?.highSpeedBraking) {
       this._setText(this.haloStatusSecondaryEl, 'FRENATA');
       this._setAttr(this.haloStatusSecondaryBgEl, 'fill', 'rgba(234,88,12,0.88)');
-    } else if (speedKmh >= 270 && (playerCar.throttleInput || 0) > 0.85) {
+    } else if (isF1Modern && speedKmh >= 270 && (playerCar.throttleInput || 0) > 0.85) {
       this._setText(this.haloStatusSecondaryEl, 'OVERTAKE');
+      this._setAttr(this.haloStatusSecondaryBgEl, 'fill', 'rgba(34,197,94,0.82)');
+    } else if (!isF1Modern && speedKmh >= 250 && (playerCar.throttleInput || 0) > 0.85) {
+      this._setText(this.haloStatusSecondaryEl, 'FULL THROT.');
       this._setAttr(this.haloStatusSecondaryBgEl, 'fill', 'rgba(34,197,94,0.82)');
     } else {
       this._setText(this.haloStatusSecondaryEl, 'GRIP OK');

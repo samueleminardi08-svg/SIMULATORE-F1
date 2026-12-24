@@ -28,6 +28,7 @@ export const CAMERA_FEEL_CONFIG = {
   fov: {
     tcam: { min: 61, max: 67 },
     cockpit: { min: 72, max: 78 },
+    bonnet: { min: 68, max: 74 },
     maxSpeedKmh: 315,
     lerpRate: 6.0,
     updateThresholdDeg: 0.05,
@@ -212,7 +213,7 @@ export class CameraController {
       return this._vibOut;
     }
 
-    const modeScale = modeId === 'cockpit' ? vCfg.cockpitScale : vCfg.tcamScale;
+    const modeScale = modeId === 'cockpit' ? vCfg.cockpitScale : modeId === 'bonnet' ? 0.65 : vCfg.tcamScale;
 
     this._vibTime += safeDt * (18.0 + clamp(absSpeed / 6.0, 0, 16.0));
     const t = this._vibTime;
@@ -288,10 +289,21 @@ export class CameraController {
     const recBlend = recAnim ? Math.pow(Math.sin(Math.PI * recU), 0.72) : 0;
 
     const anchors = carModel?.getCameraAnchors?.() || DEFAULT_CAMERA_ANCHORS;
+    const fallbackBonnet = {
+      offsetX: 0,
+      offsetY: (anchors?.tcam?.offsetY ?? 1.25) - 0.24,
+      offsetZ: 0.62,
+      lookY: (anchors?.tcam?.offsetY ?? 1.25) - 0.42,
+      lookDist: 18.0,
+      fovMin: 68,
+      fovMax: 74,
+    };
     const modeAnchor =
       mode.id === 'cockpit'
         ? anchors?.cockpit || DEFAULT_CAMERA_ANCHORS.cockpit
-        : anchors?.tcam || DEFAULT_CAMERA_ANCHORS.tcam;
+        : mode.id === 'bonnet'
+          ? anchors?.bonnet || fallbackBonnet
+          : anchors?.tcam || DEFAULT_CAMERA_ANCHORS.tcam;
     const modeFovRange =
       Number.isFinite(modeAnchor?.fovMin) && Number.isFinite(modeAnchor?.fovMax)
         ? { min: modeAnchor.fovMin, max: modeAnchor.fovMax }

@@ -1,0 +1,454 @@
+{
+  "generatedAt": "2026-12-23T23:27:27.140Z",
+  "axes": "+X=East, +Y=Up, -Z=North, origin=Start/Finish",
+  "tracks": [
+    {
+      "id": "imola",
+      "name": "Autodromo Enzo e Dino Ferrari",
+      "shortName": "Imola",
+      "country": "Italia",
+      "city": "Imola",
+      "categories": [
+        "F1",
+        "WEC",
+        "GT3"
+      ],
+      "officialLength_m": 4909,
+      "width_m": 12.5,
+      "file": "data/track_coordinates/imola.json",
+      "source": "tobi/track-atlas (OSM relation 9291096)",
+      "elevationSource": "opentopodata-eudem25m (EU-DEM 25m)",
+      "startTransform": {
+        "x": 0,
+        "y": 0,
+        "z": 0,
+        "heading": -1.57619
+      },
+      "stats": {
+        "pointCount": 307,
+        "direction": "CCW",
+        "widthX_m": 1856.7,
+        "depthZ_m": 961.1,
+        "minY_m": -1,
+        "maxY_m": 32.82,
+        "elevationDelta_m": 33.82,
+        "absElevationRange_m": {
+          "min": 39.5,
+          "max": 73.3,
+          "start": 40.5
+        },
+        "closingGap_m": 16.18,
+        "rawLength_m": 4909.9,
+        "scaleFactor": 1.01174,
+        "splineLength_m": 4909,
+        "flippedWinding": false
+      }
+    },
+    {
+      "id": "nurburgring_gp",
+      "name": "Nürburgring GP-Strecke",
+      "shortName": "Nürburgring GP",
+      "country": "Germania",
+      "city": "Nürburg",
+      "categories": [
+        "GT3",
+        "F1",
+        "WEC"
+      ],
+      "officialLength_m": 5148,
+      "width_m": 14,
+      "file": "data/track_coordinates/nurburgring_gp.json",
+      "source": "bacinger/f1-circuits (de-1927)",
+      "elevationSource": "opentopodata-eudem25m (EU-DEM 25m)",
+      "startTransform": {
+        "x": 0,
+        "y": 0,
+        "z": 0,
+        "heading": -0.77546
+      },
+      "stats": {
+        "pointCount": 321,
+        "direction": "CW",
+        "widthX_m": 1142.8,
+        "depthZ_m": 1556.5,
+        "minY_m": -54.47,
+        "maxY_m": 0.98,
+        "elevationDelta_m": 55.45,
+        "absElevationRange_m": {
+          "min": 566.7,
+          "max": 622.1,
+          "start": 621.1
+        },
+        "closingGap_m": 16.33,
+        "rawLength_m": 5141.2,
+        "scaleFactor": 1.01937,
+        "splineLength_m": 5148,
+        "flippedWinding": false
+      }
+    },
+    {
+      "id": "nurburgring_nordschleife",
+      "name": "Nürburgring Nordschleife",
+      "shortName": "Nordschleife",
+      "country": "Germania",
+      "city": "Nürburg",
+      "categories": [
+        "GT3",
+        "24H"
+      ],
+      "officialLength_m": 20832,
+      "width_m": 10.5,
+      "file": "data/track_coordinates/nurburgring_nordschleife.json",
+      "source": "OpenStreetMap relation 38566",
+      "elevationSource": "opentopodata-srtm30m",
+      "startTransform": {
+        "x": 0,
+        "y": 0,
+        "z": 0,
+        "heading": -1.02339
+      },
+      "stats": {
+        "pointCount": 944,
+        "direction": "CW",
+        "widthX_m": 6172.4,
+        "depthZ_m": 4929.2,
+        "minY_m": -214.48,
+        "maxY_m": 77.37,
+        "elevationDelta_m": 291.85,
+        "absElevationRange_m": {
+          "min": 333.9,
+          "max": 625.7,
+          "start": 548.4
+        },
+        "closingGap_m": 22.38,
+        "rawLength_m": 20772.6,
+        "scaleFactor": 1.01687,
+        "splineLength_m": 20832,
+        "flippedWinding": false
+      }
+    },
+    {
+      "id": "red_bull_ring",
+      "name": "Red Bull Ring",
+      "shortName": "Red Bull Ring",
+      "country": "Austria",
+      "city": "Spielberg",
+      "categories": [
+        "F1",
+        "GT3",
+        "ELMS"
+      ],
+      "officialLength_m": 4318,
+      "width_m": 13.5,
+      "file": "data/track_coordinates/red_bull_ring.json",
+      "source": "Già nel gioco (bacinger at-1969 + OpenF1/DEM)",
+      "elevationSource": "existing-game-dem",
+      "startTransform": {
+        "x": 0,
+        "y": 0,
+        "z": 0,
+        "heading": -1.30807
+      },
+      "stats": {
+        "pointCount": 269,
+        "direction": "CW",
+        "widthX_m": 1253.3,
+        "depthZ_m": 794.1,
+        "minY_m": -0.05,
+        "maxY_m": 63.19,
+        "elevationDelta_m": 63.24,
+        "absElevationRange_m": null,
+        "closingGap_m": 16.14,
+        "splineLength_m": 4315
+      }
+    },
+    {
+      "id": "le_mans_sarthe",
+      "name": "Circuit de la Sarthe (24h Le Mans)",
+      "shortName": "Le Mans",
+      "country": "Francia",
+      "city": "Le Mans",
+      "categories": [
+        "WEC",
+        "GT3",
+        "24H"
+      ],
+      "officialLength_m": 13626,
+      "width_m": 12,
+      "file": "data/track_coordinates/le_mans_sarthe.json",
+      "source": "tobi/track-atlas (OSM centerline seed-24h)",
+      "elevationSource": "opentopodata-eudem25m (EU-DEM 25m)",
+      "startTransform": {
+        "x": 0,
+        "y": 0,
+        "z": 0,
+        "heading": 3.1048
+      },
+      "stats": {
+        "pointCount": 681,
+        "direction": "CW",
+        "widthX_m": 2732.8,
+        "depthZ_m": 5427,
+        "minY_m": -14.09,
+        "maxY_m": 23.76,
+        "elevationDelta_m": 37.85,
+        "absElevationRange_m": {
+          "min": 44.4,
+          "max": 82.2,
+          "start": 58.5
+        },
+        "closingGap_m": 20.19,
+        "rawLength_m": 13626.7,
+        "scaleFactor": 1.00801,
+        "splineLength_m": 13626,
+        "flippedWinding": false
+      }
+    },
+    {
+      "id": "bathurst_mount_panorama",
+      "name": "Mount Panorama Circuit (Bathurst)",
+      "shortName": "Bathurst",
+      "country": "Australia",
+      "city": "Bathurst",
+      "categories": [
+        "GT3",
+        "12H"
+      ],
+      "officialLength_m": 6213,
+      "width_m": 11.5,
+      "file": "data/track_coordinates/bathurst_mount_panorama.json",
+      "source": "TUMRT/online_3D_racing_line_planning (mount_panorama_bounds_3d.csv)",
+      "elevationSource": "laser-3d-bounds (maxBanking=9.0°)",
+      "startTransform": {
+        "x": 0,
+        "y": 0,
+        "z": 0,
+        "heading": -1.58079
+      },
+      "stats": {
+        "pointCount": 445,
+        "direction": "CCW",
+        "widthX_m": 1169.6,
+        "depthZ_m": 2147,
+        "minY_m": -5.32,
+        "maxY_m": 170.84,
+        "elevationDelta_m": 176.16,
+        "absElevationRange_m": null,
+        "closingGap_m": 14.11,
+        "rawLength_m": 6232.1,
+        "scaleFactor": 1.00439,
+        "splineLength_m": 6213,
+        "flippedWinding": false
+      }
+    },
+    {
+      "id": "laguna_seca",
+      "name": "WeatherTech Raceway Laguna Seca",
+      "shortName": "Laguna Seca",
+      "country": "USA",
+      "city": "Monterey",
+      "categories": [
+        "GT3",
+        "IMSA"
+      ],
+      "officialLength_m": 3602,
+      "width_m": 12,
+      "file": "data/track_coordinates/laguna_seca.json",
+      "source": "tobi/track-atlas (OSM centerline seed-gp)",
+      "elevationSource": "opentopodata-ned10m (USGS bare-earth 10m)",
+      "startTransform": {
+        "x": 0,
+        "y": 0,
+        "z": 0,
+        "heading": -0.61508
+      },
+      "stats": {
+        "pointCount": 257,
+        "direction": "CCW",
+        "widthX_m": 792.5,
+        "depthZ_m": 985.2,
+        "minY_m": -7.04,
+        "maxY_m": 49.96,
+        "elevationDelta_m": 57,
+        "absElevationRange_m": {
+          "min": 223.1,
+          "max": 280.1,
+          "start": 230.2
+        },
+        "closingGap_m": 14.22,
+        "rawLength_m": 3604.9,
+        "scaleFactor": 1.01296,
+        "splineLength_m": 3602,
+        "flippedWinding": false
+      }
+    },
+    {
+      "id": "daytona_road_course",
+      "name": "Daytona International Speedway (Road Course)",
+      "shortName": "Daytona",
+      "country": "USA",
+      "city": "Daytona Beach",
+      "categories": [
+        "IMSA",
+        "GT3",
+        "24H"
+      ],
+      "officialLength_m": 5729,
+      "width_m": 14,
+      "file": "data/track_coordinates/daytona_road_course.json",
+      "source": "tobi/track-atlas (OSM centerline seed-gp)",
+      "elevationSource": "opentopodata-ned10m (USGS bare-earth 10m)",
+      "startTransform": {
+        "x": 0,
+        "y": 0,
+        "z": 0,
+        "heading": -0.67373
+      },
+      "stats": {
+        "pointCount": 361,
+        "direction": "CCW",
+        "widthX_m": 1205.5,
+        "depthZ_m": 1435.3,
+        "minY_m": -3.24,
+        "maxY_m": 3.1,
+        "elevationDelta_m": 6.34,
+        "absElevationRange_m": {
+          "min": 7.9,
+          "max": 14.2,
+          "start": 11.1
+        },
+        "closingGap_m": 16,
+        "rawLength_m": 5768.3,
+        "scaleFactor": 1.00204,
+        "splineLength_m": 5729,
+        "flippedWinding": false
+      }
+    },
+    {
+      "id": "sebring_wec",
+      "name": "Sebring International Raceway (WEC)",
+      "shortName": "Sebring",
+      "country": "USA",
+      "city": "Sebring",
+      "categories": [
+        "WEC",
+        "IMSA",
+        "GT3"
+      ],
+      "officialLength_m": 6019,
+      "width_m": 15,
+      "file": "data/track_coordinates/sebring_wec.json",
+      "source": "tobi/track-atlas (OSM centerline seed-wec)",
+      "elevationSource": "opentopodata-ned10m (USGS bare-earth 10m)",
+      "startTransform": {
+        "x": 0,
+        "y": 0,
+        "z": 0,
+        "heading": 1.5769
+      },
+      "stats": {
+        "pointCount": 367,
+        "direction": "CW",
+        "widthX_m": 1239.5,
+        "depthZ_m": 1029.9,
+        "minY_m": -0.79,
+        "maxY_m": 1.26,
+        "elevationDelta_m": 2.05,
+        "absElevationRange_m": {
+          "min": 17.9,
+          "max": 20,
+          "start": 18.7
+        },
+        "closingGap_m": 16.56,
+        "rawLength_m": 5872.5,
+        "scaleFactor": 1.03504,
+        "splineLength_m": 6019,
+        "flippedWinding": false
+      }
+    },
+    {
+      "id": "fuji_speedway",
+      "name": "Fuji Speedway",
+      "shortName": "Fuji Speedway",
+      "country": "Giappone",
+      "city": "Oyama",
+      "categories": [
+        "WEC",
+        "GT3",
+        "F1"
+      ],
+      "officialLength_m": 4563,
+      "width_m": 15,
+      "file": "data/track_coordinates/fuji_speedway.json",
+      "source": "tobi/track-atlas (OSM Fuji Speedway)",
+      "elevationSource": "opentopodata-mapzen",
+      "startTransform": {
+        "x": 0,
+        "y": 0,
+        "z": 0,
+        "heading": 2.24734
+      },
+      "stats": {
+        "pointCount": 285,
+        "direction": "CW",
+        "widthX_m": 1272.5,
+        "depthZ_m": 1307.7,
+        "minY_m": -50.41,
+        "maxY_m": 3.12,
+        "elevationDelta_m": 53.53,
+        "absElevationRange_m": {
+          "min": 542.4,
+          "max": 595.9,
+          "start": 592.8
+        },
+        "closingGap_m": 16.29,
+        "rawLength_m": 4558.7,
+        "scaleFactor": 1.01747,
+        "splineLength_m": 4563,
+        "flippedWinding": false
+      }
+    },
+    {
+      "id": "mugello",
+      "name": "Autodromo Internazionale del Mugello",
+      "shortName": "Mugello",
+      "country": "Italia",
+      "city": "Scarperia e San Piero",
+      "categories": [
+        "GT3",
+        "F1",
+        "Endurance"
+      ],
+      "officialLength_m": 5245,
+      "width_m": 14,
+      "file": "data/track_coordinates/mugello.json",
+      "source": "tobi/track-atlas (OSM Mugello)",
+      "elevationSource": "opentopodata-eudem25m (EU-DEM 25m)",
+      "startTransform": {
+        "x": 0,
+        "y": 0,
+        "z": 0,
+        "heading": 2.71504
+      },
+      "stats": {
+        "pointCount": 328,
+        "direction": "CW",
+        "widthX_m": 926.1,
+        "depthZ_m": 1310.9,
+        "minY_m": -13.02,
+        "maxY_m": 32.48,
+        "elevationDelta_m": 45.5,
+        "absElevationRange_m": {
+          "min": 246.1,
+          "max": 291.6,
+          "start": 259.1
+        },
+        "closingGap_m": 16.14,
+        "rawLength_m": 5250.7,
+        "scaleFactor": 1.00811,
+        "splineLength_m": 5245,
+        "flippedWinding": false
+      }
+    }
+  ]
+}

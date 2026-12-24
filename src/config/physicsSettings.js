@@ -40,12 +40,14 @@ export const PHYSICS_TOGGLE_DEFS = [
   {
     key: 'wheelLockup',
     label: 'Bloccaggio Ruote (OFF = ABS)',
-    description: 'Bloccaggio dell\'anteriore interna in staccata al limite con fumo e spiattellamento.',
+    description:
+      'Bloccaggio in staccata al limite su F1, WEC e storiche (le GT3 montano Racing ABS di serie; OFF attiva ABS globale).',
   },
   {
     key: 'tractionControlOff',
     label: 'Controllo Trazione OFF (Pro)',
-    description: 'Disattiva il TC: accelerare a fondo in uscita curva genera sovrasterzo di potenza reale.',
+    description:
+      'Disattiva il TC su tutte le classi (override manuale anche su Racing TC di serie di GT3 e WEC Hypercar).',
   },
   {
     key: 'highSpeedBrakeInstability',

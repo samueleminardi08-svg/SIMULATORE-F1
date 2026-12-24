@@ -26,6 +26,7 @@ import { INTERLAGOS_TRACK_DATA } from './interlagos.js';
 import { LAS_VEGAS_TRACK_DATA } from './las_vegas.js';
 import { QATAR_TRACK_DATA } from './qatar.js';
 import { ABU_DHABI_TRACK_DATA } from './abu_dhabi.js';
+import { EXTRA_WEC_GT3_TRACKS } from '../wec_gt3/index.js';
 
 export const CALENDAR_2026_TRACKS = [
   MELBOURNE_TRACK_DATA,
@@ -54,14 +55,18 @@ export const CALENDAR_2026_TRACKS = [
   ABU_DHABI_TRACK_DATA,
 ];
 
+export { EXTRA_WEC_GT3_TRACKS };
+export const ALL_TRACKS = [...CALENDAR_2026_TRACKS, ...EXTRA_WEC_GT3_TRACKS];
+
 export const DEFAULT_TRACK_ID = 'albert_park_2026';
 
 /**
  * Restituisce i dati del tracciato corrispondente all'ID richiesto (fallback al primo circuito).
+ * Cerca sia nel Calendario F1 2026 che nei circuiti WEC & GT3.
  * @param {string} [trackId]
  */
 export function getTrackById(trackId) {
-  return CALENDAR_2026_TRACKS.find((track) => track.id === trackId) || CALENDAR_2026_TRACKS[0];
+  return ALL_TRACKS.find((track) => track.id === trackId) || CALENDAR_2026_TRACKS[0];
 }
 
 /**

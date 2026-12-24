@@ -52,7 +52,12 @@ import {
   RACE_TOTAL_LAPS,
   getCareerWeekendPreset,
 } from '../config/f1_2026_data.js';
-import { CALENDAR_2026_TRACKS, getTrackById } from '../tracks/calendar2026/index.js';
+import {
+  ALL_TRACKS,
+  CALENDAR_2026_TRACKS,
+  EXTRA_WEC_GT3_TRACKS,
+  getTrackById,
+} from '../tracks/calendar2026/index.js';
 import { createTrackPreviewSurface } from '../tracks/TrackSurface.js';
 import {
   formatWindCardinal,
@@ -617,6 +622,8 @@ export class MenuManager {
     this.keybindsStatusEl = document.getElementById('settings-keybinds-status');
     this.resetKeybindsBtn = document.getElementById('settings-reset-keybinds-btn');
     this.weatherButtons = [...document.querySelectorAll('[data-menu-weather]')];
+    this.trackSeriesFilterButtons = [...document.querySelectorAll('[data-track-series-filter]')];
+    this.trackSeriesFilter = 'all';
     this.skySelectEls = [
       document.getElementById('menu-sky-select'),
       document.getElementById('quick-sky-select'),
@@ -804,9 +811,10 @@ export class MenuManager {
   }
 
   _populateTracks() {
-    const optionsHtml = CALENDAR_2026_TRACKS.map(
-      (t) => `<option value="${t.id}">R${t.round} • ${t.name} (${t.country})</option>`
-    ).join('');
+    const optionsHtml = ALL_TRACKS.map((t) => {
+      const badge = t.trackSeries === 'wec_gt3' ? 'WEC/GT3' : `R${t.round}`;
+      return `<option value="${t.id}">${badge} • ${t.name} (${t.country})</option>`;
+    }).join('');
     if (this.trackSelectEl) {
       this.trackSelectEl.innerHTML = optionsHtml;
       this.trackSelectEl.value = this.state.trackId;
@@ -852,10 +860,16 @@ export class MenuManager {
 
   _populateGarageCategoryHub() {
     if (!this.garageCategoryGridEl) return;
+    const CAT_LOGOS = {
+      f1: './assets/logos/cat_f1.svg',
+      wec: './assets/logos/cat_wec.png',
+      gt3: './assets/logos/cat_gt3.svg',
+    };
     this.garageCategoryGridEl.innerHTML = GARAGE_CATEGORIES.map((cat) => {
       const counts = getGarageCategoryCounts(cat.id);
       const brandLabel = counts.brands === 1 ? 'costruttore' : 'costruttori';
       const carLabel = counts.cars === 1 ? 'vettura' : 'vetture';
+      const logoSrc = CAT_LOGOS[cat.id] || '';
       return `
         <button
           type="button"
@@ -865,6 +879,7 @@ export class MenuManager {
         >
           <span class="f1-garage-cat-accent"></span>
           <span class="f1-garage-cat-badge">${cat.badge}</span>
+          ${logoSrc ? `<span class="f1-garage-cat-logo-wrap" data-cat-logo="${cat.id}"><img class="f1-garage-cat-logo" src="${logoSrc}" alt="${cat.label}" loading="eager" decoding="async" draggable="false" /></span>` : ''}
           <span class="f1-garage-cat-title">${cat.label}</span>
           <span class="f1-garage-cat-sub">${cat.subtitle}</span>
           <span class="f1-garage-cat-count">${counts.brands} ${brandLabel} • ${counts.cars} ${carLabel}</span>
@@ -896,12 +911,16 @@ export class MenuManager {
             : modelsCount > 1
               ? `${modelsCount} MODELLI • ${catModels.map((m) => m.shortLabel).join(' / ')}`
               : catModels[0]?.shortLabel || team.badgeLabel || categoryId.toUpperCase();
+        const cardTitle =
+          categoryId === 'f1'
+            ? team.name
+            : team.name.replace(/\s+F1\s+Team$/i, '').replace(/\s+Formula\s+1\s+Team$/i, '');
         return `
           <button type="button" class="f1-carousel-card f1-team-card" data-team-card="${team.id}">
             <span class="f1-team-card-bar" style="background: linear-gradient(90deg, ${team.primaryColor} 65%, ${team.secondaryColor} 100%);"></span>
             <span class="f1-team-card-emblem">${generateTeamEmblemSvg(team)}</span>
             <div style="width: 100%;">
-              <div class="f1-card-title">${team.name}</div>
+              <div class="f1-card-title">${cardTitle}</div>
               <div class="f1-card-sub">${subLabel}</div>
             </div>
           </button>
@@ -936,39 +955,53 @@ export class MenuManager {
     this._notifyShowroom();
   }
 
-  _populateCarousels() {
-    this._populateGarageCategoryHub();
-    this._populateGarageCarouselForCategory(this.garageCategory || 'f1');
+  _getFilteredTracks() {
+    if (this.trackSeriesFilter === 'f1_2026') return CALENDAR_2026_TRACKS;
+    if (this.trackSeriesFilter === 'wec_gt3') return EXTRA_WEC_GT3_TRACKS;
+    return ALL_TRACKS;
+  }
 
-    if (this.trackCarouselEl) {
-      this.trackCarouselEl.innerHTML = CALENDAR_2026_TRACKS.map((track) => {
-        const outlineSvg = generateTrackOutlineSvg(track.controlPoints, {
-          width: 170,
-          height: 54,
-          padding: 5,
-          strokeColor: 'currentColor',
-          strokeWidth: 4.0,
-          showStartDot: true,
-        });
-        const kmStr = (track.officialLength / 1000).toFixed(2);
-        return `
+  _renderTrackCarousel() {
+    if (!this.trackCarouselEl) return;
+    const tracks = this._getFilteredTracks();
+    this.trackCarouselEl.innerHTML = tracks.map((track) => {
+      const outlineSvg = generateTrackOutlineSvg(track.controlPoints, {
+        width: 170,
+        height: 54,
+        padding: 5,
+        strokeColor: 'currentColor',
+        strokeWidth: 4.0,
+        showStartDot: true,
+      });
+      const kmStr = (track.officialLength / 1000).toFixed(2);
+      const subBadge =
+        track.trackSeries === 'wec_gt3'
+          ? `${(track.categories || ['WEC']).slice(0, 2).join('/')} • ${kmStr} KM`
+          : `R${String(track.round).padStart(2, '0')} • ${kmStr} KM`;
+      const cardTitle =
+        track.trackSeries === 'wec_gt3'
+          ? track.shortName || track.name
+          : track.country || track.city || track.name;
+      return `
           <button type="button" class="f1-carousel-card f1-track-card" data-track-card="${track.id}">
             <div class="f1-track-card-top">
-              <span class="f1-card-title">${track.country || track.city || track.name}</span>
-              <span class="f1-card-sub">R${String(track.round).padStart(2, '0')} • ${kmStr} KM</span>
+              <span class="f1-card-title">${cardTitle}</span>
+              <span class="f1-card-sub">${subBadge}</span>
             </div>
             <div class="f1-track-card-svg">${outlineSvg}</div>
           </button>
         `;
-      }).join('');
-    }
+    }).join('');
+  }
+
+  _populateCarousels() {
+    this._populateGarageCategoryHub();
+    this._populateGarageCarouselForCategory(this.garageCategory || 'f1');
+    this._renderTrackCarousel();
   }
 
   getShowcaseAppearance() {
-    const teamId =
-      this.activeTab === 'team'
-        ? this.state.quickTeamId || this.careerState.teamId
-        : this.careerState.teamId;
+    const teamId = this.state.quickTeamId || this.careerState.teamId;
     const team = getTeamMetaAny(teamId) || F1_2026_TEAMS.ferrari;
     const activeVariant = getDefaultModelForTeam(team.id)
       ? normalizeTeamModelVariant(team.id, this.state.teamModelVariants?.[team.id])
@@ -1130,9 +1163,17 @@ export class MenuManager {
   _selectTeamById(rawTeamId, feedbackMsg = null) {
     const team = getTeamMetaAny(rawTeamId) || F1_2026_TEAMS.ferrari;
     const teamRgb = hexToRgb(team.primaryColor);
-    const activeVariant = getDefaultModelForTeam(team.id)
+    const activeCat = this.garageCategory || 'f1';
+    const catModels = getTeamModels(team.id, activeCat);
+    let activeVariant = getDefaultModelForTeam(team.id)
       ? normalizeTeamModelVariant(team.id, this.state.teamModelVariants?.[team.id])
       : null;
+    if (catModels.length > 0 && !catModels.some((m) => m.id === activeVariant)) {
+      activeVariant = saveTeamModelVariant(team.id, catModels[0].id);
+      if (!this.state.teamModelVariants) this.state.teamModelVariants = {};
+      this.state.teamModelVariants[team.id] = activeVariant;
+      if (team.id === 'ferrari') this.state.ferrariModelVariant = activeVariant;
+    }
     const modelDrivers = getDriversForTeamAndModel(team.id, activeVariant);
     const repDriver = modelDrivers[0] || getRepresentativeDriverForTeam(team.id);
     this.state.quickTeamId = team.id;
@@ -1199,12 +1240,13 @@ export class MenuManager {
     ) {
       document.activeElement.blur();
     }
+    const list = this._getFilteredTracks();
     const idx = Math.max(
       0,
-      CALENDAR_2026_TRACKS.findIndex((t) => t.id === this.state.trackId)
+      list.findIndex((t) => t.id === this.state.trackId)
     );
-    const nextIdx = (idx + delta + CALENDAR_2026_TRACKS.length) % CALENDAR_2026_TRACKS.length;
-    this._handleTrackSelection(CALENDAR_2026_TRACKS[nextIdx].id);
+    const nextIdx = (idx + delta + list.length) % list.length;
+    this._handleTrackSelection(list[nextIdx].id);
   }
 
   _startCareerFromHome() {
@@ -2143,6 +2185,25 @@ export class MenuManager {
       });
     });
 
+    this.trackSeriesFilterButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextFilter = btn.dataset.trackSeriesFilter || 'all';
+        if (this.trackSeriesFilter === nextFilter) return;
+        this.trackSeriesFilter = nextFilter;
+        this.trackSeriesFilterButtons.forEach((b) =>
+          b.classList.toggle('is-selected', b.dataset.trackSeriesFilter === nextFilter)
+        );
+        this._renderTrackCarousel();
+        const filtered = this._getFilteredTracks();
+        if (filtered.length > 0 && !filtered.some((t) => t.id === this.state.trackId)) {
+          this._handleTrackSelection(filtered[0].id);
+        } else {
+          this._lastCarouselTrackId = null;
+          this._syncTrackScreen(getTrackById(this.state.trackId));
+        }
+      });
+    });
+
     this.weatherButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextWeather = btn.dataset.menuWeather;
@@ -2774,7 +2835,7 @@ export class MenuManager {
       const drivers = getDriversForTeamAndModel(quickTeam.id, qVariant)
         .map((d) => d.code)
         .join(' / ');
-      this.quickTeamValEl.textContent = `${quickTeam.name} • 4 Categorie`;
+      this.quickTeamValEl.textContent = `${quickTeam.name} • ${GARAGE_CATEGORIES.length} Categorie`;
     }
     if (this.quickTrophiesValEl) {
       const counts = countCareerAwards(career.roundResults, []);
@@ -2924,7 +2985,11 @@ export class MenuManager {
       this._lastTeamHeroId = activeTeam.id;
     }
     if (this.teamHeroNameEl) {
-      this.teamHeroNameEl.textContent = activeTeam.name;
+      const cat = this.garageCategory || 'f1';
+      this.teamHeroNameEl.textContent =
+        cat === 'f1'
+          ? activeTeam.name
+          : activeTeam.name.replace(/\s+F1\s+Team$/i, '').replace(/\s+Formula\s+1\s+Team$/i, '');
     }
     const teamModels = getTeamModels(activeTeam.id, this.garageCategory || 'f1');
     const activeVariant = teamModels.length > 0
@@ -2973,8 +3038,6 @@ export class MenuManager {
           this.teamDriversSectionLabelEl.textContent = `Equipaggio Endurance • ${activeModelMeta.year}`;
         } else if (activeModelMeta.category === 'gt3') {
           this.teamDriversSectionLabelEl.textContent = `Piloti GT3 / 24H • ${activeModelMeta.year}`;
-        } else if (activeModelMeta.category === 'street') {
-          this.teamDriversSectionLabelEl.textContent = `Pilota • ${activeModelMeta.year}`;
         } else {
           this.teamDriversSectionLabelEl.textContent = `Piloti Ufficiali ${activeModelMeta.year}`;
         }
@@ -3275,7 +3338,7 @@ export class MenuManager {
   }
 
   _getTrackPhotoUrl(trackId, shotKey) {
-    return `/assets/tracks/${trackId}/${shotKey}.webp`;
+    return `./assets/tracks/${trackId}/${shotKey}.webp`;
   }
 
   _preloadTrackPhotos(trackId) {
@@ -3366,7 +3429,11 @@ export class MenuManager {
       this.trackHeroNameEl.textContent = activeTrack.name;
     }
     if (this.trackHeroSubEl) {
-      this.trackHeroSubEl.textContent = `R${String(activeTrack.round).padStart(2, '0')} • ${activeTrack.city}, ${activeTrack.country} • ${activeTrack.gpName}`;
+      const seriesLabel =
+        activeTrack.trackSeries === 'wec_gt3'
+          ? (activeTrack.categories || ['WEC', 'GT3']).join(' / ')
+          : `R${String(activeTrack.round).padStart(2, '0')}`;
+      this.trackHeroSubEl.textContent = `${seriesLabel} • ${activeTrack.city}, ${activeTrack.country} • ${activeTrack.gpName}`;
     }
     if (this.trackDetailSvgEl && this._lastTrackDetailId !== activeTrack.id) {
       this.trackDetailSvgEl.innerHTML = generateTrackOutlineSvg(activeTrack.controlPoints, {
@@ -3699,8 +3766,10 @@ export class MenuManager {
       const camKey = formatKeyCodeLabel(this.state.keybindings?.camera || 'KeyC');
       this.defaultCameraDescEl.textContent =
         this.state.defaultCameraMode === 'cockpit'
-          ? `Ogni sessione inizierà in Prima Persona (Abitacolo) con Halo centrale, specchietti e volante F1 LCD live (premi ${camKey} in pista per cambiare).`
-          : `Ogni sessione inizierà in Onboard (T-Cam) con Halo Telemetry HUD broadcast (premi ${camKey} in pista per passare in Prima Persona).`;
+          ? `Ogni sessione inizierà in Prima Persona (Abitacolo) con volante e mani pilota (premi ${camKey} in pista per cambiare).`
+          : this.state.defaultCameraMode === 'bonnet'
+            ? `Ogni sessione inizierà con la Visuale Cofano centrata sul muso/parabrezza con ampia visibilità sulla pista (premi ${camKey} in pista per cambiare).`
+            : `Ogni sessione inizierà in Onboard (T-Cam) con Halo Telemetry HUD broadcast (premi ${camKey} in pista per cambiare visuale).`;
     }
     this.hudLayoutButtons.forEach((btn) => {
       btn.classList.toggle(
@@ -3713,6 +3782,25 @@ export class MenuManager {
       const hudCfg = getHudLayoutConfig(this.state.hudLayout);
       this.hudLayoutDescEl.textContent = `${hudCfg.description} (Premi [${hudKey}] o il tasto HUD in pista per cambiare stile al volo.)`;
     }
+    this.trackSeriesFilterButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextFilter = btn.dataset.trackSeriesFilter || 'all';
+        if (this.trackSeriesFilter === nextFilter) return;
+        this.trackSeriesFilter = nextFilter;
+        this.trackSeriesFilterButtons.forEach((b) =>
+          b.classList.toggle('is-selected', b.dataset.trackSeriesFilter === nextFilter)
+        );
+        this._renderTrackCarousel();
+        const filtered = this._getFilteredTracks();
+        if (filtered.length > 0 && !filtered.some((t) => t.id === this.state.trackId)) {
+          this._handleTrackSelection(filtered[0].id);
+        } else {
+          this._lastCarouselTrackId = null;
+          this._syncTrackScreen(getTrackById(this.state.trackId));
+        }
+      });
+    });
+
     this.weatherButtons.forEach((btn) => {
       btn.classList.toggle('is-selected', btn.dataset.menuWeather === this.state.weather);
     });
