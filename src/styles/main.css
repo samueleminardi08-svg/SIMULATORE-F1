@@ -32,7 +32,7 @@
   --f1-anim-fast: 150ms;
   --f1-anim-med: 240ms;
   --f1-anim-row: 240ms;
-  --hud-track-map-w: clamp(188px, 13.8vw, 274px);
+  --hud-track-map-w: clamp(220px, 15.8vw, 274px);
 }
 
 * {
@@ -1212,20 +1212,24 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 5px;
+  min-width: 0;
   border-bottom: 1px solid rgba(56, 189, 248, 0.3);
   padding-bottom: 3px;
 }
 
 .track-map-title {
   font-family: var(--f1-font-display);
-  font-size: clamp(9px, 0.88vh, 11.5px);
+  font-size: clamp(9px, 0.86vh, 11.5px);
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: var(--f1-accent-blue);
   text-align: left;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .track-map-legend {
@@ -3054,8 +3058,9 @@ body[data-gp-active-tab="trophies"] #f1-lowpoly-bg {
   display: none;
 }
 
-body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
-  background: rgba(12, 16, 24, 0.92);
+body[data-gp-active-tab="trophies"] #f1-key-hints-bar,
+body[data-gp-active-tab="home"] #f1-key-hints-bar {
+  background: rgba(10, 14, 22, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 10px;
   padding: 6px 12px;
@@ -3925,7 +3930,8 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
   justify-content: center;
   width: 100%;
   height: 100%;
-  padding: 5px 8px;
+  padding: 5px 10px;
+  box-sizing: border-box;
   border-radius: 8px;
   background: rgba(248, 250, 252, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.45);
@@ -3942,11 +3948,12 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
 
 .f1-team-logo-img {
   display: block;
-  width: 100%;
-  height: 100%;
-  max-width: 100%;
-  max-height: 100%;
+  width: auto;
+  height: auto;
+  max-width: 94%;
+  max-height: 90%;
   object-fit: contain;
+  object-position: center;
   pointer-events: none;
 }
 
@@ -5146,7 +5153,9 @@ body[data-gp-active-tab="trophies"] #f1-key-hints-bar {
   max-width: 100%;
   height: 100%;
   margin: 0;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
   background: rgba(10, 13, 21, 0.92);
   background-image: var(--f1-carbon-pattern);
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -7926,7 +7935,8 @@ body[data-hud-layout="minimal"]:not(.is-garage-open) #f1-bottom-center .meta-bad
 .track-map-header-right {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .hud-wind-toggle-btn {
@@ -10080,6 +10090,14 @@ body.is-garage-open:not(.is-hud-editor-open) #f1-timing-cards-dock {
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
   overflow: hidden;
   transition: transform 200ms ease, opacity 180ms ease;
+}
+@media (max-width: 1320px) {
+  .he-drawer {
+    top: 108px;
+  }
+  #he-drawer-reopen-tab {
+    top: 120px;
+  }
 }
 .he-drawer.is-collapsed {
   transform: translateX(calc(100% + 24px));

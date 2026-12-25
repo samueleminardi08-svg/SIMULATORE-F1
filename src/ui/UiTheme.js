@@ -371,9 +371,16 @@ export function getTeamLogoUrl(teamId) {
   return TEAM_LOGO_URLS[key] || null;
 }
 
+export function resolvePublicAssetUrl(relPath) {
+  const clean = String(relPath || '').replace(/^(\.\/|\/)+/, '');
+  const isUnbundledBrowserRoot =
+    typeof window !== 'undefined' && (typeof import.meta === 'undefined' || !import.meta.env);
+  return isUnbundledBrowserRoot ? `./public/${clean}` : `./${clean}`;
+}
+
 export function getDriverPhotoUrl(driverId) {
   const clean = String(driverId || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
-  return clean ? `./assets/drivers/${clean}.webp` : null;
+  return clean ? resolvePublicAssetUrl(`assets/drivers/${clean}.webp`) : null;
 }
 
 export function generateDriverPortraitFallbackDataUri(driver = {}, team = {}) {

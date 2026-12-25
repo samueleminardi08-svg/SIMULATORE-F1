@@ -36,7 +36,9 @@ export function installDebugBridge({
     document.body?.appendChild(perfBadgeEl);
   }
 
-  const debugTelemetryEnabled = import.meta.env.DEV && typeof window !== 'undefined';
+  const debugTelemetryEnabled =
+    Boolean(typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.DEV) &&
+    typeof window !== 'undefined';
   let debugFpsFrames = 0;
   let debugFpsWindowStart = 0;
   let savedSatelliteState = null;

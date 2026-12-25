@@ -75,6 +75,7 @@ import {
   getDriverPhotoUrl,
   getTrackCornersCount,
   renderKeyHints,
+  resolvePublicAssetUrl,
   setThemeTeamTint,
 } from './UiTheme.js';
 import {
@@ -883,9 +884,9 @@ export class MenuManager {
   _populateGarageCategoryHub() {
     if (!this.garageCategoryGridEl) return;
     const CAT_LOGOS = {
-      f1: './assets/logos/cat_f1.svg',
-      wec: './assets/logos/cat_wec.png',
-      gt3: './assets/logos/cat_gt3.svg',
+      f1: resolvePublicAssetUrl('assets/logos/cat_f1.svg'),
+      wec: resolvePublicAssetUrl('assets/logos/cat_wec.png'),
+      gt3: resolvePublicAssetUrl('assets/logos/cat_gt3.svg'),
     };
     this.garageCategoryGridEl.innerHTML = GARAGE_CATEGORIES.map((cat) => {
       const counts = getGarageCategoryCounts(cat.id);
@@ -3372,7 +3373,7 @@ export class MenuManager {
   }
 
   _getTrackPhotoUrl(trackId, shotKey) {
-    return `./assets/tracks/${trackId}/${shotKey}.webp`;
+    return resolvePublicAssetUrl(`assets/tracks/${trackId}/${shotKey}.webp`);
   }
 
   _preloadTrackPhotos(trackId) {

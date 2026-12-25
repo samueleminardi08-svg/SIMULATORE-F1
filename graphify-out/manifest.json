@@ -48,9 +48,9 @@
     "semantic_hash": ""
   },
   "src/main.js": {
-    "mtime": 1798162120.0310678,
-    "seen": 1798162293.757036,
-    "ast_hash": "dfe7600aee86dd8cc2ebda1a47d350c4",
+    "mtime": 1798163758.440842,
+    "seen": 1798163951.498865,
+    "ast_hash": "aee2ab0e4abf7e02a402f4ea89cdb236",
     "semantic_hash": ""
   },
   "src/physics/CarPhysics.js": {
@@ -84,9 +84,9 @@
     "semantic_hash": ""
   },
   "index.html": {
-    "mtime": 1798159415.519863,
-    "seen": 1798159627.387389,
-    "ast_hash": "a44039f632928761845c927f6a97ca0a",
+    "mtime": 1798163758.8525105,
+    "seen": 1798163951.515776,
+    "ast_hash": "87f8e059506a48f5d5f11959b407edbd",
     "semantic_hash": ""
   },
   "src/rendering/CameraController.js": {
@@ -168,9 +168,9 @@
     "semantic_hash": ""
   },
   "src/ui/MenuManager.js": {
-    "mtime": 1798158613.2773817,
-    "seen": 1798158731.3516042,
-    "ast_hash": "10811fd76cd709dc551455226630f39c",
+    "mtime": 1798163784.799258,
+    "seen": 1798163951.511093,
+    "ast_hash": "c83cad15a0ceaabb93ff456faf1eccdb",
     "semantic_hash": ""
   },
   "src/race/QualifyingManager.js": {
@@ -354,9 +354,9 @@
     "semantic_hash": ""
   },
   "src/ui/UiTheme.js": {
-    "mtime": 1798150598.9224799,
-    "seen": 1798150618.4632833,
-    "ast_hash": "94feac2f6a7ea975644e577f458bb2b1",
+    "mtime": 1798163759.272547,
+    "seen": 1798163951.5121577,
+    "ast_hash": "adf163de30650bfb126fcfe831d8f7d2",
     "semantic_hash": ""
   },
   "PROMPT/prompt-antigravity-gioco-f1-modifiche.md": {
@@ -1386,9 +1386,9 @@
     "semantic_hash": ""
   },
   "src/core/DebugBridge.js": {
-    "mtime": 1798151436.5912528,
-    "seen": 1798151447.9921908,
-    "ast_hash": "e49a8699b6a4ee386442cd476d14e180",
+    "mtime": 1798163758.045543,
+    "seen": 1798163951.4981005,
+    "ast_hash": "5a8658a933d461a6af2728436499a81b",
     "semantic_hash": ""
   },
   "src/utils/math.js": {

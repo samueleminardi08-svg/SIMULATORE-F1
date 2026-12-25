@@ -1806,7 +1806,13 @@ function initGame() {
     };
   }
 
-  if (import.meta.env.DEV && typeof window !== 'undefined' && window.location?.search?.includes('pitTest=1')) {
+  if (
+    typeof import.meta !== 'undefined' &&
+    import.meta.env &&
+    import.meta.env.DEV &&
+    typeof window !== 'undefined' &&
+    window.location?.search?.includes('pitTest=1')
+  ) {
     const params = new URLSearchParams(window.location.search);
     const reqTeam = params.get('team') || 'renault';
     const reqVariant = params.get('variant') || null;
