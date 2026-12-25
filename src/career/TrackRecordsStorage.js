@@ -9,12 +9,24 @@
  */
 
 import { getScopedStorageKey } from './AccountStorage.js';
+import { VEHICLE_PHYSICS_PROFILES } from '../config/vehiclePhysicsProfiles.js';
+
+const DEFAULT_PHYSICS_PROFILE_ID = 'f1_modern';
 
 export const TRACK_RECORDS_STORAGE_KEY = 'f1_game_track_records_v1';
 export const TRACK_RECORDS_S2_FIX_KEY = 'f1_game_track_records_s2_fix_v1';
 export const MIN_VALID_SECTOR_SEC = 2.0;
 export const MIN_VALID_LAP_SEC = 15.0;
 export const RECORD_EPSILON_SEC = 0.0005;
+
+export const RECORD_PHYSICS_CLASS_IDS = Object.freeze(Object.keys(VEHICLE_PHYSICS_PROFILES));
+
+export function normalizePhysicsClassId(raw) {
+  const key = typeof raw === 'string' ? raw.trim() : '';
+  return key && Object.prototype.hasOwnProperty.call(VEHICLE_PHYSICS_PROFILES, key)
+    ? key
+    : DEFAULT_PHYSICS_PROFILE_ID;
+}
 
 const memoryFallbackByKey = new Map();
 
@@ -123,7 +135,7 @@ function buildEntry(timeSec, meta = {}, includeMode = false) {
   return entry;
 }
 
-export function createEmptyTrackRecord(raw = null) {
+function createEmptyRecordBucket(raw = null) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const rawSectors = Array.isArray(src.bestSectors) ? src.bestSectors : [];
   return {
@@ -137,6 +149,50 @@ export function createEmptyTrackRecord(raw = null) {
       normalizeEntry(rawSectors[1], true),
       normalizeEntry(rawSectors[2], true),
     ],
+  };
+}
+
+function hasAnyRecordInBucket(bucket) {
+  if (!bucket || typeof bucket !== 'object') return false;
+  return Boolean(
+    bucket.qualifyingBestLap ||
+    bucket.raceBestLap ||
+    bucket.practiceBestLap ||
+    bucket.dryBestLap ||
+    bucket.wetBestLap ||
+    (Array.isArray(bucket.bestSectors) && bucket.bestSectors.some(Boolean))
+  );
+}
+
+function buildEntryWithClass(timeSec, meta = {}, includeMode = false, physicsClassId = null) {
+  const entry = buildEntry(timeSec, meta, includeMode);
+  if (physicsClassId) {
+    entry.physicsClassId = normalizePhysicsClassId(physicsClassId);
+  }
+  return entry;
+}
+
+export function createEmptyTrackRecord(raw = null) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const topBucket = createEmptyRecordBucket(src);
+  const rawByClass = src.byClass && typeof src.byClass === 'object' && !Array.isArray(src.byClass)
+    ? src.byClass
+    : null;
+
+  const byClass = {};
+  for (const cid of RECORD_PHYSICS_CLASS_IDS) {
+    byClass[cid] = createEmptyRecordBucket(rawByClass ? rawByClass[cid] : null);
+  }
+
+  // Retrocompatibilità: se il record salvato è nel vecchio formato piatto (senza byClass),
+  // assegna automaticamente i tempi storici a f1_modern per non perdere alcun record.
+  if (!rawByClass && hasAnyRecordInBucket(topBucket)) {
+    byClass[DEFAULT_PHYSICS_PROFILE_ID] = createEmptyRecordBucket(topBucket);
+  }
+
+  return {
+    ...topBucket,
+    byClass,
   };
 }
 
@@ -167,6 +223,14 @@ export function runS2RecordMigrationIfNeeded(explicitStorage = null) {
             if (Array.isArray(rec?.bestSectors) && rec.bestSectors[1] != null) {
               rec.bestSectors[1] = null;
               dirty = true;
+            }
+            if (rec?.byClass && typeof rec.byClass === 'object') {
+              for (const bucket of Object.values(rec.byClass)) {
+                if (Array.isArray(bucket?.bestSectors) && bucket.bestSectors[1] != null) {
+                  bucket.bestSectors[1] = null;
+                  dirty = true;
+                }
+              }
             }
           }
           if (dirty) {
@@ -233,10 +297,44 @@ export function saveAllTrackRecords(recordsMap, explicitStorage = null) {
   return normalized;
 }
 
-export function getTrackRecord(trackId, explicitStorage = null) {
-  if (!trackId) return createEmptyTrackRecord();
-  const all = loadAllTrackRecords(explicitStorage);
-  return createEmptyTrackRecord(all[trackId]);
+export function getTrackRecord(trackId, explicitStorage = null, physicsClassId = null) {
+  const full = !trackId
+    ? createEmptyTrackRecord()
+    : createEmptyTrackRecord(loadAllTrackRecords(explicitStorage)[trackId]);
+  if (physicsClassId) {
+    const cid = normalizePhysicsClassId(physicsClassId);
+    const bucket = full.byClass?.[cid] || createEmptyRecordBucket();
+    return {
+      ...createEmptyRecordBucket(bucket),
+      physicsClassId: cid,
+    };
+  }
+  return full;
+}
+
+export function getTrackClassSummary(trackId, explicitStorage = null) {
+  const full = getTrackRecord(trackId, explicitStorage);
+  return RECORD_PHYSICS_CLASS_IDS.map((classId) => {
+    const profile = VEHICLE_PHYSICS_PROFILES[classId];
+    const bucket = full.byClass?.[classId] || createEmptyRecordBucket();
+    const candidates = [
+      bucket.qualifyingBestLap,
+      bucket.raceBestLap,
+      bucket.practiceBestLap,
+    ].filter((e) => e && Number.isFinite(e.time));
+    const bestLap =
+      candidates.length > 0
+        ? candidates.reduce((a, b) => (a.time <= b.time ? a : b))
+        : null;
+    return {
+      classId,
+      label: profile?.label || classId,
+      shortLabel: profile?.shortLabel || classId,
+      hasAnyRecord: hasAnyRecordInBucket(bucket),
+      bestLap,
+      ...bucket,
+    };
+  });
 }
 
 function getLapFieldForMode(sessionMode) {
@@ -253,6 +351,7 @@ export function evaluateSectorRecord(
   explicitStorage = null
 ) {
   const idx = Number(sectorIndex);
+  const classId = normalizePhysicsClassId(meta?.physicsClassId);
   if (
     !trackId ||
     !Number.isInteger(idx) ||
@@ -264,41 +363,59 @@ export function evaluateSectorRecord(
     return {
       isNewRecord: false,
       isFirstRecord: false,
+      physicsClassId: classId,
       sectorIndex: idx,
       time: durationSec,
       previousTime: null,
       delta: null,
-      record: getTrackRecord(trackId, explicitStorage),
+      record: getTrackRecord(trackId, explicitStorage, classId),
     };
   }
 
   const all = loadAllTrackRecords(explicitStorage);
   const record = createEmptyTrackRecord(all[trackId]);
-  const prev = record.bestSectors[idx];
+  const bucket = record.byClass[classId] || createEmptyRecordBucket();
+  const prev = bucket.bestSectors[idx];
+
+  // Aggiorna anche il miglior settore assoluto piatto (retrocompatibilità)
+  const prevOverall = record.bestSectors[idx];
+  let overallUpdated = false;
+  if (prevOverall === null || durationSec < prevOverall.time - RECORD_EPSILON_SEC) {
+    record.bestSectors[idx] = buildEntryWithClass(durationSec, meta, true, classId);
+    overallUpdated = true;
+  }
 
   if (prev === null || durationSec < prev.time - RECORD_EPSILON_SEC) {
-    record.bestSectors[idx] = buildEntry(durationSec, meta, true);
+    bucket.bestSectors[idx] = buildEntryWithClass(durationSec, meta, true, classId);
+    record.byClass[classId] = bucket;
     all[trackId] = record;
     saveAllTrackRecords(all, explicitStorage);
     return {
       isNewRecord: true,
       isFirstRecord: prev === null,
+      physicsClassId: classId,
       sectorIndex: idx,
       time: durationSec,
       previousTime: prev?.time ?? null,
       delta: prev ? durationSec - prev.time : null,
-      record,
+      record: { ...createEmptyRecordBucket(bucket), physicsClassId: classId },
     };
+  }
+
+  if (overallUpdated) {
+    all[trackId] = record;
+    saveAllTrackRecords(all, explicitStorage);
   }
 
   return {
     isNewRecord: false,
     isFirstRecord: false,
+    physicsClassId: classId,
     sectorIndex: idx,
     time: durationSec,
     previousTime: prev.time,
     delta: durationSec - prev.time,
-    record,
+    record: { ...createEmptyRecordBucket(bucket), physicsClassId: classId },
   };
 }
 
@@ -310,57 +427,76 @@ export function evaluateLapRecord(
   explicitStorage = null
 ) {
   const { field, category } = getLapFieldForMode(sessionMode);
+  const classId = normalizePhysicsClassId(meta?.physicsClassId);
   if (!trackId || !Number.isFinite(lapTimeSec) || lapTimeSec < MIN_VALID_LAP_SEC) {
     return {
       isNewRecord: false,
       isFirstRecord: false,
       isOverallTrackRecord: false,
+      physicsClassId: classId,
       category,
       time: lapTimeSec,
       previousTime: null,
       delta: null,
-      record: getTrackRecord(trackId, explicitStorage),
+      record: getTrackRecord(trackId, explicitStorage, classId),
     };
   }
 
   const all = loadAllTrackRecords(explicitStorage);
   const record = createEmptyTrackRecord(all[trackId]);
-  const prev = record[field];
+  const bucket = record.byClass[classId] || createEmptyRecordBucket();
+  const prev = bucket[field];
 
-  // Miglior giro per condizione meteo (qualsiasi sessione): asciutto / pioggia
+  // Miglior giro per condizione meteo nella classe specifica
   const weatherField = meta?.weather === 'rain' ? 'wetBestLap' : 'dryBestLap';
-  const prevWeather = record[weatherField];
+  const prevWeather = bucket[weatherField];
   let weatherUpdated = false;
   if (prevWeather === null || lapTimeSec < prevWeather.time - RECORD_EPSILON_SEC) {
-    record[weatherField] = buildEntry(lapTimeSec, { ...meta, mode: category }, false);
+    bucket[weatherField] = buildEntryWithClass(lapTimeSec, { ...meta, mode: category }, false, classId);
     weatherUpdated = true;
   }
 
-  const existingTimes = [
-    record.qualifyingBestLap?.time,
-    record.raceBestLap?.time,
-    record.practiceBestLap?.time,
+  // Aggiorna anche i campi piatti assoluti per retrocompatibilità
+  let overallUpdated = false;
+  const prevOverallField = record[field];
+  if (prevOverallField === null || lapTimeSec < prevOverallField.time - RECORD_EPSILON_SEC) {
+    record[field] = buildEntryWithClass(lapTimeSec, { ...meta, mode: category }, false, classId);
+    overallUpdated = true;
+  }
+  const prevOverallWeather = record[weatherField];
+  if (prevOverallWeather === null || lapTimeSec < prevOverallWeather.time - RECORD_EPSILON_SEC) {
+    record[weatherField] = buildEntryWithClass(lapTimeSec, { ...meta, mode: category }, false, classId);
+    overallUpdated = true;
+  }
+
+  const existingClassTimes = [
+    bucket.qualifyingBestLap?.time,
+    bucket.raceBestLap?.time,
+    bucket.practiceBestLap?.time,
   ].filter((t) => Number.isFinite(t));
-  const prevOverallBest = existingTimes.length > 0 ? Math.min(...existingTimes) : null;
+  const prevClassOverallBest = existingClassTimes.length > 0 ? Math.min(...existingClassTimes) : null;
 
   if (prev === null || lapTimeSec < prev.time - RECORD_EPSILON_SEC) {
-    record[field] = buildEntry(lapTimeSec, { ...meta, mode: category }, false);
+    bucket[field] = buildEntryWithClass(lapTimeSec, { ...meta, mode: category }, false, classId);
+    record.byClass[classId] = bucket;
     all[trackId] = record;
     saveAllTrackRecords(all, explicitStorage);
     return {
       isNewRecord: true,
       isFirstRecord: prev === null,
       isOverallTrackRecord:
-        prevOverallBest === null || lapTimeSec < prevOverallBest - RECORD_EPSILON_SEC,
+        prevClassOverallBest === null || lapTimeSec < prevClassOverallBest - RECORD_EPSILON_SEC,
+      physicsClassId: classId,
       category,
       time: lapTimeSec,
       previousTime: prev?.time ?? null,
       delta: prev ? lapTimeSec - prev.time : null,
-      record,
+      record: { ...createEmptyRecordBucket(bucket), physicsClassId: classId },
     };
   }
 
-  if (weatherUpdated) {
+  if (weatherUpdated || overallUpdated) {
+    record.byClass[classId] = bucket;
     all[trackId] = record;
     saveAllTrackRecords(all, explicitStorage);
   }
@@ -369,11 +505,12 @@ export function evaluateLapRecord(
     isNewRecord: false,
     isFirstRecord: false,
     isOverallTrackRecord: false,
+    physicsClassId: classId,
     category,
     time: lapTimeSec,
     previousTime: prev.time,
     delta: lapTimeSec - prev.time,
-    record,
+    record: { ...createEmptyRecordBucket(bucket), physicsClassId: classId },
   };
 }
 
@@ -388,11 +525,31 @@ export function getTheoreticalBestLap(record) {
   return s0 + s1 + s2;
 }
 
-export function resetTrackRecords(trackId = null, explicitStorage = null) {
+export function resetTrackRecords(trackId = null, explicitStorage = null, physicsClassId = null) {
   if (!trackId) {
     return saveAllTrackRecords({}, explicitStorage);
   }
   const all = loadAllTrackRecords(explicitStorage);
+  if (physicsClassId && all[trackId]) {
+    const cid = normalizePhysicsClassId(physicsClassId);
+    const rec = createEmptyTrackRecord(all[trackId]);
+    rec.byClass[cid] = createEmptyRecordBucket();
+    // Ricalcola i campi piatti assoluti dalle classi rimanenti
+    const merged = createEmptyRecordBucket();
+    for (const otherId of RECORD_PHYSICS_CLASS_IDS) {
+      const b = rec.byClass[otherId];
+      for (const f of ['qualifyingBestLap', 'raceBestLap', 'practiceBestLap', 'dryBestLap', 'wetBestLap']) {
+        if (b[f] && (!merged[f] || b[f].time < merged[f].time)) merged[f] = b[f];
+      }
+      for (let i = 0; i < 3; i++) {
+        if (b.bestSectors[i] && (!merged.bestSectors[i] || b.bestSectors[i].time < merged.bestSectors[i].time)) {
+          merged.bestSectors[i] = b.bestSectors[i];
+        }
+      }
+    }
+    all[trackId] = { ...merged, byClass: rec.byClass };
+    return saveAllTrackRecords(all, explicitStorage);
+  }
   delete all[trackId];
   return saveAllTrackRecords(all, explicitStorage);
 }

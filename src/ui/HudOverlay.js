@@ -672,6 +672,8 @@ export class HudOverlay {
       el.removeAttribute('data-cw-hide-physics');
       el.removeAttribute('data-cw-hide-badges');
       el.removeAttribute('data-cw-hide-wings');
+      el.removeAttribute('data-cw-hide-boxbtn');
+      el.removeAttribute('data-cw-hide-compounds');
       el.removeAttribute('data-cw-max-rows');
     }
     this._appliedCustomExistingEls.clear();
@@ -730,7 +732,7 @@ export class HudOverlay {
       }
 
       const flexTypes = new Set([
-        'timing_tower', 'minimal_pill', 'tyre_perf', 'input_trace', 'bottom_bar', 'timing_cards',
+        'timing_tower', 'minimal_pill', 'tyre_perf', 'input_trace', 'bottom_bar', 'timing_cards', 'pit_strategy',
       ]);
       el.style.display = flexTypes.has(type) ? 'flex' : 'block';
       applyWidgetPlacementToElement(el, wCfg);
@@ -769,6 +771,9 @@ export class HudOverlay {
         toggleAttr('data-cw-hide-badges', opts.showBadges === false);
       } else if (type === 'halo_hud') {
         toggleAttr('data-cw-hide-wings', opts.showSideWings === false);
+      } else if (type === 'pit_strategy') {
+        toggleAttr('data-cw-hide-boxbtn', opts.showBoxButton === false);
+        toggleAttr('data-cw-hide-compounds', opts.showCompounds === false);
       }
     }
 
@@ -1652,6 +1657,9 @@ export class HudOverlay {
       if (curSecSeq < this._seenSectorSeq) this._seenSectorSeq = 0;
       if (curLapSeq < this._seenLapSeq) this._seenLapSeq = 0;
 
+      const physicsClassId = playerCar.physicsClassId || worldState.sessionConfig?.physicsClassId || 'f1_modern';
+      const physicsProfile = getVehiclePhysicsProfile(physicsClassId);
+      const classShort = physicsProfile?.shortLabel || 'F1';
       const meta = {
         driverName: playerCar.driverName,
         driverCode: String(playerCar.code || 'PIL').replace(/\*$/, '').toUpperCase(),
@@ -1659,6 +1667,7 @@ export class HudOverlay {
         teamName: playerCar.teamName,
         mode: sessionMode,
         weather: worldState.weather === 'rain' ? 'rain' : 'dry',
+        physicsClassId: physicsProfile?.id || physicsClassId,
       };
 
       let sectorRes = null;
@@ -1723,13 +1732,13 @@ export class HudOverlay {
               ? 'GARA'
               : 'PROVE LIBERE';
         const badge = lapRes.isOverallTrackRecord
-          ? 'RECORD ASSOLUTO PISTA'
-          : `RECORD ${catLabel}`;
-        const title = `NUOVO RECORD ${catLabel} • ${formatLapTime(lapRes.time)}`;
+          ? `RECORD ${classShort} PISTA`
+          : `RECORD ${catLabel} • ${classShort}`;
+        const title = `NUOVO RECORD ${catLabel} (${classShort}) • ${formatLapTime(lapRes.time)}`;
         let sub =
           lapRes.delta !== null
             ? `${formatDeltaTime(lapRes.delta)}s (prec. ${formatLapTime(lapRes.previousTime)})`
-            : 'Primo record assoluto su questo circuito!';
+            : `Primo record ${classShort} su questo circuito!`;
         if (sectorRes?.isNewRecord) {
           sub += ` • + RECORD S${sectorRes.sectorIndex + 1} (${formatSectorTime(sectorRes.time)})`;
         }
@@ -1740,12 +1749,12 @@ export class HudOverlay {
         }
       } else if (sectorRes?.isNewRecord) {
         const secNum = sectorRes.sectorIndex + 1;
-        const badge = `RECORD ASSOLUTO S${secNum}`;
-        const title = `NUOVO MIGLIOR SETTORE ${secNum} DI SEMPRE • ${formatSectorTime(sectorRes.time)}`;
+        const badge = `RECORD ${classShort} S${secNum}`;
+        const title = `NUOVO MIGLIOR SETTORE ${secNum} (${classShort}) • ${formatSectorTime(sectorRes.time)}`;
         const sub =
           sectorRes.delta !== null
             ? `${formatDeltaTime(sectorRes.delta)}s (prec. ${formatSectorTime(sectorRes.previousTime)})`
-            : 'Primo miglior settore assoluto su questa pista!';
+            : `Primo miglior settore ${classShort} su questa pista!`;
         this._recordBannerState = { variant: 'trb-sector', badge, title, sub };
         this._recordBannerUntil = nowMs + 4200;
         if (this.onTrackRecordUpdated) {
@@ -2934,7 +2943,14 @@ export class HudOverlay {
       !playerCar.raceFinished;
 
     if (this.racePitWidgetEl) {
-      this._setDisplay(this.racePitWidgetEl, showPitWidget ? 'flex' : 'none');
+      if (this._hudEditorActive) {
+        // Durante l'editing, la visibilità e la posizione sono gestite da applyCustomHudLayoutNow().
+      } else if (this._hudLayoutId === 'custom') {
+        const allowPitCustom = this.isCustomWidgetEnabled('pit_strategy');
+        this._setDisplay(this.racePitWidgetEl, showPitWidget && allowPitCustom ? 'flex' : 'none');
+      } else {
+        this._setDisplay(this.racePitWidgetEl, showPitWidget ? 'flex' : 'none');
+      }
     }
 
     if (showPitWidget) {
@@ -3007,10 +3023,10 @@ export class HudOverlay {
           vis.elapsed >= vis.duration
             ? 'CONTROLLO UNSAFE RELEASE'
             : vis.phase === 1
-              ? 'SOLLEVAMENTO MARTINETTI'
+              ? (vis.usesAirJacks ? 'SOLLEVAMENTO AIR-JACK' : 'SOLLEVAMENTO MARTINETTI')
               : vis.phase === 2
                 ? (vis.swapped ? 'SERRAGGIO RUOTE NUOVE' : 'SOSTITUZIONE 4 GOMME')
-                : 'ABBASSAMENTO & RILASCIO';
+                : (vis.usesAirJacks ? 'ABBASSAMENTO AIR-JACK' : 'ABBASSAMENTO & RILASCIO');
         this._setText(this.pitStopPhaseEl, phaseLabel);
         this._setText(this.pitStopCompoundEl, `${vis.oldCompound} → ${vis.newCompound}`);
       }

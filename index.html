@@ -1324,6 +1324,14 @@
                       </div>
                       <button id="track-wr-dd-close" class="f1-modal-close-btn" type="button" aria-label="Chiudi Top 20">✕</button>
                     </div>
+                    <div class="f1-wr-filters f1-wr-class-filters" role="group" aria-label="Categoria fisica classifica mondiale">
+                      <button type="button" class="f1-wr-filter-btn is-active" data-wr-class="all">Tutte classi</button>
+                      <button type="button" class="f1-wr-filter-btn" data-wr-class="f1_modern">F1</button>
+                      <button type="button" class="f1-wr-filter-btn" data-wr-class="f1_classic">F1 Classic</button>
+                      <button type="button" class="f1-wr-filter-btn" data-wr-class="wec_hypercar">WEC</button>
+                      <button type="button" class="f1-wr-filter-btn" data-wr-class="wec_classic">WEC Classic</button>
+                      <button type="button" class="f1-wr-filter-btn" data-wr-class="gt3">GT3</button>
+                    </div>
                     <div class="f1-wr-filters" role="group" aria-label="Filtri classifica mondiale">
                       <button type="button" class="f1-wr-filter-btn is-active" data-wr-filter="all">Tutti</button>
                       <button type="button" class="f1-wr-filter-btn" data-wr-filter="dry">Asciutto</button>
@@ -1338,8 +1346,15 @@
                   </div>
 
                   <div class="f1-track-records-head">
-                    <span class="f1-track-records-title">Record Assoluti Pista</span>
+                    <span class="f1-track-records-title">Record per Categoria</span>
                     <span id="track-rec-ideal" class="f1-track-records-ideal" style="display: none;">Ideale: --:--.---</span>
+                  </div>
+                  <div id="track-rec-class-tabs" class="f1-track-records-classes" role="tablist" aria-label="Categoria fisica vettura">
+                    <button type="button" class="f1-rec-class-btn is-active" data-rec-class="f1_modern" role="tab">F1</button>
+                    <button type="button" class="f1-rec-class-btn" data-rec-class="f1_classic" role="tab">F1 Classic</button>
+                    <button type="button" class="f1-rec-class-btn" data-rec-class="wec_hypercar" role="tab">WEC</button>
+                    <button type="button" class="f1-rec-class-btn" data-rec-class="wec_classic" role="tab">WEC Classic</button>
+                    <button type="button" class="f1-rec-class-btn" data-rec-class="gt3" role="tab">GT3</button>
                   </div>
                   <div class="f1-track-records-laps">
                     <div class="f1-track-rec-cell">

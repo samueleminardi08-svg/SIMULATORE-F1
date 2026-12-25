@@ -28,6 +28,7 @@ import {
   upsertCustomHudProfile,
 } from '../config/customHudConfig.js';
 import { buildMockHudSnapshot } from './CustomHudWidgets.js';
+import { getWidgetPreviewSvg } from './HudWidgetPreviews.js';
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
@@ -51,6 +52,7 @@ export class HudEditorOverlay {
     this._selectedId = null;
     this._activeTab = 'widgets'; // 'widgets' | 'options'
     this._drawerCollapsed = false;
+    this._moreMenuOpen = false;
     this._snapEnabled = true;
     this._guidesEnabled = true;
     this._previewCamera = 'tcam';
@@ -65,6 +67,11 @@ export class HudEditorOverlay {
     this._onPointerUpBound = () => this._handlePointerUp();
     this._onKeyDownBound = (e) => this._handleKeyDown(e);
     this._onResizeBound = () => this._refreshHitboxes();
+    this._onDocClickBound = (e) => {
+      if (this._moreMenuOpen && this._moreWrapEl && !this._moreWrapEl.contains(e.target)) {
+        this._setMoreMenuOpen(false);
+      }
+    };
 
     if (this.rootEl) {
       this._buildShell();
@@ -108,6 +115,7 @@ export class HudEditorOverlay {
     window.addEventListener('pointerup', this._onPointerUpBound);
     window.addEventListener('keydown', this._onKeyDownBound, true);
     window.addEventListener('resize', this._onResizeBound);
+    document.addEventListener('pointerdown', this._onDocClickBound, true);
 
     this._renderAll();
     this._startPreviewLoop();
@@ -121,11 +129,13 @@ export class HudEditorOverlay {
     this._isOpen = false;
     this._stopPreviewLoop();
     this._dragState = null;
+    this._setMoreMenuOpen(false);
 
     window.removeEventListener('pointermove', this._onPointerMoveBound);
     window.removeEventListener('pointerup', this._onPointerUpBound);
     window.removeEventListener('keydown', this._onKeyDownBound, true);
     window.removeEventListener('resize', this._onResizeBound);
+    document.removeEventListener('pointerdown', this._onDocClickBound, true);
 
     this.rootEl.style.display = 'none';
     this.rootEl.setAttribute('aria-hidden', 'true');
@@ -196,40 +206,66 @@ export class HudEditorOverlay {
     this._stageEl = document.createElement('div');
     this._stageEl.className = 'he-hitbox-stage';
 
-    // Top bar
+    // Top bar (barra singola compatta e ordinata)
     const topBar = document.createElement('div');
     topBar.className = 'he-topbar';
     topBar.innerHTML = `
-      <div class="he-top-group">
+      <div class="he-top-group he-top-brand">
         <span class="he-badge">EDITOR HUD</span>
-        <select id="he-profile-select" class="he-select" title="Profilo personalizzato"></select>
-        <button type="button" class="he-btn" id="he-prof-new" title="Nuovo profilo">+ Nuovo</button>
-        <button type="button" class="he-btn" id="he-prof-dup" title="Duplica profilo">Duplica</button>
-        <button type="button" class="he-btn" id="he-prof-ren" title="Rinomina profilo">Rinomina</button>
-        <button type="button" class="he-btn is-danger" id="he-prof-del" title="Elimina profilo">Elimina</button>
       </div>
-      <div class="he-top-group">
-        <select id="he-preset-copy" class="he-select" title="Copia da un preset esistente">
-          <option value="">Copia da preset…</option>
-          <option value="broadcast">F1 Broadcast</option>
-          <option value="lama">Lama Telemetry</option>
-          <option value="f1_arc">F1-Like Compatto</option>
-          <option value="minimal">Minimale</option>
-        </select>
-        <button type="button" class="he-btn is-toggle" id="he-toggle-snap">Snap</button>
-        <button type="button" class="he-btn is-toggle" id="he-toggle-guides">Guide</button>
-        <div class="he-cam-pills" title="Anteprima visibilità per visuale">
+
+      <span class="he-top-sep" aria-hidden="true"></span>
+
+      <div class="he-top-group he-top-profile">
+        <span class="he-top-lbl">Profilo</span>
+        <select id="he-profile-select" class="he-select he-profile-sel" title="Seleziona profilo HUD personalizzato"></select>
+        <button type="button" class="he-btn he-btn-icon" id="he-prof-new" title="Crea nuovo profilo HUD">+</button>
+        <div class="he-more-wrap" id="he-more-wrap">
+          <button type="button" class="he-btn he-btn-icon" id="he-more-btn" aria-haspopup="menu" aria-expanded="false" title="Altre azioni profilo (Duplica, Rinomina, Preset, JSON)">⋯</button>
+          <div class="he-more-menu" id="he-more-menu" role="menu">
+            <div class="he-menu-section-lbl">Profilo attivo</div>
+            <button type="button" class="he-menu-item" id="he-prof-dup" role="menuitem"><span>Duplica profilo</span></button>
+            <button type="button" class="he-menu-item" id="he-prof-ren" role="menuitem"><span>Rinomina profilo</span></button>
+            <button type="button" class="he-menu-item is-danger" id="he-prof-del" role="menuitem"><span>Elimina profilo</span></button>
+            <div class="he-menu-divider"></div>
+            <div class="he-menu-section-lbl">Copia da preset</div>
+            <button type="button" class="he-menu-item" data-he-copy-preset="broadcast" role="menuitem"><span>F1 Broadcast</span></button>
+            <button type="button" class="he-menu-item" data-he-copy-preset="lama" role="menuitem"><span>Lama Telemetry</span></button>
+            <button type="button" class="he-menu-item" data-he-copy-preset="f1_arc" role="menuitem"><span>F1-Like Compatto</span></button>
+            <button type="button" class="he-menu-item" data-he-copy-preset="minimal" role="menuitem"><span>Minimale</span></button>
+            <div class="he-menu-divider"></div>
+            <div class="he-menu-section-lbl">Backup JSON</div>
+            <button type="button" class="he-menu-item" id="he-export-json" role="menuitem"><span>Esporta JSON</span></button>
+            <button type="button" class="he-menu-item" id="he-import-json" role="menuitem"><span>Importa JSON</span></button>
+          </div>
+        </div>
+        <input type="file" id="he-import-file" accept=".json,application/json" style="display:none;" />
+      </div>
+
+      <span class="he-top-sep" aria-hidden="true"></span>
+
+      <div class="he-top-group he-top-align" title="Allineamento">
+        <button type="button" class="he-btn is-toggle" id="he-toggle-snap" title="Aggancia alla griglia 2%">Griglia</button>
+        <button type="button" class="he-btn is-toggle" id="he-toggle-guides" title="Mostra guide centrali al 50%">Guide</button>
+      </div>
+
+      <span class="he-top-sep" aria-hidden="true"></span>
+
+      <div class="he-top-group he-top-cam">
+        <span class="he-top-lbl">Visuale</span>
+        <div class="he-cam-pills" title="Simula la visibilità dei widget in base alla telecamera">
           <button type="button" class="he-cam-btn" data-he-cam="tcam">T-Cam</button>
           <button type="button" class="he-cam-btn" data-he-cam="cockpit">Abitacolo</button>
           <button type="button" class="he-cam-btn" data-he-cam="bonnet">Cofano</button>
         </div>
       </div>
-      <div class="he-top-group">
-        <button type="button" class="he-btn" id="he-export-json">Esporta</button>
-        <button type="button" class="he-btn" id="he-import-json">Importa</button>
-        <input type="file" id="he-import-file" accept=".json,application/json" style="display:none;" />
-        <button type="button" class="he-btn" id="he-cancel-btn">Annulla</button>
-        <button type="button" class="he-btn is-primary" id="he-save-close-btn">Salva &amp; Chiudi</button>
+
+      <span class="he-top-sep" aria-hidden="true"></span>
+
+      <div class="he-top-group he-top-actions">
+        <button type="button" class="he-btn is-toggle" id="he-drawer-toggle-top" title="Mostra o nascondi pannello Widget/Opzioni">Pannello</button>
+        <button type="button" class="he-btn" id="he-cancel-btn" title="Chiudi senza salvare (Esc)">Annulla</button>
+        <button type="button" class="he-btn is-primary" id="he-save-close-btn" title="Salva modifiche e chiudi (Ctrl+S)">Salva</button>
       </div>
     `;
 
@@ -242,10 +278,22 @@ export class HudEditorOverlay {
           <button type="button" class="he-tab-btn is-active" data-he-tab="widgets">Widget</button>
           <button type="button" class="he-tab-btn" data-he-tab="options">Opzioni</button>
         </div>
-        <button type="button" class="he-drawer-collapse-btn" id="he-drawer-collapse" title="Comprimi / espandi pannello">▸</button>
+        <button type="button" class="he-drawer-collapse-btn" id="he-drawer-collapse" title="Riduci pannello laterale">Riduci ▸</button>
       </div>
       <div class="he-drawer-body" id="he-drawer-body"></div>
+      <div class="he-drawer-footer">
+        Trascina per spostare • Angolo giallo scala • Frecce 0.5% • Esc esci
+      </div>
     `;
+
+    // Tab flottante sempre visibile sul bordo destro quando il pannello è ridotto
+    this._drawerReopenBtnEl = document.createElement('button');
+    this._drawerReopenBtnEl.type = 'button';
+    this._drawerReopenBtnEl.id = 'he-drawer-reopen-tab';
+    this._drawerReopenBtnEl.className = 'he-drawer-reopen-tab';
+    this._drawerReopenBtnEl.title = 'Apri pannello Widget & Opzioni';
+    this._drawerReopenBtnEl.innerHTML = '<span>◂</span><span class="he-reopen-txt">PANNELLO</span>';
+    this._drawerReopenBtnEl.addEventListener('click', () => this._setDrawerCollapsed(false));
 
     this._toastEl = document.createElement('div');
     this._toastEl.className = 'he-toast';
@@ -257,19 +305,28 @@ export class HudEditorOverlay {
       this._stageEl,
       topBar,
       this._drawerEl,
+      this._drawerReopenBtnEl,
       this._toastEl
     );
 
     // References & Events
     this._profileSelEl = topBar.querySelector('#he-profile-select');
-    this._presetCopyEl = topBar.querySelector('#he-preset-copy');
+    this._moreWrapEl = topBar.querySelector('#he-more-wrap');
+    this._moreBtnEl = topBar.querySelector('#he-more-btn');
+    this._moreMenuEl = topBar.querySelector('#he-more-menu');
     this._snapBtnEl = topBar.querySelector('#he-toggle-snap');
     this._guidesBtnEl = topBar.querySelector('#he-toggle-guides');
+    this._drawerTopToggleBtnEl = topBar.querySelector('#he-drawer-toggle-top');
     this._camBtns = Array.from(topBar.querySelectorAll('[data-he-cam]'));
     this._drawerBodyEl = this._drawerEl.querySelector('#he-drawer-body');
     this._tabBtns = Array.from(this._drawerEl.querySelectorAll('[data-he-tab]'));
     this._collapseBtnEl = this._drawerEl.querySelector('#he-drawer-collapse');
     this._importFileEl = topBar.querySelector('#he-import-file');
+
+    this._moreBtnEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this._setMoreMenuOpen(!this._moreMenuOpen);
+    });
 
     this._profileSelEl.addEventListener('change', () => {
       this._store.activeProfileId = this._profileSelEl.value;
@@ -281,6 +338,7 @@ export class HudEditorOverlay {
     });
 
     topBar.querySelector('#he-prof-new').addEventListener('click', () => {
+      this._setMoreMenuOpen(false);
       const name = window.prompt('Nome del nuovo profilo HUD:', 'Nuovo HUD');
       if (!name) return;
       const res = createCustomHudProfile(this._store, name, 'broadcast');
@@ -294,6 +352,7 @@ export class HudEditorOverlay {
     });
 
     topBar.querySelector('#he-prof-dup').addEventListener('click', () => {
+      this._setMoreMenuOpen(false);
       this._store = upsertCustomHudProfile(this._store, this._workingProfile);
       const res = duplicateCustomHudProfile(this._store, this._workingProfile.id);
       if (res.error) { this._showToast(res.error); return; }
@@ -304,6 +363,7 @@ export class HudEditorOverlay {
     });
 
     topBar.querySelector('#he-prof-ren').addEventListener('click', () => {
+      this._setMoreMenuOpen(false);
       const nextName = window.prompt('Rinomina profilo HUD:', this._workingProfile.name);
       if (!nextName || !nextName.trim()) return;
       this._workingProfile.name = nextName.trim().slice(0, 32);
@@ -315,6 +375,7 @@ export class HudEditorOverlay {
     });
 
     topBar.querySelector('#he-prof-del').addEventListener('click', () => {
+      this._setMoreMenuOpen(false);
       if (this._store.profiles.length <= 1) {
         this._showToast('Deve rimanere almeno un profilo.');
         return;
@@ -329,16 +390,18 @@ export class HudEditorOverlay {
       this._showToast('Profilo eliminato');
     });
 
-    this._presetCopyEl.addEventListener('change', () => {
-      const presetId = this._presetCopyEl.value;
-      this._presetCopyEl.value = '';
-      if (!presetId) return;
-      const seeded = buildCustomProfileFromPreset(presetId, this._workingProfile.name, this._workingProfile.id);
-      this._workingProfile = seeded;
-      this._selectedId = seeded.widgets.find((w) => w.enabled)?.instanceId || null;
-      this.hudOverlay?.setCustomHudProfile(this._workingProfile, { refreshNow: true });
-      this._renderAll();
-      this._showToast(`Copiato da preset "${presetId}"`);
+    topBar.querySelectorAll('[data-he-copy-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const presetId = btn.dataset.heCopyPreset;
+        this._setMoreMenuOpen(false);
+        if (!presetId) return;
+        const seeded = buildCustomProfileFromPreset(presetId, this._workingProfile.name, this._workingProfile.id);
+        this._workingProfile = seeded;
+        this._selectedId = seeded.widgets.find((w) => w.enabled)?.instanceId || null;
+        this.hudOverlay?.setCustomHudProfile(this._workingProfile, { refreshNow: true });
+        this._renderAll();
+        this._showToast(`Copiato da preset "${presetId}"`);
+      });
     });
 
     this._snapBtnEl.addEventListener('click', () => {
@@ -351,6 +414,10 @@ export class HudEditorOverlay {
       this._renderTopBar();
     });
 
+    this._drawerTopToggleBtnEl.addEventListener('click', () => {
+      this._setDrawerCollapsed(!this._drawerCollapsed);
+    });
+
     this._camBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
         this._previewCamera = btn.dataset.heCam || 'tcam';
@@ -361,6 +428,7 @@ export class HudEditorOverlay {
     });
 
     topBar.querySelector('#he-export-json').addEventListener('click', () => {
+      this._setMoreMenuOpen(false);
       try {
         const json = exportCustomHudProfileJson(this._workingProfile);
         const blob = new Blob([json], { type: 'application/json' });
@@ -378,6 +446,7 @@ export class HudEditorOverlay {
     });
 
     topBar.querySelector('#he-import-json').addEventListener('click', () => {
+      this._setMoreMenuOpen(false);
       this._importFileEl.value = '';
       this._importFileEl.click();
     });
@@ -419,13 +488,26 @@ export class HudEditorOverlay {
     });
 
     this._collapseBtnEl.addEventListener('click', () => {
-      this._drawerCollapsed = !this._drawerCollapsed;
-      this._drawerEl.classList.toggle('is-collapsed', this._drawerCollapsed);
-      this._collapseBtnEl.textContent = this._drawerCollapsed ? '◂' : '▸';
+      this._setDrawerCollapsed(!this._drawerCollapsed);
     });
   }
 
+  _setMoreMenuOpen(open) {
+    this._moreMenuOpen = Boolean(open);
+    this._moreMenuEl?.classList.toggle('is-open', this._moreMenuOpen);
+    this._moreBtnEl?.setAttribute('aria-expanded', this._moreMenuOpen ? 'true' : 'false');
+    this._moreBtnEl?.classList.toggle('is-active', this._moreMenuOpen);
+  }
+
+  _setDrawerCollapsed(collapsed) {
+    this._drawerCollapsed = Boolean(collapsed);
+    this._drawerEl?.classList.toggle('is-collapsed', this._drawerCollapsed);
+    this._drawerReopenBtnEl?.classList.toggle('is-visible', this._drawerCollapsed);
+    this._drawerTopToggleBtnEl?.classList.toggle('is-active', !this._drawerCollapsed);
+  }
+
   _renderAll() {
+    this._setDrawerCollapsed(this._drawerCollapsed);
     this._renderTopBar();
     this._renderDrawer();
     this._refreshHitboxes();
@@ -442,6 +524,7 @@ export class HudEditorOverlay {
     }
     this._snapBtnEl.classList.toggle('is-active', this._snapEnabled);
     this._guidesBtnEl.classList.toggle('is-active', this._guidesEnabled);
+    this._drawerTopToggleBtnEl?.classList.toggle('is-active', !this._drawerCollapsed);
     this._gridEl.classList.toggle('is-visible', this._snapEnabled);
     this._camBtns.forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.heCam === this._previewCamera);
@@ -483,14 +566,20 @@ export class HudEditorOverlay {
 
       if (g.id === 'custom') {
         const existingCards = this._workingProfile.widgets.filter((w) => w.type === 'custom_metrics');
+        const grid = document.createElement('div');
+        grid.className = 'he-widget-grid';
         for (const cw of existingCards) {
-          const row = document.createElement('div');
-          row.className = `he-widget-row ${cw.instanceId === this._selectedId ? 'is-selected' : ''}`;
-          const lblBtn = document.createElement('button');
-          lblBtn.type = 'button';
-          lblBtn.className = 'he-widget-name-btn';
-          lblBtn.textContent = cw.options?.title || 'Scheda Dati';
-          lblBtn.addEventListener('click', () => {
+          const card = document.createElement('div');
+          const isSelected = cw.instanceId === this._selectedId;
+          const isOn = Boolean(cw.enabled);
+          card.className = `he-widget-card ${isSelected ? 'is-selected' : ''} ${isOn ? 'is-enabled' : ''}`;
+          card.title = `${cw.options?.title || 'Scheda Dati'} — clicca per configurare`;
+          const thumbBtn = document.createElement('button');
+          thumbBtn.type = 'button';
+          thumbBtn.className = 'he-widget-thumb-btn';
+          thumbBtn.setAttribute('aria-label', cw.options?.title || 'Scheda Dati');
+          thumbBtn.innerHTML = getWidgetPreviewSvg('custom_metrics');
+          thumbBtn.addEventListener('click', () => {
             this._selectedId = cw.instanceId;
             this._activeTab = 'options';
             this._renderDrawer();
@@ -498,15 +587,20 @@ export class HudEditorOverlay {
           });
           const toggle = document.createElement('input');
           toggle.type = 'checkbox';
-          toggle.checked = Boolean(cw.enabled);
-          toggle.addEventListener('change', () => {
+          toggle.className = 'he-widget-card-check';
+          toggle.checked = isOn;
+          toggle.title = isOn ? 'Nascondi scheda' : 'Mostra scheda';
+          toggle.addEventListener('change', (e) => {
+            e.stopPropagation();
             cw.enabled = toggle.checked;
+            card.classList.toggle('is-enabled', cw.enabled);
             this.hudOverlay?.setCustomHudProfile(this._workingProfile, { refreshNow: true });
             this._refreshHitboxes();
           });
-          row.append(lblBtn, toggle);
-          section.appendChild(row);
+          card.append(thumbBtn, toggle);
+          grid.appendChild(card);
         }
+        section.appendChild(grid);
         const addBtn = document.createElement('button');
         addBtn.type = 'button';
         addBtn.className = 'he-btn is-primary he-full-btn';
@@ -533,15 +627,21 @@ export class HudEditorOverlay {
         section.appendChild(addBtn);
       } else {
         const defs = WIDGET_CATALOG_LIST.filter((d) => d.category === g.id);
+        const grid = document.createElement('div');
+        grid.className = 'he-widget-grid';
         for (const def of defs) {
           let w = this._workingProfile.widgets.find((x) => x.type === def.type);
-          const row = document.createElement('div');
-          row.className = `he-widget-row ${w && w.instanceId === this._selectedId ? 'is-selected' : ''}`;
-          const lblBtn = document.createElement('button');
-          lblBtn.type = 'button';
-          lblBtn.className = 'he-widget-name-btn';
-          lblBtn.innerHTML = `<strong>${def.label}</strong><small>${def.description}</small>`;
-          lblBtn.addEventListener('click', () => {
+          const isSelected = Boolean(w && w.instanceId === this._selectedId);
+          const isOn = Boolean(w?.enabled);
+          const card = document.createElement('div');
+          card.className = `he-widget-card ${isSelected ? 'is-selected' : ''} ${isOn ? 'is-enabled' : ''}`;
+          card.title = `${def.label} — ${def.description}`;
+          const thumbBtn = document.createElement('button');
+          thumbBtn.type = 'button';
+          thumbBtn.className = 'he-widget-thumb-btn';
+          thumbBtn.setAttribute('aria-label', def.label);
+          thumbBtn.innerHTML = getWidgetPreviewSvg(def.type);
+          thumbBtn.addEventListener('click', () => {
             if (!w) {
               w = createWidgetInstance(def.type, { enabled: true });
               this._workingProfile.widgets.push(w);
@@ -558,8 +658,11 @@ export class HudEditorOverlay {
 
           const toggle = document.createElement('input');
           toggle.type = 'checkbox';
-          toggle.checked = Boolean(w?.enabled);
-          toggle.addEventListener('change', () => {
+          toggle.className = 'he-widget-card-check';
+          toggle.checked = isOn;
+          toggle.title = isOn ? `Nascondi ${def.label}` : `Mostra ${def.label}`;
+          toggle.addEventListener('change', (e) => {
+            e.stopPropagation();
             if (!w) {
               w = createWidgetInstance(def.type, { enabled: toggle.checked });
               this._workingProfile.widgets.push(w);
@@ -571,9 +674,10 @@ export class HudEditorOverlay {
             this._renderDrawer();
             this._refreshHitboxes();
           });
-          row.append(lblBtn, toggle);
-          section.appendChild(row);
+          card.append(thumbBtn, toggle);
+          grid.appendChild(card);
         }
+        section.appendChild(grid);
       }
       this._drawerBodyEl.appendChild(section);
     }
@@ -593,6 +697,16 @@ export class HudEditorOverlay {
       this.hudOverlay?.setCustomHudProfile(this._workingProfile, { refreshNow: true });
       this._refreshHitboxes();
     };
+
+    const backBtn = document.createElement('button');
+    backBtn.type = 'button';
+    backBtn.className = 'he-back-link';
+    backBtn.textContent = '← Torna ai Widget';
+    backBtn.addEventListener('click', () => {
+      this._activeTab = 'widgets';
+      this._renderDrawer();
+    });
+    this._drawerBodyEl.appendChild(backBtn);
 
     const head = document.createElement('div');
     head.className = 'he-opt-head';
@@ -1005,6 +1119,10 @@ export class HudEditorOverlay {
     if (e.code === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
+      if (this._moreMenuOpen) {
+        this._setMoreMenuOpen(false);
+        return;
+      }
       this.close({ save: false });
       return;
     }

@@ -19,6 +19,10 @@ import {
   upsertCloudAccountInRegistry,
 } from '../career/AccountStorage.js';
 import { getSupabaseConfig, saveSupabaseRuntimeConfig } from '../config/supabaseConfig.js';
+import {
+  getVehiclePhysicsProfile,
+  resolveVehicleClassId,
+} from '../config/vehiclePhysicsProfiles.js';
 import { MIN_VALID_LAP_SEC } from '../career/TrackRecordsStorage.js';
 import {
   generateTelemetryId,
@@ -172,6 +176,14 @@ function formatLeaderboardRow(raw, rank = 1, leaderTime = null) {
   const lapTimeSec = Number(raw.lap_time_sec ?? raw.lapTimeSec);
   const gapToLeader =
     leaderTime !== null && Number.isFinite(leaderTime) ? Math.max(0, lapTimeSec - leaderTime) : 0;
+  const teamId = String(raw.team_id ?? raw.teamId ?? 'ferrari');
+  const carName = String(raw.car_name ?? raw.carName ?? 'F1 2026');
+  const physicsClassId =
+    raw.physics_class_id ||
+    raw.physicsClassId ||
+    raw.telemetry_json?.physicsClassId ||
+    resolveVehicleClassId(teamId, raw.model_variant ?? raw.modelVariant ?? null);
+  const classProfile = getVehiclePhysicsProfile(physicsClassId);
   return {
     rank,
     id: String(raw.id),
@@ -180,8 +192,10 @@ function formatLeaderboardRow(raw, rank = 1, leaderTime = null) {
     username: String(raw.username || ''),
     driverName: String(raw.driver_name ?? raw.driverName ?? 'Pilota F1'),
     driverCode: String(raw.driver_code ?? raw.driverCode ?? 'PIL').toUpperCase().slice(0, 4),
-    teamId: String(raw.team_id ?? raw.teamId ?? 'ferrari'),
-    carName: String(raw.car_name ?? raw.carName ?? 'F1 2026'),
+    teamId,
+    carName,
+    physicsClassId: classProfile?.id || 'f1_modern',
+    physicsClassShort: classProfile?.shortLabel || 'F1',
     lapTimeSec,
     gapToLeader: Math.round(gapToLeader * 1000) / 1000,
     sectors: Array.isArray(raw.sectors) ? raw.sectors.slice(0, 3) : [null, null, null],
@@ -951,13 +965,15 @@ export class CloudSyncService {
     }
 
     // Fallback locale multi-account (funziona sia per account registrati che locali sul PC)
+    const lapClassId = lap.physicsClassId || resolveVehicleClassId(lap.teamId, null);
     const db = loadLocalCloudDb(this.explicitStorage);
     const idx = db.globalRecords.findIndex(
       (r) =>
         r.track_id === lap.trackId &&
         r.user_id === userId &&
         r.weather === lap.weather &&
-        r.session_mode === lap.sessionMode
+        r.session_mode === lap.sessionMode &&
+        (r.physics_class_id || resolveVehicleClassId(r.team_id, null)) === lapClassId
     );
     const nowIso = new Date().toISOString();
 
@@ -972,6 +988,7 @@ export class CloudSyncService {
         driver_code: driverCode,
         team_id: lap.teamId,
         car_name: lap.carName,
+        physics_class_id: lapClassId,
         lap_time_sec: lap.lapTimeSec,
         sectors: lap.sectors,
         compound: lap.compound,
@@ -999,6 +1016,7 @@ export class CloudSyncService {
       driver_code: driverCode,
       team_id: lap.teamId,
       car_name: lap.carName,
+      physics_class_id: lapClassId,
       lap_time_sec: lap.lapTimeSec,
       sectors: lap.sectors,
       session_mode: lap.sessionMode,
@@ -1065,9 +1083,13 @@ export class CloudSyncService {
   /**
    * Restituisce la Classifica Mondiale Top 20 per una pista (1 miglior tempo per giocatore!).
    */
-  async fetchTrackLeaderboard(trackId, { weather = 'all', mode = 'all', limit = 20 } = {}) {
+  async fetchTrackLeaderboard(
+    trackId,
+    { weather = 'all', mode = 'all', physicsClass = 'all', limit = 20 } = {}
+  ) {
     if (!trackId) return [];
     const safeLimit = Math.max(1, Math.min(50, Math.floor(limit || 20)));
+    const wantClass = physicsClass && physicsClass !== 'all' ? physicsClass : null;
 
     if (this._config.configured) {
       try {
@@ -1076,11 +1098,21 @@ export class CloudSyncService {
           p_track_id: trackId,
           p_weather: weather && weather !== 'all' ? weather : null,
           p_mode: mode && mode !== 'all' ? mode : null,
-          p_limit: safeLimit,
+          p_limit: wantClass ? 50 : safeLimit,
         });
         if (!error && Array.isArray(data)) {
-          const leader = data.length > 0 ? Number(data[0].lap_time_sec) : null;
-          return data.map((row, i) => formatLeaderboardRow(row, i + 1, leader));
+          let rows = data.map((row, i) => formatLeaderboardRow(row, i + 1, null));
+          if (wantClass) {
+            rows = rows.filter((r) => r.physicsClassId === wantClass);
+          }
+          rows = rows.slice(0, safeLimit);
+          const leader = rows.length > 0 ? rows[0].lapTimeSec : null;
+          return rows.map((r, i) => ({
+            ...r,
+            rank: i + 1,
+            gapToLeader:
+              leader !== null ? Math.round(Math.max(0, r.lapTimeSec - leader) * 1000) / 1000 : 0,
+          }));
         }
       } catch {
         // fallback below if offline
@@ -1092,6 +1124,13 @@ export class CloudSyncService {
       if (r.track_id !== trackId) return false;
       if (weather && weather !== 'all' && r.weather !== weather) return false;
       if (mode && mode !== 'all' && r.session_mode !== mode) return false;
+      if (wantClass) {
+        const rowClass =
+          r.physics_class_id ||
+          r.telemetry_json?.physicsClassId ||
+          resolveVehicleClassId(r.team_id, null);
+        if (rowClass !== wantClass) return false;
+      }
       return true;
     });
 

@@ -15,6 +15,12 @@ import { SURFACE_PHYSICS } from '../config/constants.js';
 import { getVehiclePhysicsProfile } from '../config/vehiclePhysicsProfiles.js';
 import { formatDeltaTime, formatLapTime, formatSectorTime } from '../race/TimingSystem.js';
 import { formatWindCardinal } from '../physics/WindSystem.js';
+import {
+  LiveMicroSectorTracker,
+  MICRO_SECTOR_COLORS,
+} from '../race/MicroSectors.js';
+
+const _liveMicroSectorTracker = new LiveMicroSectorTracker();
 
 const METRIC_DEF_MAP = new Map(CUSTOM_METRIC_DEFS.map((m) => [m.id, m]));
 
@@ -97,6 +103,13 @@ export function buildLiveHudSnapshot(worldState, playerCar) {
     return { time: val, status };
   });
 
+  const microSectors = _liveMicroSectorTracker.update(
+    worldState?.trackData || null,
+    t.completedLaps || 0,
+    playerCar.trackProgress ?? t.lapProgress ?? 0,
+    t.currentLapTime ?? 0
+  );
+
   return {
     isMock: false,
     physicsClassId: profile.id,
@@ -134,6 +147,7 @@ export function buildLiveHudSnapshot(worldState, playerCar) {
     bestLapTime: t.bestLapTime ?? null,
     deltaSec,
     sectors,
+    microSectors,
     tireTempAvg,
     tireHealthMin,
     grainingPct,
@@ -203,6 +217,19 @@ export function buildMockHudSnapshot(timeSec = 0) {
       { time: 29.405, status: 'green' },
       { time: 25.687, status: 'yellow' },
     ],
+    microSectors: {
+      total: 24,
+      perSector: [8, 8, 8],
+      sectorBounds: [[0, 7], [8, 15], [16, 23]],
+      activeIdx: Math.floor((timeSec * 2.2) % 24),
+      statuses: Array.from({ length: 24 }, (_, i) => {
+        const active = Math.floor((timeSec * 2.2) % 24);
+        if (i >= active) return 'pending';
+        if (i % 5 === 1) return 'purple';
+        if (i % 3 === 0) return 'yellow';
+        return 'green';
+      }),
+    },
     tireTempAvg: 91,
     tireHealthMin: 84,
     grainingPct: 4,
@@ -447,10 +474,36 @@ export class CustomHudWidgets {
         const val = document.createElement('span');
         val.className = 'chw-sec-val';
         val.textContent = '--.---';
-        cell.append(lbl, val);
+        const msBar = document.createElement('div');
+        msBar.className = 'chw-sec-ms-bar';
+        cell.append(lbl, val, msBar);
         root.appendChild(cell);
-        refs.cells.push({ cell, lbl, val });
+        refs.cells.push({ cell, lbl, val, msBar, msSegs: [] });
       }
+    } else if (wCfg.type === 'micro_sectors') {
+      const groups = document.createElement('div');
+      groups.className = 'chw-ms-groups';
+      refs.groups = [];
+      for (let sIdx = 0; sIdx < 3; sIdx++) {
+        const grp = document.createElement('div');
+        grp.className = 'chw-ms-group';
+        const lbl = document.createElement('span');
+        lbl.className = 'chw-ms-lbl';
+        lbl.textContent = `S${sIdx + 1}`;
+        const segWrap = document.createElement('div');
+        segWrap.className = 'chw-ms-segs';
+        grp.append(lbl, segWrap);
+        groups.appendChild(grp);
+        refs.groups.push({ grp, lbl, segWrap, segs: [] });
+      }
+      const legend = document.createElement('div');
+      legend.className = 'chw-ms-legend';
+      legend.innerHTML =
+        '<span><i style="background:#a855f7"></i>ASSOLUTO</span>' +
+        '<span><i style="background:#22c55e"></i>PB</span>' +
+        '<span><i style="background:#facc15"></i>LENTO</span>';
+      refs.legend = legend;
+      root.append(groups, legend);
     } else if (wCfg.type === 'electronics_status') {
       const makePill = (label, cls) => {
         const el = document.createElement('span');
@@ -699,6 +752,8 @@ export class CustomHudWidgets {
       this._setText(r.last, `ULT ${s.lastLapTime ? formatLapTime(s.lastLapTime) : '--:--.---'}`);
       this._setText(r.best, `BEST ${s.bestLapTime ? formatLapTime(s.bestLapTime) : '--:--.---'}`);
     } else if (entry.type === 'sectors_strip') {
+      const ms = s.microSectors;
+      const showMs = opts.showMicroSectors !== false && Boolean(ms);
       for (let i = 0; i < 3; i++) {
         const c = r.cells[i];
         const sec = s.sectors[i];
@@ -707,6 +762,59 @@ export class CustomHudWidgets {
         this._setText(c.val, sec?.time ? formatSectorTime(sec.time) : '--.---');
         c.cell.style.borderBottomColor = getSectorColor(sec?.status);
         c.val.style.color = getSectorColor(sec?.status);
+        if (c.msBar) {
+          this._setDisplay(c.msBar, showMs ? 'flex' : 'none');
+          if (showMs) {
+            const [startIdx, endIdx] = ms.sectorBounds[i] || [0, -1];
+            const count = Math.max(0, endIdx - startIdx + 1);
+            if (c.msSegs.length !== count) {
+              c.msBar.innerHTML = '';
+              c.msSegs = [];
+              for (let k = 0; k < count; k++) {
+                const seg = document.createElement('span');
+                seg.className = 'chw-sec-ms-seg';
+                c.msBar.appendChild(seg);
+                c.msSegs.push(seg);
+              }
+            }
+            for (let k = 0; k < count; k++) {
+              const gIdx = startIdx + k;
+              const st = ms.statuses?.[gIdx] || 'pending';
+              const isActive = gIdx === ms.activeIdx;
+              const seg = c.msSegs[k];
+              seg.style.background = isActive ? '#38bdf8' : (MICRO_SECTOR_COLORS[st] || '#334155');
+            }
+          }
+        }
+      }
+    } else if (entry.type === 'micro_sectors') {
+      const ms = s.microSectors;
+      if (ms) {
+        this._setDisplay(r.legend, opts.showLegend !== false ? 'flex' : 'none');
+        for (let i = 0; i < 3; i++) {
+          const g = r.groups[i];
+          this._setDisplay(g.lbl, opts.showSectorLabels !== false ? '' : 'none');
+          const [startIdx, endIdx] = ms.sectorBounds[i] || [0, -1];
+          const count = Math.max(0, endIdx - startIdx + 1);
+          if (g.segs.length !== count) {
+            g.segWrap.innerHTML = '';
+            g.segs = [];
+            for (let k = 0; k < count; k++) {
+              const seg = document.createElement('span');
+              seg.className = 'chw-ms-seg';
+              g.segWrap.appendChild(seg);
+              g.segs.push(seg);
+            }
+          }
+          for (let k = 0; k < count; k++) {
+            const gIdx = startIdx + k;
+            const st = ms.statuses?.[gIdx] || 'pending';
+            const isActive = gIdx === ms.activeIdx;
+            const seg = g.segs[k];
+            seg.style.background = isActive ? '#38bdf8' : (MICRO_SECTOR_COLORS[st] || '#334155');
+            seg.classList.toggle('is-active', isActive);
+          }
+        }
       }
     } else if (entry.type === 'electronics_status') {
       this._setDisplay(r.abs, opts.showAbs !== false ? 'inline-flex' : 'none');

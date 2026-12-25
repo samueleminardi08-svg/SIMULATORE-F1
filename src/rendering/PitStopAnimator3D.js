@@ -387,6 +387,40 @@ function createPitStopRig() {
   rearJackMan.root.rotation.y = 0;
   root.add(rearJackMan.root);
 
+  // 2b. 4 Pistoni pneumatici air-jack integrati sotto scocca (WEC / GT3)
+  const airJackGroup = new THREE.Group();
+  airJackGroup.visible = false;
+  const airJackMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    roughness: 0.22,
+    metalness: 0.88,
+  });
+  const airJackFootMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.55,
+    metalness: 0.5,
+  });
+  const airJackCylGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.22, 10);
+  const airJackFootGeo = new THREE.CylinderGeometry(0.068, 0.072, 0.018, 12);
+  const airJackOffsets = [
+    [0.52, 0.92],
+    [-0.52, 0.92],
+    [0.52, -0.92],
+    [-0.52, -0.92],
+  ];
+  const airJackPistons = airJackOffsets.map(([ax, az]) => {
+    const unit = new THREE.Group();
+    unit.position.set(ax, 0, az);
+    const foot = new THREE.Mesh(airJackFootGeo, airJackFootMat);
+    foot.position.y = 0.009;
+    const piston = new THREE.Mesh(airJackCylGeo, airJackMat);
+    piston.position.y = 0.11;
+    unit.add(foot, piston);
+    airJackGroup.add(unit);
+    return { unit, piston };
+  });
+  root.add(airJackGroup);
+
   // 3. 8 Meccanici Ruote (Avvitatore con pistola/tubo/FX + Portagomme con ruota Pirelli) -> 10 meccanici totali
   const corners = CORNER_DEFS.map((def) => {
     const faceCarYaw = def.sign > 0 ? -Math.PI / 2 : Math.PI / 2;
@@ -435,6 +469,8 @@ function createPitStopRig() {
     rearJackPivot,
     frontJackMan,
     rearJackMan,
+    airJackGroup,
+    airJackPistons,
     corners,
     dispose() {
       root.traverse((obj) => {
@@ -454,6 +490,8 @@ function createPitStopRig() {
       rubberMat.dispose();
       rimMat.dispose();
       spareStripeMat.dispose();
+      airJackMat.dispose();
+      airJackFootMat.dispose();
       gantryLedMat.dispose();
       for (const cm of cornerReadyMats) cm.dispose();
     },
@@ -558,22 +596,43 @@ export class PitStopAnimator3D {
       const spareSpec = TIRE_COMPOUNDS[shownSpareCompound] || TIRE_COMPOUNDS.M;
       rig.spareStripeMat.color.set(spareSpec.colorHex);
 
-      // Animazione martinetti e leggero scostamento in Fase 3
-      const liftRatio = vis.jackLiftM / 0.055;
-      const clearSwing = vis.phase === 3 ? Math.max(0, 1 - liftRatio) : 0;
-      rig.frontJackPivot.rotation.x = liftRatio * 0.28;
-      rig.rearJackPivot.rotation.x = -liftRatio * 0.28;
-      rig.frontJackMan.root.position.set(clearSwing * 0.65, 0, 3.04 + clearSwing * 0.28);
-      rig.rearJackMan.root.position.set(-clearSwing * 0.55, 0, -3.04 - clearSwing * 0.24);
-      rig.frontJackMan.torsoPivot.rotation.x = 0.16 + liftRatio * 0.24;
-      rig.rearJackMan.torsoPivot.rotation.x = 0.16 + liftRatio * 0.24;
+      // Animazione martinetti: manuali (F1 / F1 Classic) vs air-jack pneumatici integrati (WEC / GT3)
+      const maxLift = Math.max(0.04, vis.maxJackLiftM || 0.055);
+      const liftRatio = Math.min(1, vis.jackLiftM / maxLift);
+      const useAirJacks = Boolean(vis.usesAirJacks);
 
-      // Animazione meccanici ruote, micro-FX pistola e ruote di scorta
+      rig.frontJackPivot.visible = !useAirJacks;
+      rig.rearJackPivot.visible = !useAirJacks;
+      rig.frontJackMan.root.visible = !useAirJacks;
+      rig.rearJackMan.root.visible = !useAirJacks;
+      rig.airJackGroup.visible = useAirJacks;
+
+      if (useAirJacks) {
+        const extScaleY = 0.25 + liftRatio * 1.15;
+        for (let a = 0; a < rig.airJackPistons.length; a++) {
+          const p = rig.airJackPistons[a].piston;
+          p.scale.y = extScaleY;
+          p.position.y = 0.018 + 0.11 * extScaleY;
+        }
+      } else {
+        const clearSwing = vis.phase === 3 ? Math.max(0, 1 - liftRatio) : 0;
+        rig.frontJackPivot.rotation.x = liftRatio * 0.28;
+        rig.rearJackPivot.rotation.x = -liftRatio * 0.28;
+        rig.frontJackMan.root.position.set(clearSwing * 0.65, 0, 3.04 + clearSwing * 0.28);
+        rig.rearJackMan.root.position.set(-clearSwing * 0.55, 0, -3.04 - clearSwing * 0.24);
+        rig.frontJackMan.torsoPivot.rotation.x = 0.16 + liftRatio * 0.24;
+        rig.rearJackMan.torsoPivot.rotation.x = 0.16 + liftRatio * 0.24;
+      }
+
+      // Animazione meccanici ruote, micro-FX pistola e ruote di scorta (sincronizzata alla durata di classe)
       const outRatio = Math.min(1, vis.wheelOutOffsetM / 0.45);
       const isWorking = vis.phase === 2;
       const workPulse = isWorking ? Math.sin(vis.elapsed * 28.0) * 0.045 : 0;
-      const isUnscrewBurst = isWorking && vis.elapsed >= 0.35 && vis.elapsed <= 0.72;
-      const isTightenBurst = isWorking && vis.elapsed >= 1.58 && vis.elapsed <= 1.95;
+      const p1 = Number.isFinite(vis.phase1End) ? vis.phase1End : 0.35;
+      const p2 = Number.isFinite(vis.phase2End) ? vis.phase2End : 1.95;
+      const workSpan = Math.max(0.4, p2 - p1);
+      const isUnscrewBurst = isWorking && vis.elapsed >= p1 && vis.elapsed <= p1 + workSpan * 0.24;
+      const isTightenBurst = isWorking && vis.elapsed >= p2 - workSpan * 0.24 && vis.elapsed <= p2;
       const fxActive = isUnscrewBurst || isTightenBurst;
 
       for (let c = 0; c < rig.corners.length; c++) {
@@ -607,8 +666,8 @@ export class PitStopAnimator3D {
         corner.spareWheel.visible = vis.phase <= 2 || vis.elapsed < vis.duration - 0.12;
         corner.spareWheel.position.set(s * spareX, 0.39 + outRatio * 0.05, spareZ);
 
-        // LED individuale corner: verde non appena la ruota è serrata (Fase 3 o > 1.75s + leggero offset per angolo)
-        const cornerLocked = vis.swapped && (vis.phase === 3 || vis.elapsed >= 1.72 + c * 0.04);
+        // LED individuale corner: verde non appena la ruota è serrata (proporzionale a phase2End)
+        const cornerLocked = vis.swapped && (vis.phase === 3 || vis.elapsed >= p2 - workSpan * 0.14 + c * 0.05);
         if (cornerLocked) {
           rig.cornerReadyMats[c].color.setRGB(0.14, 2.4, 0.45);
         } else if (isWorking) {

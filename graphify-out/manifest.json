@@ -18,9 +18,9 @@
     "semantic_hash": ""
   },
   "src/cars/CarModel3D.js": {
-    "mtime": 1798151106.66491,
-    "seen": 1798151447.9906473,
-    "ast_hash": "b0090e28e94431f35dfdc394dfe7a87f",
+    "mtime": 1798159894.0924256,
+    "seen": 1798160859.8335142,
+    "ast_hash": "ffa8fbd9a3b91d0aacb5d2a587ea8212",
     "semantic_hash": ""
   },
   "src/config/constants.js": {
@@ -48,9 +48,9 @@
     "semantic_hash": ""
   },
   "src/main.js": {
-    "mtime": 1798153544.3138013,
-    "seen": 1798153608.534785,
-    "ast_hash": "698cbcd5a8e55caae8693a016fc3851a",
+    "mtime": 1798162120.0310678,
+    "seen": 1798162293.757036,
+    "ast_hash": "dfe7600aee86dd8cc2ebda1a47d350c4",
     "semantic_hash": ""
   },
   "src/physics/CarPhysics.js": {
@@ -84,9 +84,9 @@
     "semantic_hash": ""
   },
   "index.html": {
-    "mtime": 1798153268.0547647,
-    "seen": 1798153439.1591518,
-    "ast_hash": "324c09096edc5dd08122117341378b92",
+    "mtime": 1798159415.519863,
+    "seen": 1798159627.387389,
+    "ast_hash": "a44039f632928761845c927f6a97ca0a",
     "semantic_hash": ""
   },
   "src/rendering/CameraController.js": {
@@ -126,9 +126,9 @@
     "semantic_hash": ""
   },
   "src/ui/HudOverlay.js": {
-    "mtime": 1798153131.4521418,
-    "seen": 1798153439.1537201,
-    "ast_hash": "cba7b86668b3da53e8910e8de8b29724",
+    "mtime": 1798161777.7266996,
+    "seen": 1798161970.0429003,
+    "ast_hash": "10edba7e41218af483d7a5551ebacb5f",
     "semantic_hash": ""
   },
   "src/physics/AeroAndTires.js": {
@@ -168,9 +168,9 @@
     "semantic_hash": ""
   },
   "src/ui/MenuManager.js": {
-    "mtime": 1798153268.4750483,
-    "seen": 1798153439.153894,
-    "ast_hash": "dc4529fa17b0729ecf7f226f80d91275",
+    "mtime": 1798158613.2773817,
+    "seen": 1798158731.3516042,
+    "ast_hash": "10811fd76cd709dc551455226630f39c",
     "semantic_hash": ""
   },
   "src/race/QualifyingManager.js": {
@@ -456,9 +456,9 @@
     "semantic_hash": ""
   },
   "src/career/TrackRecordsStorage.js": {
-    "mtime": 1797515794.3654876,
-    "seen": 1797516404.5769746,
-    "ast_hash": "454bab9227a9030d7528455b1b3ac7f2",
+    "mtime": 1798158638.7066314,
+    "seen": 1798158731.3365448,
+    "ast_hash": "44c8c661c5901c2bef0906ba19c53edb",
     "semantic_hash": ""
   },
   "public/assets/3d/manifest.json": {
@@ -732,9 +732,9 @@
     "semantic_hash": ""
   },
   "src/rendering/PitGuideOverlay3D.js": {
-    "mtime": 1797401374.3316586,
-    "seen": 1797401417.6838906,
-    "ast_hash": "620b2749b1122fd554f1230472305091",
+    "mtime": 1798161755.3167121,
+    "seen": 1798161970.0365298,
+    "ast_hash": "5f5f4f265032fbb1bc58b222a281a3ae",
     "semantic_hash": ""
   },
   "src/tracks/PitLaneConfig.js": {
@@ -744,9 +744,9 @@
     "semantic_hash": ""
   },
   "src/tracks/PitLaneGeometry.js": {
-    "mtime": 1797402490.4457042,
-    "seen": 1797402664.4157841,
-    "ast_hash": "657d380918a5486748c684aa57f95df4",
+    "mtime": 1798161755.0060291,
+    "seen": 1798161970.037856,
+    "ast_hash": "f97057e0fba151f3b53786caa21de666",
     "semantic_hash": ""
   },
   "PROMPT/prompt-PIANO-PRE-STEP-3.md": {
@@ -768,9 +768,9 @@
     "semantic_hash": ""
   },
   "src/race/PitLaneManager.js": {
-    "mtime": 1797437976.6282542,
-    "seen": 1797438154.2032847,
-    "ast_hash": "c0e1e507a61748806a066de1134db54c",
+    "mtime": 1798161807.9427092,
+    "seen": 1798161970.0346503,
+    "ast_hash": "bc1591b7d29367a472bccd457dcfed53",
     "semantic_hash": ""
   },
   "src/ai/DriverProfiles.js": {
@@ -792,9 +792,9 @@
     "semantic_hash": ""
   },
   "src/rendering/PitStopAnimator3D.js": {
-    "mtime": 1797401374.3320518,
-    "seen": 1797401417.6838918,
-    "ast_hash": "3a6157f34dab31de2473a0d7ba4cb897",
+    "mtime": 1798161777.4219887,
+    "seen": 1798161970.036532,
+    "ast_hash": "bb93fd275a6d8e477b34db60974239d1",
     "semantic_hash": ""
   },
   "src/config/keybindings.js": {
@@ -1362,9 +1362,9 @@
     "semantic_hash": ""
   },
   "scripts/run-tests.mjs": {
-    "mtime": 1798153306.1270409,
-    "seen": 1798153439.1345708,
-    "ast_hash": "01835d635de6cb661bb915463ecc0705",
+    "mtime": 1798161876.4957016,
+    "seen": 1798161970.0290403,
+    "ast_hash": "c9b3951a595d8e1abe82d72d997dedec",
     "semantic_hash": ""
   },
   "src/ai/RealRacelineLoader.js": {
@@ -2220,9 +2220,9 @@
     "semantic_hash": ""
   },
   "src/tracks/PitArchitecture3D.js": {
-    "mtime": 1797448298.285715,
-    "seen": 1797449068.882992,
-    "ast_hash": "3d0338da07b610203f8959fee5fccba5",
+    "mtime": 1798161777.131784,
+    "seen": 1798161970.0377512,
+    "ast_hash": "c453a2a3ed58bead579788f577fc13b1",
     "semantic_hash": ""
   },
   "scripts/blender/prepare_rodin_asset.py": {
@@ -3066,9 +3066,9 @@
     "semantic_hash": ""
   },
   "src/cloud/CloudSyncService.js": {
-    "mtime": 1797967288.8794858,
-    "seen": 1797968425.8131552,
-    "ast_hash": "cbf42d5a523d623a59cf1f1b27513ed9",
+    "mtime": 1798159427.7292314,
+    "seen": 1798159627.3709643,
+    "ast_hash": "4fd65c567f6b7af0cf8bfbecdeefe5cd",
     "semantic_hash": ""
   },
   "src/config/supabaseConfig.js": {
@@ -3096,15 +3096,15 @@
     "semantic_hash": ""
   },
   "src/ui/TelemetryAndCloudController.js": {
-    "mtime": 1798065439.210204,
-    "seen": 1798065968.177893,
-    "ast_hash": "26ed09c186c3a308fc7934eb651c0de3",
+    "mtime": 1798159415.8463247,
+    "seen": 1798159627.3841722,
+    "ast_hash": "7a8a82b49ffd8f247cbcf471eba08a78",
     "semantic_hash": ""
   },
   "src/ui/TelemetryChartView.js": {
-    "mtime": 1797968285.5467575,
-    "seen": 1797968425.826263,
-    "ast_hash": "7c45f3522c36c2284e341d27cfaf1c6b",
+    "mtime": 1798159523.3480575,
+    "seen": 1798159627.3841736,
+    "ast_hash": "23597fe94d8c3cd39fbcf1816efefc75",
     "semantic_hash": ""
   },
   "docs/SUPABASE_SETUP.md": {
@@ -3792,21 +3792,33 @@
     "semantic_hash": ""
   },
   "src/config/customHudConfig.js": {
-    "mtime": 1798153544.904997,
-    "seen": 1798153608.5334046,
-    "ast_hash": "9a3eb1275870f6f634e446220b8ed350",
+    "mtime": 1798159472.049843,
+    "seen": 1798159627.371172,
+    "ast_hash": "be3e2d85b6a25493da8ebf2460cda214",
     "semantic_hash": ""
   },
   "src/ui/CustomHudWidgets.js": {
-    "mtime": 1798153067.0360138,
-    "seen": 1798153439.153714,
-    "ast_hash": "7c62822b8f6edee2b54d6e06bdd9ed81",
+    "mtime": 1798159472.634775,
+    "seen": 1798159627.383569,
+    "ast_hash": "9a704c3bdd0960e3d63d209d0f35703f",
     "semantic_hash": ""
   },
   "src/ui/HudEditorOverlay.js": {
-    "mtime": 1798153172.3266256,
-    "seen": 1798153439.1537173,
-    "ast_hash": "1f5b264cafa1bb6d2a869f135814dda6",
+    "mtime": 1798155466.2204895,
+    "seen": 1798155546.0294185,
+    "ast_hash": "8d73a53129e1d66a09ace349809b17f1",
+    "semantic_hash": ""
+  },
+  "src/ui/HudWidgetPreviews.js": {
+    "mtime": 1798159472.3542793,
+    "seen": 1798159627.3837752,
+    "ast_hash": "e7bf4d44d8122860c0eda26ec30a5487",
+    "semantic_hash": ""
+  },
+  "src/race/MicroSectors.js": {
+    "mtime": 1798159442.7005126,
+    "seen": 1798159627.3733451,
+    "ast_hash": "6bce9ab3a73178a1137672a9503afae7",
     "semantic_hash": ""
   },
   "package-lock.json": {

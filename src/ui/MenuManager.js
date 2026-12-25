@@ -105,7 +105,15 @@ import {
   updateCareerProfile,
 } from '../career/CareerStorage.js';
 import { F1_AWARDS, countCareerAwards } from '../career/F1Awards.js';
-import { getTheoreticalBestLap, getTrackRecord } from '../career/TrackRecordsStorage.js';
+import {
+  getTheoreticalBestLap,
+  getTrackClassSummary,
+  getTrackRecord,
+} from '../career/TrackRecordsStorage.js';
+import {
+  getVehiclePhysicsProfile,
+  resolveVehicleClassId,
+} from '../config/vehiclePhysicsProfiles.js';
 import { formatLapTime, formatSectorTime } from '../race/TimingSystem.js';
 import {
   DEFAULT_GRAPHICS_QUALITY,
@@ -445,6 +453,18 @@ export class MenuManager {
     this.trackLapsIncBtn = document.getElementById('track-laps-inc-btn');
     this.trackScreenStartBtn = document.getElementById('track-screen-start-btn');
     this.trackRecIdealEl = document.getElementById('track-rec-ideal');
+    this.trackRecClassTabEls = Array.from(
+      document.querySelectorAll('#track-rec-class-tabs .f1-rec-class-btn')
+    );
+    this._selectedRecordClassId = null;
+    this.trackRecClassTabEls.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cid = btn.dataset.recClass;
+        if (!cid) return;
+        this._selectedRecordClassId = cid;
+        this._syncTrackRecordsUI(getTrackById(this.state.trackId));
+      });
+    });
     this.trackRecQualiTimeEl = document.getElementById('track-rec-quali-time');
     this.trackRecQualiMetaEl = document.getElementById('track-rec-quali-meta');
     this.trackRecRaceTimeEl = document.getElementById('track-rec-race-time');
@@ -2803,10 +2823,15 @@ export class MenuManager {
       this.homeNextTrackMetaEl.textContent = `${km} KM • ${corners} CURVE • ${careerTrack.name.toUpperCase()}`;
     }
     if (this.homeNextTrackRecordsEl) {
-      const rec = getTrackRecord(careerTrack.id);
+      const activeCarClass = resolveVehicleClassId(
+        this.state.quickTeamId || career?.teamId,
+        this.state.quickModelVariant
+      );
+      const clsProf = getVehiclePhysicsProfile(activeCarClass);
+      const rec = getTrackRecord(careerTrack.id, null, activeCarClass);
       const qStr = rec.qualifyingBestLap ? formatLapTime(rec.qualifyingBestLap.time) : '--:--.---';
       const rStr = rec.raceBestLap ? formatLapTime(rec.raceBestLap.time) : '--:--.---';
-      this.homeNextTrackRecordsEl.textContent = `Record Q: ${qStr} • G: ${rStr}`;
+      this.homeNextTrackRecordsEl.textContent = `Record ${clsProf?.shortLabel || 'F1'} • Q: ${qStr} • G: ${rStr}`;
     }
 
     const driverStandings = getCareerDriverStandings(career);
@@ -3523,16 +3548,39 @@ export class MenuManager {
     this._syncTrackRecordsUI(activeTrack);
     if (this.homeNextTrackRecordsEl) {
       const careerTrack = getCareerCurrentTrack(this.careerState);
-      const rec = getTrackRecord(careerTrack.id);
+      const activeCarClass = resolveVehicleClassId(
+        this.state.quickTeamId || this.careerState?.teamId,
+        this.state.quickModelVariant
+      );
+      const clsProf = getVehiclePhysicsProfile(activeCarClass);
+      const rec = getTrackRecord(careerTrack.id, null, activeCarClass);
       const qStr = rec.qualifyingBestLap ? formatLapTime(rec.qualifyingBestLap.time) : '--:--.---';
       const rStr = rec.raceBestLap ? formatLapTime(rec.raceBestLap.time) : '--:--.---';
-      this.homeNextTrackRecordsEl.textContent = `Record Q: ${qStr} • G: ${rStr}`;
+      this.homeNextTrackRecordsEl.textContent = `Record ${clsProf?.shortLabel || 'F1'} • Q: ${qStr} • G: ${rStr}`;
     }
   }
 
   _syncTrackRecordsUI(activeTrack) {
     if (!activeTrack) return;
-    const rec = getTrackRecord(activeTrack.id);
+    const defaultClassId = resolveVehicleClassId(
+      this.state.quickTeamId || this.careerState?.teamId,
+      this.state.quickModelVariant
+    );
+    const activeClassId = this._selectedRecordClassId || defaultClassId || 'f1_modern';
+    const summary = getTrackClassSummary(activeTrack.id);
+    const hasRecordByClass = new Map(summary.map((s) => [s.classId, s.hasAnyRecord]));
+
+    if (this.trackRecClassTabEls) {
+      for (const btn of this.trackRecClassTabEls) {
+        const cid = btn.dataset.recClass;
+        const isActive = cid === activeClassId;
+        btn.classList.toggle('is-active', isActive);
+        btn.classList.toggle('has-record', Boolean(hasRecordByClass.get(cid)));
+        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      }
+    }
+
+    const rec = getTrackRecord(activeTrack.id, null, activeClassId);
     const ideal = getTheoreticalBestLap(rec);
 
     if (this.trackRecIdealEl) {

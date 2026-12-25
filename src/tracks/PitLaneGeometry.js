@@ -1271,8 +1271,14 @@ export function queryPitLaneInto(pitLane, x, z, teamId = null, out = {}, carY = 
   const isTunnelRamp = Boolean(inTunnel && !isCoveredTunnel);
 
   let distanceToOwnBox = Infinity;
-  if (teamId && pitLane.garageByTeamId?.[teamId]) {
-    const own = pitLane.garageByTeamId[teamId].pitStopPos;
+  const teamKey = teamId ? String(teamId).toLowerCase() : null;
+  const ownGarage =
+    (teamKey && pitLane.sessionGarageByTeamId?.[teamKey]) ||
+    (teamKey && pitLane.garageByTeamId?.[teamKey]) ||
+    pitLane.garages?.[0] ||
+    null;
+  if (ownGarage?.pitStopPos) {
+    const own = ownGarage.pitStopPos;
     distanceToOwnBox = Math.hypot(x - own.x, z - own.z);
   }
 

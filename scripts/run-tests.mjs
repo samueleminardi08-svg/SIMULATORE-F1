@@ -2466,7 +2466,7 @@ async function runAllTests() {
     );
   }
 
-  console.log('\n--- Test Step 13: Custom HUD Config, 19 Widgets, Multi-Profiles & JSON Import/Export ---');
+  console.log('\n--- Test Step 13: Custom HUD Config, 21 Widgets, Multi-Profiles & JSON Import/Export ---');
   {
     const {
       CUSTOM_METRIC_DEFS,
@@ -2489,7 +2489,7 @@ async function runAllTests() {
     assert.equal(HUD_LAYOUTS.length, 5, 'Expected 5 HUD layouts including custom');
     assert.equal(normalizeHudLayoutId('custom'), 'custom', 'custom HUD layout must normalize cleanly');
     assert.ok(KEYBIND_ACTIONS.some((a) => a.id === 'editHud'), 'editHud keybind action must exist');
-    assert.equal(WIDGET_CATALOG_LIST.length, 19, `Expected 19 widget types, got ${WIDGET_CATALOG_LIST.length}`);
+    assert.equal(WIDGET_CATALOG_LIST.length, 21, `Expected 21 widget types, got ${WIDGET_CATALOG_LIST.length}`);
     assert.ok(CUSTOM_METRIC_DEFS.length >= 22, 'Expected >= 22 custom metric definitions');
 
     // Preset conversion sanity for all 4 presets
@@ -2556,6 +2556,186 @@ async function runAllTests() {
     console.log(
       `  PASS Step 13 Custom HUD (${WIDGET_CATALOG_LIST.length} widgets, ${CUSTOM_METRIC_DEFS.length} metrics, 4 preset seeds, CRUD, JSON round-trip & camera rules)`
     );
+  }
+
+  console.log('\n--- Test Step 14: Per-Physics-Class Track Records (5 Classes & Legacy Migration) ---');
+  {
+    const {
+      RECORD_PHYSICS_CLASS_IDS,
+      getTrackClassSummary,
+      getTrackRecord,
+      resetTrackRecords,
+    } = await import('../src/career/TrackRecordsStorage.js');
+
+    const map = new Map();
+    const mockStorage = {
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: (k) => map.delete(k),
+    };
+
+    assert.equal(RECORD_PHYSICS_CLASS_IDS.length, 5, 'Expected 5 distinct physics classes');
+
+    // Legacy flat record migration -> mapped to f1_modern
+    mockStorage.setItem(TRACK_RECORDS_STORAGE_KEY, JSON.stringify({
+      monza_2026: {
+        qualifyingBestLap: { time: 79.123, driverName: 'Legacy', driverCode: 'LEG', teamId: 'ferrari', teamName: 'Ferrari' },
+        bestSectors: [{ time: 24.5, mode: 'qualifying' }, null, null],
+      },
+    }));
+    const legacyF1 = getTrackRecord('monza_2026', mockStorage, 'f1_modern');
+    assert.equal(legacyF1.qualifyingBestLap?.time, 79.123, 'Legacy record must migrate into f1_modern');
+    const legacyGt3 = getTrackRecord('monza_2026', mockStorage, 'gt3');
+    assert.equal(legacyGt3.qualifyingBestLap, null, 'Legacy F1 record must not leak into gt3');
+
+    // Save separate records for F1, WEC, GT3 on the same track
+    const rGt3 = evaluateLapRecord('monza_2026', 'qualifying', 105.4, {
+      driverName: 'GT Driver', driverCode: 'GTD', teamId: 'porsche', teamName: 'Porsche', physicsClassId: 'gt3',
+    }, mockStorage);
+    assert.equal(rGt3.isNewRecord, true);
+    assert.equal(rGt3.physicsClassId, 'gt3');
+
+    const rWec = evaluateLapRecord('monza_2026', 'qualifying', 92.8, {
+      driverName: 'WEC Driver', driverCode: 'WEC', teamId: 'ferrari', teamName: 'Ferrari', physicsClassId: 'wec_hypercar',
+    }, mockStorage);
+    assert.equal(rWec.isNewRecord, true);
+    assert.equal(rWec.physicsClassId, 'wec_hypercar');
+
+    evaluateSectorRecord('monza_2026', 0, 31.2, { physicsClassId: 'gt3', mode: 'qualifying' }, mockStorage);
+
+    assert.equal(getTrackRecord('monza_2026', mockStorage, 'f1_modern').qualifyingBestLap?.time, 79.123);
+    assert.equal(getTrackRecord('monza_2026', mockStorage, 'wec_hypercar').qualifyingBestLap?.time, 92.8);
+    assert.equal(getTrackRecord('monza_2026', mockStorage, 'gt3').qualifyingBestLap?.time, 105.4);
+    assert.equal(getTrackRecord('monza_2026', mockStorage, 'gt3').bestSectors[0]?.time, 31.2);
+    assert.equal(getTrackRecord('monza_2026', mockStorage, 'f1_modern').bestSectors[0]?.time, 24.5);
+
+    const summary = getTrackClassSummary('monza_2026', mockStorage);
+    assert.equal(summary.length, 5);
+    assert.equal(summary.find((s) => s.classId === 'f1_modern')?.hasAnyRecord, true);
+    assert.equal(summary.find((s) => s.classId === 'gt3')?.hasAnyRecord, true);
+    assert.equal(summary.find((s) => s.classId === 'wec_classic')?.hasAnyRecord, false);
+
+    // Resetting only GT3 must keep F1 & WEC untouched
+    resetTrackRecords('monza_2026', mockStorage, 'gt3');
+    assert.equal(getTrackRecord('monza_2026', mockStorage, 'gt3').qualifyingBestLap, null);
+    assert.equal(getTrackRecord('monza_2026', mockStorage, 'f1_modern').qualifyingBestLap?.time, 79.123);
+    assert.equal(getTrackRecord('monza_2026', mockStorage, 'wec_hypercar').qualifyingBestLap?.time, 92.8);
+
+    console.log('  PASS Step 14 Per-Physics-Class Track Records (5 classes, legacy migration, class reset)');
+  }
+
+  console.log('\n--- Test Step 15: Multi-Class Pit Stops (Renault, F1 Classic, WEC, GT3, Air-Jacks & All Modes) ---');
+  {
+    const {
+      ensureSessionPitAssignments,
+      getCarPitGarage,
+      getCarPitStall,
+      getPitStopTimingForClass,
+      beginRacePitStop,
+      computePitStopVisualState,
+      handleAutoPitBoxControl,
+      updatePitLaneManager,
+    } = await import('../src/race/PitLaneManager.js');
+
+    // 1) Verifica durate e tipo martinetti per ciascuna delle 5 classi fisiche
+    const tF1Mod = getPitStopTimingForClass('f1_modern');
+    const tF1Cl = getPitStopTimingForClass('f1_classic');
+    const tGt3 = getPitStopTimingForClass('gt3');
+    const tWec = getPitStopTimingForClass('wec_hypercar');
+    const tWecCl = getPitStopTimingForClass('wec_classic');
+    assert.ok(tF1Mod.minDuration >= 2.2 && tF1Mod.minDuration <= 2.5 && !tF1Mod.usesAirJacks);
+    assert.ok(tF1Cl.minDuration >= 4.0 && tF1Cl.minDuration <= 4.6 && !tF1Cl.usesAirJacks);
+    assert.ok(tGt3.minDuration >= 5.0 && tGt3.minDuration <= 5.6 && tGt3.usesAirJacks);
+    assert.ok(tWec.minDuration >= 6.0 && tWec.minDuration <= 6.6 && tWec.usesAirJacks);
+    assert.ok(tWecCl.minDuration >= 6.2 && tWecCl.minDuration <= 6.8 && tWecCl.usesAirJacks);
+
+    // 2) Cattura automatica nel box e pit stop completo su Renault F1, Porsche GT3, Peugeot WEC, Mazda WEC, Lotus Classic
+    const monzaData = getTrackById('monza_2026');
+    const extraCases = [
+      { mode: 'practice', teamId: 'renault', driverId: 'alonso', number: 5, classId: 'f1_classic', expectAir: false },
+      { mode: 'race', teamId: 'porsche', driverId: 'bernhard', number: 911, classId: 'gt3', expectAir: true },
+      { mode: 'qualifying', teamId: 'peugeot', driverId: 'vergn_wec', number: 93, classId: 'wec_hypercar', expectAir: true },
+      { mode: 'practice', teamId: 'mazda', driverId: 'herbert', number: 55, classId: 'wec_classic', expectAir: true },
+      { mode: 'race', teamId: 'lotus', driverId: 'fittipaldi', number: 8, classId: 'f1_classic', expectAir: false },
+      { mode: 'practice', teamId: 'bmw', driverId: 'bmwd', number: 46, classId: 'gt3', expectAir: true },
+      { mode: 'practice', teamId: 'lamborghini', driverId: 'lamd', number: 63, classId: 'gt3', expectAir: true },
+      { mode: 'practice', teamId: 'mercedes_amg', driverId: 'amgd', number: 77, classId: 'gt3', expectAir: true },
+    ];
+
+    for (const tc of extraCases) {
+      const ws = new WorldState(monzaData);
+      ws.startSession({
+        mode: tc.mode,
+        trackId: 'monza_2026',
+        startingCompound: 'M',
+        playerTeamId: tc.teamId,
+        playerDriverId: tc.driverId,
+      }, 'player_1');
+      const pitLane = ws.trackSurface.pitLane;
+      const car = ws.getCar('player_1');
+      assert.ok(car, `player_1 missing for ${tc.teamId}`);
+      car.teamId = tc.teamId;
+      car.driverId = tc.driverId;
+      car.number = tc.number;
+      car.physicsClassId = tc.classId;
+      car.nextPitCompound = 'S';
+      car.pitBoxLeaveCooldown = 0;
+
+      // Inizializza assegnazione dinamica del box
+      const assignments = ensureSessionPitAssignments(pitLane, ws.cars);
+      assert.ok(Array.isArray(assignments) && assignments.length === pitLane.garages.length);
+      const garage = getCarPitGarage(pitLane, car);
+      const stall = getCarPitStall(pitLane, car);
+      assert.ok(garage && garage.teamId === tc.teamId, `${tc.teamId} must receive a dynamic garage`);
+      assert.ok(stall && stall.teamId === tc.teamId, `${tc.teamId} must receive a dynamic stall`);
+      assert.ok(
+        assignments.some((a) => a.teamId === tc.teamId && a.isRebranded === true),
+        `${tc.teamId} must mark its assigned bay as rebranded`
+      );
+
+      // Posiziona l'auto poco prima della piazzola in speed_zone e verifica la cattura AUTO_BOX_STOP
+      car.x = garage.pitStopPos.x - Math.sin(garage.heading) * 4.0;
+      car.y = garage.pitStopPos.y ?? 0;
+      car.z = garage.pitStopPos.z - Math.cos(garage.heading) * 4.0;
+      car.heading = garage.heading;
+      car.vx = Math.sin(garage.heading) * 8.0;
+      car.vz = Math.cos(garage.heading) * 8.0;
+      car.pitState = 'PIT_ENTRY_LANE';
+      const pq = { inPitLane: true, zone: 'speed_zone', sMeters: garage.sCenterM - 4.0 };
+      const captured = handleAutoPitBoxControl(car, { forward: false }, 0.05, ws.trackSurface, pq, null);
+      assert.equal(captured, true, `${tc.teamId} must be captured by handleAutoPitBoxControl`);
+      assert.equal(car.pitState, 'AUTO_BOX_STOP', `${tc.teamId} must transition to AUTO_BOX_STOP`);
+
+      // Simula fine allineamento -> IN_PIT_BOX -> PIT_STOPPING animato in tutte e 3 le modalità
+      car.pitState = 'IN_PIT_BOX';
+      ws.raceState.mode = tc.mode;
+      if (tc.mode === 'qualifying') {
+        ws.qualifyingState = { status: 'running' };
+      }
+      updatePitLaneManager(ws, {}, 0.05, 'player_1');
+      assert.equal(car.pitState, 'PIT_STOPPING', `${tc.teamId} (${tc.mode}) must start animated PIT_STOPPING`);
+      const visStart = computePitStopVisualState(car);
+      assert.equal(visStart.usesAirJacks, tc.expectAir, `${tc.teamId} usesAirJacks mismatch`);
+      assert.equal(visStart.swapped, false);
+
+      // Avanza fino al completamento della sosta
+      let guard = 0;
+      while (car.pitState === 'PIT_STOPPING' && guard < 400) {
+        updatePitLaneManager(ws, {}, 0.05, 'player_1');
+        guard += 1;
+      }
+      assert.equal(car.pitState, 'PIT_EXIT_LANE', `${tc.teamId} (${tc.mode}) must finish pit stop and release`);
+      assert.equal(car.aeroTire.compound, 'S', `${tc.teamId} must fit requested S compound`);
+      assert.equal(car.pitStopCount, 1);
+    }
+
+    // 3) Verifica beginRacePitStop su f1_modern non ha regressioni di durata
+    const f1Car = { id: 'f1', driverId: 'lec', physicsClassId: 'f1_modern', pitStopCount: 0, aeroTire: { compound: 'M' }, nextPitCompound: 'S' };
+    beginRacePitStop(f1Car, { tick: 10, weather: 'dry' });
+    assert.ok(f1Car.pitStopDuration >= 2.25 && f1Car.pitStopDuration <= 2.77, `f1_modern duration unexpected: ${f1Car.pitStopDuration}`);
+    assert.equal(f1Car.pitStopUsesAirJacks, false);
+
+    console.log('  PASS Step 15 Multi-Class Pit Stops (8 extra teams, 5 classes, air-jacks & race/practice/qualifying)');
   }
   console.log('\nALL TESTS PASSED!');
 }

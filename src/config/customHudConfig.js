@@ -248,6 +248,23 @@ export const WIDGET_CATALOG = Object.freeze({
       { key: 'alwaysShow', type: 'bool', label: 'Mostra anche in Gara single-player' },
     ],
   },
+  pit_strategy: {
+    type: 'pit_strategy',
+    category: 'existing',
+    label: 'Scelta Gomme & Box',
+    description: 'Pulsante BOX e selezione prossima mescola pit stop (S/M/H/W).',
+    domId: 'hud-race-pit-widget',
+    multiInstance: false,
+    defaultPlacement: { xPct: 99.0, yPct: 97.5, anchor: 'br', scale: 1.0, opacity: 1.0, bgStyle: 'solid', cameraRule: 'all' },
+    defaultOptions: {
+      showBoxButton: true,
+      showCompounds: true,
+    },
+    optionDefs: [
+      { key: 'showBoxButton', type: 'bool', label: 'Pulsante BOX [P]' },
+      { key: 'showCompounds', type: 'bool', label: 'Scelta mescola (S/M/H/W)' },
+    ],
+  },
 
   // === B. NUOVI WIDGET MODULARI TELEMETRICI (8) ===
   speed_gear: {
@@ -338,18 +355,36 @@ export const WIDGET_CATALOG = Object.freeze({
     type: 'sectors_strip',
     category: 'modular',
     label: 'Settori S1 / S2 / S3',
-    description: 'Striscia compatta dei 3 settori con colori viola, verde e giallo.',
+    description: 'Striscia compatta dei 3 settori con colori viola, verde, giallo e micro-settori.',
     multiInstance: false,
     defaultPlacement: { xPct: 50.0, yPct: 14.5, anchor: 'tc', scale: 1.0, opacity: 0.96, bgStyle: 'glass', cameraRule: 'all' },
     defaultOptions: {
       showTimes: true,
       showLabels: true,
+      showMicroSectors: true,
       compact: false,
     },
     optionDefs: [
       { key: 'showTimes', type: 'bool', label: 'Mostra tempi numerici' },
       { key: 'showLabels', type: 'bool', label: 'Mostra etichette S1/S2/S3' },
+      { key: 'showMicroSectors', type: 'bool', label: 'Micro-settori sotto ogni settore' },
       { key: 'compact', type: 'bool', label: 'Modalità compatta' },
+    ],
+  },
+  micro_sectors: {
+    type: 'micro_sectors',
+    category: 'modular',
+    label: 'Micro-Settori Live',
+    description: 'Barra dedicata dei mini-settori (~220m ciascuno) stile F1: viola, verde e giallo.',
+    multiInstance: false,
+    defaultPlacement: { xPct: 50.0, yPct: 21.5, anchor: 'tc', scale: 1.0, opacity: 0.96, bgStyle: 'glass', cameraRule: 'all' },
+    defaultOptions: {
+      showSectorLabels: true,
+      showLegend: true,
+    },
+    optionDefs: [
+      { key: 'showSectorLabels', type: 'bool', label: 'Etichette S1 / S2 / S3' },
+      { key: 'showLegend', type: 'bool', label: 'Legenda colori Viola/Verde/Giallo' },
     ],
   },
   electronics_status: {
@@ -519,6 +554,7 @@ export function buildCustomProfileFromPreset(presetId = 'broadcast', customName 
       makeW('bottom_bar', { xPct: 50.0, yPct: 98.0, anchor: 'bc', scale: 1.0 }),
       makeW('input_trace', { xPct: 99.0, yPct: 90.0, anchor: 'br', scale: 0.96 }),
       makeW('g_force', { xPct: 1.2, yPct: 97.5, anchor: 'bl', scale: 0.95 }),
+      makeW('pit_strategy', { xPct: 99.0, yPct: 97.5, anchor: 'br', scale: 1.0 }),
     ];
   } else if (pid === 'f1_arc') {
     defaultName = 'Da F1-Like Compatto';
@@ -529,7 +565,8 @@ export function buildCustomProfileFromPreset(presetId = 'broadcast', customName 
       }),
       makeW('track_map', { xPct: 1.0, yPct: 98.0, anchor: 'bl', scale: 0.95 }),
       makeW('halo_hud', { xPct: 50.0, yPct: 97.0, anchor: 'bc', scale: 0.92, cameraRule: 'hide_cockpit' }),
-      makeW('tyre_perf', { xPct: 99.0, yPct: 96.5, anchor: 'br', scale: 0.96 }),
+      makeW('tyre_perf', { xPct: 99.0, yPct: 92.0, anchor: 'br', scale: 0.96 }),
+      makeW('pit_strategy', { xPct: 99.0, yPct: 97.5, anchor: 'br', scale: 1.0 }),
       makeW('speed_gear', { xPct: 50.0, yPct: 96.5, anchor: 'bc', scale: 0.95, cameraRule: 'all', enabled: false }),
     ];
   } else if (pid === 'minimal') {
@@ -541,6 +578,7 @@ export function buildCustomProfileFromPreset(presetId = 'broadcast', customName 
         options: { showSectors: true, showPhysicsStatus: false, showBadges: false },
       }),
       makeW('lap_delta', { xPct: 50.0, yPct: 2.2, anchor: 'tc', scale: 0.92 }),
+      makeW('pit_strategy', { xPct: 99.0, yPct: 97.5, anchor: 'br', scale: 1.0 }),
     ];
   } else {
     // 'broadcast' default
@@ -550,6 +588,7 @@ export function buildCustomProfileFromPreset(presetId = 'broadcast', customName 
       makeW('track_map', { xPct: 99.0, yPct: 1.6, anchor: 'tr', scale: 1.0 }),
       makeW('halo_hud', { xPct: 50.0, yPct: 97.0, anchor: 'bc', scale: 0.94, cameraRule: 'hide_cockpit' }),
       makeW('tyre_perf', { xPct: 99.0, yPct: 91.0, anchor: 'br', scale: 1.0 }),
+      makeW('pit_strategy', { xPct: 99.0, yPct: 97.5, anchor: 'br', scale: 1.0 }),
       makeW('timing_cards', { xPct: 50.0, yPct: 80.0, anchor: 'bc', scale: 0.95 }),
       makeW('speed_gear', { xPct: 50.0, yPct: 96.0, anchor: 'bc', scale: 0.92, enabled: false }),
       makeW('g_force', { xPct: 84.0, yPct: 96.5, anchor: 'br', scale: 0.9, enabled: false }),

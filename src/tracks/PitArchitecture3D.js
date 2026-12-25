@@ -17,6 +17,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { F1_2026_DRIVERS } from '../config/f1_2026_data.js';
+import { getTeamLogoUrl, TEAM_LOGO_INVERT_ON_DARK } from '../ui/UiTheme.js';
 import { assetManager3D } from '../rendering/AssetManager3D.js';
 import { applyStructureDetail } from '../rendering/StructureDetailShader.js';
 import { applySurfaceDetail } from '../rendering/SurfaceDetailShader.js';
@@ -52,13 +53,9 @@ function normalizeForMerge(rawGeo) {
   return g;
 }
 
-function createTeamSignboardTexture(garage, driverNumbers = [], maxAnisotropy = 16) {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 128;
+function drawTeamSignboardCanvas(canvas, garage, driverNumbers = [], logoImg = null) {
   const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
+  if (!ctx) return;
 
   ctx.fillStyle = '#0b1018';
   ctx.fillRect(0, 0, 512, 128);
@@ -67,27 +64,105 @@ function createTeamSignboardTexture(garage, driverNumbers = [], maxAnisotropy = 
   ctx.fillRect(0, 0, 26, 128);
   ctx.fillRect(0, 114, 512, 14);
 
+  const badgeX = 36;
+  const badgeY = 18;
+  const badgeW = 76;
+  const badgeH = 82;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-  ctx.fillRect(36, 18, 76, 82);
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = '900 40px Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(garage.teamIndex + 1).padStart(2, '0'), 74, 59);
+  ctx.fillRect(badgeX, badgeY, badgeW, badgeH);
+
+  if (logoImg) {
+    ctx.save();
+    const tid = String(garage.teamId || '').toLowerCase();
+    if (TEAM_LOGO_INVERT_ON_DARK.has(tid) && typeof ctx.filter === 'string') {
+      ctx.filter = 'brightness(0) invert(1)';
+    }
+    const natW = logoImg.naturalWidth || logoImg.width || 1;
+    const natH = logoImg.naturalHeight || logoImg.height || 1;
+    const maxW = badgeW - 14;
+    const maxH = badgeH - 14;
+    const scale = Math.min(maxW / natW, maxH / natH);
+    const drawW = natW * scale;
+    const drawH = natH * scale;
+    ctx.drawImage(
+      logoImg,
+      badgeX + (badgeW - drawW) * 0.5,
+      badgeY + (badgeH - drawH) * 0.5,
+      drawW,
+      drawH
+    );
+    ctx.restore();
+  } else {
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '900 40px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String((garage.teamIndex ?? garage.bayIndex ?? 0) + 1).padStart(2, '0'), 74, 59);
+  }
 
   ctx.fillStyle = '#f8fafc';
   ctx.font = '900 34px Arial, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText((garage.teamName || garage.teamId).toUpperCase(), 128, 48, 366);
+  ctx.fillText((garage.teamName || garage.teamId || '').toUpperCase(), 128, 48, 366);
 
   const numsText =
-    driverNumbers.length > 0 ? driverNumbers.map((n) => `#${n}`).join('   •   ') : 'F1 2026';
+    driverNumbers.length > 0 ? driverNumbers.map((n) => `#${n}`).join('   •   ') : 'GARAGE';
   ctx.fillStyle = '#cbd5e1';
   ctx.font = '700 22px Arial, sans-serif';
   ctx.fillText(numsText, 128, 88, 366);
+}
 
-  return configureTex(new THREE.CanvasTexture(canvas), maxAnisotropy);
+const _pitLogoImageCache = new Map();
+
+function loadLogoImageAsync(url, onLoad) {
+  if (typeof Image === 'undefined' || !url) return null;
+  const cached = _pitLogoImageCache.get(url);
+  if (cached) {
+    if (cached.ready && cached.img) return cached.img;
+    if (cached.callbacks && onLoad) cached.callbacks.push(onLoad);
+    return null;
+  }
+  const entry = { img: null, ready: false, failed: false, callbacks: onLoad ? [onLoad] : [] };
+  _pitLogoImageCache.set(url, entry);
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    entry.img = img;
+    entry.ready = true;
+    const cbs = entry.callbacks;
+    entry.callbacks = [];
+    for (let i = 0; i < cbs.length; i++) cbs[i](img);
+  };
+  img.onerror = () => {
+    entry.failed = true;
+    entry.callbacks = [];
+  };
+  img.src = url;
+  return null;
+}
+
+function createTeamSignboardTexture(garage, driverNumbers = [], maxAnisotropy = 16) {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const logoUrl = getTeamLogoUrl(garage.teamId);
+  const tex = configureTex(new THREE.CanvasTexture(canvas), maxAnisotropy);
+  const immediateLogo = logoUrl
+    ? loadLogoImageAsync(logoUrl, (loadedImg) => {
+        if (!canvas._rebrandToken || canvas._rebrandToken === logoUrl) {
+          drawTeamSignboardCanvas(canvas, canvas._garageMeta || garage, canvas._driverNums || driverNumbers, loadedImg);
+          if (tex) tex.needsUpdate = true;
+        }
+      })
+    : null;
+  canvas._rebrandToken = logoUrl || '';
+  canvas._garageMeta = garage;
+  canvas._driverNums = driverNumbers;
+  drawTeamSignboardCanvas(canvas, garage, driverNumbers, immediateLogo);
+  if (tex) tex.userData = { canvas };
+  return tex;
 }
 
 function createTelemetryConsoleTexture(teamColor = '#38bdf8', maxAnisotropy = 8) {
@@ -341,6 +416,8 @@ export function buildPitArchitecture3D({
     return item;
   };
   let disposed = false;
+  const bayBrandRefs = [];
+  let _lastAppliedRebrandKey = '';
 
   const pitStyle = pitLane.pitStyle || 'permanent_modern';
   const { samples, sideSign, garages, stalls } = pitLane;
@@ -1010,6 +1087,15 @@ export function buildPitArchitecture3D({
     signBoard.rotation.y = toLane > 0 ? Math.PI / 2 : -Math.PI / 2;
     bayGroup.add(signBoard);
 
+    bayBrandRefs[idx] = {
+      bayIndex: idx,
+      baseGarage: g,
+      teamAccentMat,
+      signMat,
+      signTex,
+      consoleMat: null,
+    };
+
     // Piazzola arresto: barra gialla ruote anteriori, barra bianca posteriore, traccia gomma F1
     pushToBucket(
       buckets.yellowBox,
@@ -1163,6 +1249,9 @@ export function buildPitArchitecture3D({
     }
     const screenGeo = trackDisposable(new THREE.BoxGeometry(0.14, 0.42, standLen * 0.84));
     const screenMesh = new THREE.Mesh(screenGeo, consoleMat);
+    if (bayBrandRefs[idx]) {
+      bayBrandRefs[idx].consoleMat = consoleMat;
+    }
     screenMesh.position.set(standLocalX + toLane * 0.36, wallTopY + 0.92, 0);
     screenMesh.rotation.z = toLane * 0.22;
     const screenWrap = new THREE.Group();
@@ -1878,6 +1967,42 @@ export function buildPitArchitecture3D({
     buildTunnelPortal(lastVault, 'YasMarinaTunnelExitPortal');
   }
 
+  const rebrandGarages = (assignments) => {
+    if (disposed || !Array.isArray(assignments)) return;
+    for (let i = 0; i < assignments.length; i++) {
+      const a = assignments[i];
+      const ref = bayBrandRefs[a.bayIndex ?? i];
+      if (!ref) continue;
+      if (ref.teamAccentMat && a.primaryColor) {
+        ref.teamAccentMat.color.set(a.primaryColor);
+      }
+      const canvas = ref.signTex?.userData?.canvas;
+      if (canvas) {
+        const meta = {
+          teamIndex: ref.bayIndex,
+          teamId: a.teamId,
+          teamName: a.teamName,
+          primaryColor: a.primaryColor,
+        };
+        const nums = Array.isArray(a.driverNumbers) ? a.driverNumbers : [];
+        const logoUrl = getTeamLogoUrl(a.teamId);
+        canvas._rebrandToken = logoUrl || '';
+        canvas._garageMeta = meta;
+        canvas._driverNums = nums;
+        const immediateLogo = logoUrl
+          ? loadLogoImageAsync(logoUrl, (loadedImg) => {
+              if (!disposed && canvas._rebrandToken === logoUrl) {
+                drawTeamSignboardCanvas(canvas, canvas._garageMeta, canvas._driverNums, loadedImg);
+                ref.signTex.needsUpdate = true;
+              }
+            })
+          : null;
+        drawTeamSignboardCanvas(canvas, meta, nums, immediateLogo);
+        ref.signTex.needsUpdate = true;
+      }
+    }
+  };
+
   // Scratch per query per-frame zero-GC
   const _pitQueryScratch = {};
   let _animTime = 0;
@@ -1885,6 +2010,13 @@ export function buildPitArchitecture3D({
   const update = (dt = 1 / 60, { worldState = null, activeCar = null, camera = null } = {}) => {
     if (disposed) return { tunnelFactor: 0 };
     _animTime += Math.min(0.05, Math.max(0.0, dt));
+
+    // 0. Aggiorna insegne box e strisce colore quando cambia la griglia di sessione (F1 Classic, WEC, GT3)
+    const rebrandKey = worldState?.trackSurface?.pitLane?.sessionRebrandKey || '';
+    if (rebrandKey && rebrandKey !== _lastAppliedRebrandKey) {
+      _lastAppliedRebrandKey = rebrandKey;
+      rebrandGarages(worldState.trackSurface.pitLane.sessionBayAssignments);
+    }
 
     // 1. Semaforo uscita pit lane (rosso / blu traffico in arrivo / verde)
     if (exitLightMatRed && exitLightMatGreen && exitLightMatBlue) {
@@ -1987,6 +2119,7 @@ export function buildPitArchitecture3D({
     group: root,
     garageFloorMat,
     garageWallMat,
+    rebrandGarages,
     setQuality,
     update,
     dispose,

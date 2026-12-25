@@ -14,6 +14,10 @@
 import { formatDeltaTime, formatLapTime, formatSectorTime } from '../race/TimingSystem.js';
 import { getTrackById } from '../tracks/calendar2026/index.js';
 import {
+  getMicroSectorIndex,
+  getTrackMicroSectorLayout,
+} from '../race/MicroSectors.js';
+import {
   computeDeltaSeries,
   computeLapSummaryStats,
   interpolateSampleAtProgress,
@@ -91,6 +95,7 @@ export class TelemetryChartView {
 
     this.zoomStart = 0;
     this.zoomEnd = 1;
+    this.minimapZoom = 1.0;
     this.hoverProgress = null; // 0..1 or null
     this._dragStartX = null;
     this._dragCurrentX = null;
@@ -161,6 +166,12 @@ export class TelemetryChartView {
               <span>MINIMAPPA LIVE</span>
               <span data-tel-cursor-dist class="f1-tel-cursor-dist">0 m (0.0%)</span>
             </div>
+            <div class="f1-tel-mm-zoom-row">
+              <button type="button" class="f1-tel-mm-btn" data-tel-mm-zoom="out" title="Zoom - minimappa">−</button>
+              <span class="f1-tel-mm-val" data-tel-mm-val>1.0×</span>
+              <button type="button" class="f1-tel-mm-btn" data-tel-mm-zoom="in" title="Zoom + minimappa">+</button>
+              <button type="button" class="f1-tel-mm-btn" data-tel-mm-zoom="reset" title="Reset zoom minimappa">↺</button>
+            </div>
             <canvas class="f1-tel-minimap-canvas" width="240" height="190"></canvas>
           </div>
           <div class="f1-tel-readout-card">
@@ -182,6 +193,7 @@ export class TelemetryChartView {
     this.emptyEl = this.container.querySelector('[data-tel-empty]');
     this.minimapCanvas = this.container.querySelector('.f1-tel-minimap-canvas');
     this.minimapCtx = this.minimapCanvas?.getContext('2d');
+    this.minimapZoomValEl = this.container.querySelector('[data-tel-mm-val]');
     this.legendEl = this.container.querySelector('[data-tel-legend]');
     this.cursorDistEl = this.container.querySelector('[data-tel-cursor-dist]');
     this.cursorSectorEl = this.container.querySelector('[data-tel-cursor-sector]');
@@ -233,6 +245,25 @@ export class TelemetryChartView {
           this._syncControlStates();
           this.render();
         }
+        return;
+      }
+
+      const mmZoomBtn = target.closest('[data-tel-mm-zoom]');
+      if (mmZoomBtn) {
+        const act = mmZoomBtn.getAttribute('data-tel-mm-zoom');
+        if (act === 'in') {
+          this.minimapZoom = clamp(Math.round(this.minimapZoom * 1.4 * 10) / 10, 1.0, 8.0);
+        } else if (act === 'out') {
+          this.minimapZoom = clamp(Math.round((this.minimapZoom / 1.4) * 10) / 10, 1.0, 8.0);
+        } else {
+          this.minimapZoom = 1.0;
+        }
+        if (this.minimapZoomValEl) {
+          this.minimapZoomValEl.textContent = `${this.minimapZoom.toFixed(1)}×`;
+        }
+        this._renderMinimapAndReadout(
+          this.hoverProgress !== null ? this.hoverProgress : (this.zoomStart + this.zoomEnd) * 0.5
+        );
         return;
       }
 
@@ -328,6 +359,24 @@ export class TelemetryChartView {
             nextEnd = 1;
           }
           this.setZoomRange(clamp(nextStart, 0, 1), clamp(nextEnd, 0, 1));
+        },
+        { passive: false }
+      );
+    }
+
+    if (this.minimapCanvas) {
+      this.minimapCanvas.addEventListener(
+        'wheel',
+        (e) => {
+          e.preventDefault();
+          const factor = e.deltaY < 0 ? 1.25 : 0.8;
+          this.minimapZoom = clamp(Math.round(this.minimapZoom * factor * 10) / 10, 1.0, 8.0);
+          if (this.minimapZoomValEl) {
+            this.minimapZoomValEl.textContent = `${this.minimapZoom.toFixed(1)}×`;
+          }
+          this._renderMinimapAndReadout(
+            this.hoverProgress !== null ? this.hoverProgress : (this.zoomStart + this.zoomEnd) * 0.5
+          );
         },
         { passive: false }
       );
@@ -697,14 +746,63 @@ export class TelemetryChartView {
       ctx.lineWidth = 1;
       ctx.strokeRect(padL + 0.5, yTop + 0.5, plotW - 1, laneH - 1);
 
-      // Vertical Sector Split lines
+      // Subtle alternating tint per main sector (S1/S2/S3)
+      const msLayout = getTrackMicroSectorLayout({
+        trackLengthM: trackLenM,
+        sectorSplits: splits,
+      });
+      const secTints = [
+        { a: 0, b: splits[0], bg: 'rgba(239, 68, 68, 0.045)' },
+        { a: splits[0], b: splits[1], bg: 'rgba(56, 189, 248, 0.045)' },
+        { a: splits[1], b: 1, bg: 'rgba(250, 204, 21, 0.045)' },
+      ];
+      for (const st of secTints) {
+        const va = Math.max(z0, st.a);
+        const vb = Math.min(z1, st.b);
+        if (vb > va) {
+          ctx.fillStyle = st.bg;
+          ctx.fillRect(pToX(va), yTop + 1, pToX(vb) - pToX(va), laneH - 2);
+        }
+      }
+
+      // Highlight currently hovered micro-sector band
+      if (this.hoverProgress !== null) {
+        const hIdx = getMicroSectorIndex(msLayout, clamp(this.hoverProgress, 0, 0.9999));
+        const ma = Math.max(z0, msLayout.boundaries[hIdx]);
+        const mb = Math.min(z1, msLayout.boundaries[hIdx + 1]);
+        if (mb > ma) {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.10)';
+          ctx.fillRect(pToX(ma), yTop + 1, pToX(mb) - pToX(ma), laneH - 2);
+        }
+      }
+
+      // Subtle vertical micro-sector lines
+      ctx.save();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([2, 4]);
+      for (let m = 1; m < msLayout.boundaries.length - 1; m++) {
+        const mp = msLayout.boundaries[m];
+        if (mp <= z0 || mp >= z1) continue;
+        // Skip main S1/S2 splits (drawn boldly below)
+        if (Math.abs(mp - splits[0]) < 0.002 || Math.abs(mp - splits[1]) < 0.002) continue;
+        const mx = pToX(mp);
+        ctx.beginPath();
+        ctx.moveTo(mx, yTop);
+        ctx.lineTo(mx, yBot);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Prominent Vertical Sector Split lines (S1/S2/S3)
       for (let sIdx = 0; sIdx < 2; sIdx++) {
         const sp = splits[sIdx];
         if (sp >= z0 && sp <= z1) {
           const sx = pToX(sp);
           ctx.save();
-          ctx.strokeStyle = 'rgba(250, 204, 21, 0.28)';
-          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.78)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 3]);
           ctx.beginPath();
           ctx.moveTo(sx, yTop);
           ctx.lineTo(sx, yBot);
@@ -969,21 +1067,32 @@ export class TelemetryChartView {
       ctx.fillText(`${distM}m`, px, padT + plotH + 6);
     }
 
-    // Sector header tags along bottom/top
+    // Sector header pill tags along bottom (high visibility)
     const sectorBounds = [
-      { label: 'S1', a: 0, b: splits[0] },
-      { label: 'S2', a: splits[0], b: splits[1] },
-      { label: 'S3', a: splits[1], b: 1 },
+      { label: 'S1', a: 0, b: splits[0], bg: 'rgba(239, 68, 68, 0.25)', fg: '#fca5a5', brd: '#ef4444' },
+      { label: 'S2', a: splits[0], b: splits[1], bg: 'rgba(56, 189, 248, 0.25)', fg: '#7dd3fc', brd: '#38bdf8' },
+      { label: 'S3', a: splits[1], b: 1, bg: 'rgba(250, 204, 21, 0.22)', fg: '#fde047', brd: '#facc15' },
     ];
     for (const sec of sectorBounds) {
       const visA = Math.max(z0, sec.a);
       const visB = Math.min(z1, sec.b);
       if (visB - visA > zSpan * 0.06) {
         const midX = pToX((visA + visB) * 0.5);
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.72)';
-        ctx.font = '700 9px "Orbitron", sans-serif';
+        const pillW = 28;
+        const pillH = 13;
+        const py = padT + plotH + 15;
+        ctx.save();
+        ctx.fillStyle = sec.bg;
+        ctx.strokeStyle = sec.brd;
+        ctx.lineWidth = 1;
+        ctx.fillRect(midX - pillW / 2, py, pillW, pillH);
+        ctx.strokeRect(midX - pillW / 2, py, pillW, pillH);
+        ctx.fillStyle = sec.fg;
+        ctx.font = '800 9px "Orbitron", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(sec.label, midX, padT + plotH + 17);
+        ctx.textBaseline = 'middle';
+        ctx.fillText(sec.label, midX, py + pillH * 0.5 + 0.5);
+        ctx.restore();
       }
     }
 
@@ -1029,12 +1138,17 @@ export class TelemetryChartView {
       } else {
         const trackLenM = refEntry?.lap?.trackLengthM || 5000;
         const splits = this._getSectorSplits();
+        const msLayout = getTrackMicroSectorLayout({
+          trackLengthM: trackLenM,
+          sectorSplits: splits,
+        });
+        const msIdx = getMicroSectorIndex(msLayout, cursorProgress);
         const secLabel = cursorProgress < splits[0] ? 'S1' : cursorProgress < splits[1] ? 'S2' : 'S3';
         if (this.cursorDistEl) {
           this.cursorDistEl.textContent = `${Math.round(cursorProgress * trackLenM)} m (${(cursorProgress * 100).toFixed(1)}%)`;
         }
         if (this.cursorSectorEl) {
-          this.cursorSectorEl.textContent = secLabel;
+          this.cursorSectorEl.textContent = `${secLabel} • MS ${msIdx + 1}/${msLayout.total}`;
         }
 
         const refSample = refEntry ? interpolateSampleAtProgress(refEntry.lap, cursorProgress) : null;
@@ -1120,19 +1234,35 @@ export class TelemetryChartView {
     if (!Number.isFinite(minX) || maxX - minX < 1 || maxZ - minZ < 1) return;
 
     const pad = 18;
-    const scale = Math.min((w - pad * 2) / (maxX - minX), (h - pad * 2) / (maxZ - minZ));
-    const offsetX = (w - (maxX - minX) * scale) * 0.5;
-    const offsetY = (h - (maxZ - minZ) * scale) * 0.5;
+    const baseScale = Math.min((w - pad * 2) / (maxX - minX), (h - pad * 2) / (maxZ - minZ));
+    const zoom = clamp(this.minimapZoom || 1.0, 1.0, 8.0);
+    const scale = baseScale * zoom;
+    // When zoomed in, smoothly center the minimap around the active cursor position
+    let focusX = (minX + maxX) * 0.5;
+    let focusZ = (minZ + maxZ) * 0.5;
+    if (zoom > 1.02 && cursorProgress !== null) {
+      const refCursor = interpolateSampleAtProgress(refEntry.lap, cursorProgress);
+      if (refCursor && (refCursor.x !== 0 || refCursor.z !== 0)) {
+        focusX = refCursor.x;
+        focusZ = refCursor.z;
+      }
+    }
     const toCanvas = (x, z) => ({
-      cx: offsetX + (x - minX) * scale,
-      cy: offsetY + (z - minZ) * scale,
+      cx: w * 0.5 + (x - focusX) * scale,
+      cy: h * 0.5 + (z - focusZ) * scale,
     });
+
+    // Clip to minimap canvas bounds
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, w, h);
+    ctx.clip();
 
     // Tracciato base
     if (outlinePts.length >= 3) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
-      ctx.lineWidth = 6;
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.34)';
+      ctx.lineWidth = Math.max(4, Math.min(10, 5.5 * Math.sqrt(zoom)));
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -1143,6 +1273,28 @@ export class TelemetryChartView {
       });
       ctx.closePath();
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // Indicatori micro-settori sulla minimappa quando si zooma (>= 1.8x)
+    if (zoom >= 1.8) {
+      const splits = this._getSectorSplits();
+      const msLayout = getTrackMicroSectorLayout({
+        trackLengthM: refEntry?.lap?.trackLengthM || 5000,
+        sectorSplits: splits,
+      });
+      ctx.save();
+      for (let m = 1; m < msLayout.boundaries.length - 1; m++) {
+        const smp = interpolateSampleAtProgress(refEntry.lap, msLayout.boundaries[m]);
+        if (!smp || (smp.x === 0 && smp.z === 0)) continue;
+        const { cx, cy } = toCanvas(smp.x, smp.z);
+        const isMain = Math.abs(msLayout.boundaries[m] - splits[0]) < 0.002 ||
+          Math.abs(msLayout.boundaries[m] - splits[1]) < 0.002;
+        ctx.fillStyle = isMain ? '#facc15' : 'rgba(148, 163, 184, 0.72)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, isMain ? 3.5 : 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
 
@@ -1187,5 +1339,6 @@ export class TelemetryChartView {
         ctx.restore();
       }
     }
+    ctx.restore();
   }
 }

@@ -569,7 +569,12 @@ function isWheelSpinRole(matName, nodeName = '', teamId = '') {
     return m.startsWith('rims__') || m.startsWith('tyres__');
   }
   if (teamId === 'mclaren_mp423_2008') {
-    return m.startsWith('tread') || m.startsWith('rim_blur');
+    return (
+      m.startsWith('tread') ||
+      m === 'side' ||
+      m.startsWith('rim') ||
+      /^(tread|side|rim_blur|outer_ring|ring|mp423_tire_opt)_/i.test(n)
+    );
   }
   if (teamId === 'mazda_787b_1991') {
     return m === 'tire' || m.startsWith('rims') || m === 'rim_buxiugang';
@@ -1891,11 +1896,11 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
       fullCarBounds.union(geo.boundingBox);
     }
 
-    const mp44Wheel =
-      template.teamId === 'mclaren_mp44_1988' &&
+    const mp44OrMp423Wheel =
+      (template.teamId === 'mclaren_mp44_1988' || template.teamId === 'mclaren_mp423_2008') &&
       hasNodeAncestor(child, /^WHEEL_(LF|RF|LR|RR)/i) &&
-      !hasNodeAncestor(child, /(DISC|CALIPER)/i);
-    if (mp44Wheel || isWheelSpinRole(matName, nodeName, template.teamId) || norm.geometricWheelMeshes?.has(child)) {
+      !hasNodeAncestor(child, /(DISC|BRAKE|CALIPER)/i);
+    if (mp44OrMp423Wheel || isWheelSpinRole(matName, nodeName, template.teamId) || norm.geometricWheelMeshes?.has(child)) {
       const quads = splitGeometryByWheelQuadrant(geo);
       geo.dispose();
       const canonicalWheelMat = isTireTreadRole(matName)
@@ -2739,7 +2744,7 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
         renault_r25: {
           cockpit: { dx: 0, dy: 0.195, dz: -0.370, lookDy: -0.28, fovMin: 72, fovMax: 78 },
           tcam: { offsetX: 0, offsetY: 1.26, offsetZ: -0.26, lookY: -4.15, fovMin: 61, fovMax: 67 },
-          handCalibration: { scaleXY: 1.04, offsetX: 0, offsetY: 0.032, offsetZ: 0.004, pitchDeltaX: 0 },
+          handCalibration: { scaleXY: 0.96, offsetX: 0, offsetY: 0.004, offsetZ: 0.002, pitchDeltaX: 0 },
         },
         red_bull_rb16b: {
           cockpit: { dx: 0, dy: 0.195, dz: -0.370, lookDy: -0.29, fovMin: 72, fovMax: 78 },

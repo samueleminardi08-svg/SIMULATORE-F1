@@ -15,6 +15,7 @@
  */
 
 import { CAR_PHYSICS_CONFIG, TIRE_COMPOUNDS } from '../config/constants.js';
+import { getTeamMetaAny } from '../config/classic_cars_data.js';
 import { queryPitLane } from '../tracks/PitLaneGeometry.js';
 import { queryTrackSurface, queryTrackSurfaceInto } from '../tracks/TrackSurface.js';
 import { fitFreshTires, resetWheelLockupState } from '../physics/AeroAndTires.js';
@@ -65,52 +66,136 @@ export const PIT_STOP_PHASE2_END_S = 1.95;
 export const PIT_STOP_MAX_JACK_LIFT_M = 0.055;
 export const PIT_STOP_MAX_WHEEL_OUT_M = 0.45;
 
+export const PIT_STOP_TIMINGS_BY_CLASS = Object.freeze({
+  f1_modern: Object.freeze({
+    minDuration: 2.25,
+    span: 0.52,
+    phase1Frac: 0.145,
+    swapFrac: 0.47,
+    phase2Frac: 0.80,
+    usesAirJacks: false,
+    jackLiftM: 0.055,
+    label: 'F1',
+  }),
+  f1_classic: Object.freeze({
+    minDuration: 4.20,
+    span: 0.70,
+    phase1Frac: 0.13,
+    swapFrac: 0.48,
+    phase2Frac: 0.84,
+    usesAirJacks: false,
+    jackLiftM: 0.058,
+    label: 'F1 CLASSIC',
+  }),
+  gt3: Object.freeze({
+    minDuration: 5.20,
+    span: 0.70,
+    phase1Frac: 0.10,
+    swapFrac: 0.48,
+    phase2Frac: 0.86,
+    usesAirJacks: true,
+    jackLiftM: 0.075,
+    label: 'GT3',
+  }),
+  wec_hypercar: Object.freeze({
+    minDuration: 6.20,
+    span: 0.75,
+    phase1Frac: 0.09,
+    swapFrac: 0.48,
+    phase2Frac: 0.87,
+    usesAirJacks: true,
+    jackLiftM: 0.080,
+    label: 'WEC',
+  }),
+  wec_classic: Object.freeze({
+    minDuration: 6.50,
+    span: 0.80,
+    phase1Frac: 0.09,
+    swapFrac: 0.48,
+    phase2Frac: 0.87,
+    usesAirJacks: true,
+    jackLiftM: 0.080,
+    label: 'WEC CLASSIC',
+  }),
+});
+
+export function getPitStopTimingForClass(physicsClassId) {
+  const key = String(physicsClassId || 'f1_modern').toLowerCase();
+  return PIT_STOP_TIMINGS_BY_CLASS[key] || PIT_STOP_TIMINGS_BY_CLASS.f1_modern;
+}
+
 /**
  * Calcola in modo deterministico lo stato visivo 3D delle 3 fasi di Pit Stop animato:
- * - Fase 1 (0..0.35s): sollevamento martinetti anteriore/posteriore (+5.5 cm)
- * - Fase 2 (0.35..1.95s): smontaggio 4 ruote (±0.45 m), cambio mescola a 1.15s, rimontaggio
- * - Fase 3 (1.95..duration): abbassamento a terra + rilascio semaforo verde FIA
+ * - Fase 1 (0..phase1End): sollevamento martinetti manuali (F1) o air-jack integrati (WEC/GT3)
+ * - Fase 2 (phase1End..phase2End): smontaggio 4 ruote (±0.45 m), cambio mescola a swapTime, rimontaggio
+ * - Fase 3 (phase2End..duration): abbassamento a terra + rilascio semaforo verde FIA
  */
 export function computePitStopVisualState(car) {
+  const classTiming = getPitStopTimingForClass(car?.pitStopClassId || car?.physicsClassId);
   if (!car || car.pitState !== 'PIT_STOPPING') {
     return {
       active: false,
       phase: 0,
       elapsed: 0,
-      duration: 2.4,
+      duration: classTiming.minDuration,
+      phase1End: classTiming.minDuration * classTiming.phase1Frac,
+      swapTime: classTiming.minDuration * classTiming.swapFrac,
+      phase2End: classTiming.minDuration * classTiming.phase2Frac,
       progress: 0,
       jackLiftM: 0,
+      maxJackLiftM: classTiming.jackLiftM,
       wheelOutOffsetM: 0,
       swapped: false,
+      usesAirJacks: classTiming.usesAirJacks,
+      classId: car?.pitStopClassId || car?.physicsClassId || 'f1_modern',
       oldCompound: car?.aeroTire?.compound || 'M',
       newCompound: car?.nextPitCompound || car?.aeroTire?.compound || 'M',
     };
   }
-  const duration = Math.max(2.2, car.pitStopDuration ?? 2.45);
+  const duration = Math.max(1.8, car.pitStopDuration ?? classTiming.minDuration);
+  const phase1End = Number.isFinite(car.pitStopPhase1End)
+    ? car.pitStopPhase1End
+    : Math.max(0.25, duration * classTiming.phase1Frac);
+  const phase2End = Number.isFinite(car.pitStopPhase2End)
+    ? car.pitStopPhase2End
+    : Math.max(phase1End + 0.6, duration * classTiming.phase2Frac);
+  const swapTime = Number.isFinite(car.pitStopSwapTime)
+    ? car.pitStopSwapTime
+    : (phase1End + phase2End) * 0.5;
+  const maxJackLiftM = Number.isFinite(car.pitStopMaxJackLiftM)
+    ? car.pitStopMaxJackLiftM
+    : classTiming.jackLiftM;
+  const usesAirJacks =
+    typeof car.pitStopUsesAirJacks === 'boolean'
+      ? car.pitStopUsesAirJacks
+      : classTiming.usesAirJacks;
+
   const t = Math.max(0, car.pitStopElapsed ?? 0);
   const progress = clamp(t / duration, 0, 1);
   let phase = 1;
   let jackLiftM = 0;
   let wheelOutOffsetM = 0;
 
-  if (t < PIT_STOP_PHASE1_END_S) {
+  if (t < phase1End) {
     phase = 1;
-    jackLiftM = PIT_STOP_MAX_JACK_LIFT_M * smoothstep01(t / PIT_STOP_PHASE1_END_S);
+    jackLiftM = maxJackLiftM * smoothstep01(t / Math.max(0.1, phase1End));
     wheelOutOffsetM = 0;
-  } else if (t < PIT_STOP_PHASE2_END_S) {
+  } else if (t < phase2End) {
     phase = 2;
-    jackLiftM = PIT_STOP_MAX_JACK_LIFT_M;
-    if (t < 0.90) {
-      wheelOutOffsetM = PIT_STOP_MAX_WHEEL_OUT_M * smoothstep01((t - PIT_STOP_PHASE1_END_S) / 0.55);
-    } else if (t < 1.40) {
+    jackLiftM = maxJackLiftM;
+    const workSpan = Math.max(0.3, phase2End - phase1End);
+    const uWork = clamp((t - phase1End) / workSpan, 0, 1);
+    if (uWork < 0.34) {
+      wheelOutOffsetM = PIT_STOP_MAX_WHEEL_OUT_M * smoothstep01(uWork / 0.34);
+    } else if (uWork < 0.66) {
       wheelOutOffsetM = PIT_STOP_MAX_WHEEL_OUT_M;
     } else {
-      wheelOutOffsetM = PIT_STOP_MAX_WHEEL_OUT_M * (1 - smoothstep01((t - 1.40) / 0.55));
+      wheelOutOffsetM = PIT_STOP_MAX_WHEEL_OUT_M * (1 - smoothstep01((uWork - 0.66) / 0.34));
     }
   } else if (t < duration) {
     phase = 3;
-    const dropSpan = Math.max(0.2, duration - PIT_STOP_PHASE2_END_S);
-    jackLiftM = PIT_STOP_MAX_JACK_LIFT_M * (1 - smoothstep01((t - PIT_STOP_PHASE2_END_S) / dropSpan));
+    const dropSpan = Math.max(0.2, duration - phase2End);
+    jackLiftM = maxJackLiftM * (1 - smoothstep01((t - phase2End) / dropSpan));
     wheelOutOffsetM = 0;
   } else {
     phase = 3;
@@ -123,10 +208,16 @@ export function computePitStopVisualState(car) {
     phase,
     elapsed: t,
     duration,
+    phase1End,
+    swapTime,
+    phase2End,
     progress,
     jackLiftM,
+    maxJackLiftM,
     wheelOutOffsetM,
-    swapped: Boolean(car.pitStopSwapped || t >= PIT_STOP_SWAP_TIME_S),
+    swapped: Boolean(car.pitStopSwapped || t >= swapTime),
+    usesAirJacks,
+    classId: car.pitStopClassId || car.physicsClassId || 'f1_modern',
     oldCompound: car.pitStopPrevCompound || car.aeroTire?.compound || 'M',
     newCompound: car.nextPitCompound || car.aeroTire?.compound || 'M',
   };
@@ -134,15 +225,26 @@ export function computePitStopVisualState(car) {
 
 export function beginRacePitStop(car, worldState) {
   if (!car) return false;
+  const classId = String(car.physicsClassId || 'f1_modern').toLowerCase();
+  const timing = getPitStopTimingForClass(classId);
   const h = pitDurationHash01(`${car.driverId || car.id}:${car.pitStopCount ?? 0}:${worldState?.tick ?? 0}`);
-  const duration = Number((2.25 + h * 0.52).toFixed(2)); // ~2.25 .. 2.77 s
+  const duration = Number((timing.minDuration + h * timing.span).toFixed(2));
+  const phase1End = Number((duration * timing.phase1Frac).toFixed(3));
+  const phase2End = Number((duration * timing.phase2Frac).toFixed(3));
+  const swapTime = Number((duration * timing.swapFrac).toFixed(3));
   const isRain = worldState?.weather === 'rain';
   const curComp = car.aeroTire?.compound || (isRain ? 'W' : 'M');
   if (!TIRE_COMPOUNDS[car.nextPitCompound]) {
     car.nextPitCompound = isRain ? 'W' : (curComp === 'M' ? 'S' : 'M');
   }
   car.pitState = 'PIT_STOPPING';
+  car.pitStopClassId = classId;
+  car.pitStopUsesAirJacks = timing.usesAirJacks;
+  car.pitStopMaxJackLiftM = timing.jackLiftM;
   car.pitStopDuration = duration;
+  car.pitStopPhase1End = phase1End;
+  car.pitStopSwapTime = swapTime;
+  car.pitStopPhase2End = phase2End;
   car.pitStopElapsed = 0;
   car.pitStopSwapped = false;
   car.pitStopPrevCompound = curComp;
@@ -165,8 +267,212 @@ export function createInitialPitLaneState() {
   };
 }
 
+/**
+ * Assegna dinamicamente i box esistenti (senza alterare la geometria della pit lane)
+ * a tutte le scuderie attive in sessione, inclusi F1 Classic (Renault, Lotus), WEC e GT3.
+ *
+ * - I team F1 2026 presenti mantengono il proprio box ufficiale (0..10).
+ * - I team extra (non F1 2026) ricevono un box libero o, se tutti gli 11 box F1 sono
+ *   occupati, il box ospite dedicato #11 (garages[length - 1]), con brand/colori/loghi
+ *   aggiornati dinamicamente da PitArchitecture3D.
+ */
+export function ensureSessionPitAssignments(pitLane, cars) {
+  if (!pitLane || !Array.isArray(pitLane.garages) || pitLane.garages.length === 0 || !cars) {
+    return null;
+  }
+  const carList = Array.isArray(cars) ? cars : Object.values(cars);
+  const validCars = carList.filter((c) => c && c.teamId);
+  if (validCars.length === 0) return pitLane.sessionBayAssignments || null;
+
+  // Chiave compatta zero-overhead per evitare ricalcoli inutili a ogni tick
+  let sig = `${pitLane.trackId || ''}|`;
+  for (let i = 0; i < validCars.length; i++) {
+    const c = validCars[i];
+    sig += `${c.isBot ? 'B' : 'P'}:${c.teamId}:${c.driverId || c.id}:${c.number ?? ''};`;
+  }
+  if (pitLane.sessionRebrandKey === sig && pitLane.sessionGarageByTeamId) {
+    return pitLane.sessionBayAssignments;
+  }
+
+  const garages = pitLane.garages;
+  const bayCount = garages.length;
+  const officialByTeam = pitLane.garageByTeamId || {};
+
+  // Raggruppa vetture per teamId mantenendo priorità al giocatore
+  const teamBuckets = new Map();
+  for (const car of validCars) {
+    const tid = String(car.teamId).toLowerCase();
+    let bucket = teamBuckets.get(tid);
+    if (!bucket) {
+      const meta = getTeamMetaAny(tid);
+      bucket = {
+        teamId: tid,
+        teamName: meta?.name || car.teamName || tid.replace(/_/g, ' ').toUpperCase(),
+        primaryColor: meta?.primaryColor || car.color || '#e10600',
+        secondaryColor: meta?.secondaryColor || '#f8fafc',
+        hasPlayer: false,
+        cars: [],
+      };
+      teamBuckets.set(tid, bucket);
+    }
+    if (!car.isBot) bucket.hasPlayer = true;
+    bucket.cars.push(car);
+  }
+
+  const occupied = new Array(bayCount).fill(null);
+  const teamToBayIdx = new Map();
+
+  // 1. Prima assegna ai box ufficiali i team F1 2026 effettivamente presenti
+  for (const [tid, bucket] of teamBuckets.entries()) {
+    const off = officialByTeam[tid];
+    if (off && Number.isInteger(off.teamIndex) && off.teamIndex >= 0 && off.teamIndex < bayCount) {
+      occupied[off.teamIndex] = bucket;
+      teamToBayIdx.set(tid, off.teamIndex);
+    }
+  }
+
+  // 2. Ordina i team extra dando priorità assoluta a quello del giocatore
+  const extraBuckets = Array.from(teamBuckets.values())
+    .filter((b) => !teamToBayIdx.has(b.teamId))
+    .sort((a, b) => Number(b.hasPlayer) - Number(a.hasPlayer));
+
+  const bayLoad = occupied.map((b) => (b ? 1 : 0));
+
+  for (const bucket of extraBuckets) {
+    // Cerca un box libero: partendo dal fondo se ci sono team F1 ufficiali (così i team F1 restano vicini),
+    // oppure dal primo box se è una sessione interamente WEC/GT3.
+    let chosenIdx = -1;
+    const preferFromStart = teamToBayIdx.size === 0;
+    if (preferFromStart) {
+      for (let i = 0; i < bayCount; i++) {
+        if (!occupied[i]) {
+          chosenIdx = i;
+          break;
+        }
+      }
+    } else {
+      for (let i = bayCount - 1; i >= 0; i--) {
+        if (!occupied[i]) {
+          chosenIdx = i;
+          break;
+        }
+      }
+    }
+
+    // Se tutti gli 11 box sono occupati da F1 2026 e il giocatore usa un team extra (es. Renault),
+    // usa l'ultimo box come box ospite dedicato per il giocatore (senza alterare la geometria).
+    if (chosenIdx < 0) {
+      if (bucket.hasPlayer) {
+        chosenIdx = bayCount - 1;
+        // Se c'era un team F1 sul box bayCount - 1, lo spostiamo solo logicamente se possibile o lo lasciamo condiviso
+      } else {
+        let minLoad = Infinity;
+        for (let i = 0; i < bayCount; i++) {
+          if (bayLoad[i] < minLoad) {
+            minLoad = bayLoad[i];
+            chosenIdx = i;
+          }
+        }
+      }
+    }
+    if (chosenIdx < 0) chosenIdx = 0;
+
+    if (!occupied[chosenIdx] || bucket.hasPlayer) {
+      occupied[chosenIdx] = bucket;
+    }
+    teamToBayIdx.set(bucket.teamId, chosenIdx);
+    bayLoad[chosenIdx] += 1;
+  }
+
+  // Costruisci mappe dinamiche di sessione per garage e stalli
+  const sessionGarageByTeamId = {};
+  const sessionStallByDriverId = {};
+  const sessionBayAssignments = [];
+  const baseStalls = pitLane.stalls || [];
+
+  for (let i = 0; i < bayCount; i++) {
+    const baseG = garages[i];
+    const assigned = occupied[i];
+    if (assigned) {
+      const driverNumbers = assigned.cars
+        .map((c) => c.number)
+        .filter((n) => n !== undefined && n !== null && n !== '');
+      sessionBayAssignments.push({
+        bayIndex: i,
+        teamId: assigned.teamId,
+        teamName: assigned.teamName,
+        primaryColor: assigned.primaryColor,
+        secondaryColor: assigned.secondaryColor,
+        driverNumbers,
+        isRebranded: assigned.teamId !== baseG.teamId,
+      });
+    } else {
+      sessionBayAssignments.push({
+        bayIndex: i,
+        teamId: baseG.teamId,
+        teamName: baseG.teamName,
+        primaryColor: baseG.primaryColor,
+        secondaryColor: baseG.secondaryColor,
+        driverNumbers: [],
+        isRebranded: false,
+      });
+    }
+  }
+
+  for (const [tid, bayIdx] of teamToBayIdx.entries()) {
+    const baseG = garages[bayIdx];
+    const bucket = teamBuckets.get(tid);
+    const dynamicGarage = {
+      ...baseG,
+      teamId: tid,
+      teamName: bucket.teamName,
+      primaryColor: bucket.primaryColor,
+      secondaryColor: bucket.secondaryColor,
+      isGuestBay: tid !== baseG.teamId,
+    };
+    sessionGarageByTeamId[tid] = dynamicGarage;
+
+    // Stalli base associati fisicamente a questa piazzola
+    const bayStalls = baseStalls.filter((s) => s.teamIndex === bayIdx);
+    for (let k = 0; k < bucket.cars.length; k++) {
+      const car = bucket.cars[k];
+      const baseStall = bayStalls[k % Math.max(1, bayStalls.length)] || baseStalls[bayIdx % Math.max(1, baseStalls.length)] || baseStalls[0];
+      if (!baseStall) continue;
+      const dynStall = {
+        ...baseStall,
+        driverId: car.driverId || car.id,
+        driverName: car.name || car.driverName || baseStall.driverName,
+        driverCode: car.code || baseStall.driverCode,
+        driverNumber: car.number ?? baseStall.driverNumber,
+        teamId: tid,
+        teamIndex: bayIdx,
+        pitStopPos: {
+          x: baseG.pitStopPos.x,
+          y: baseG.pitStopPos.y,
+          z: baseG.pitStopPos.z,
+          heading: baseG.heading,
+        },
+      };
+      if (car.driverId) sessionStallByDriverId[car.driverId] = dynStall;
+      if (car.id) sessionStallByDriverId[car.id] = dynStall;
+    }
+  }
+
+  pitLane.sessionGarageByTeamId = sessionGarageByTeamId;
+  pitLane.sessionStallByDriverId = sessionStallByDriverId;
+  pitLane.sessionBayAssignments = sessionBayAssignments;
+  pitLane.sessionRebrandKey = sig;
+  return sessionBayAssignments;
+}
+
 export function getCarPitStall(pitLane, car) {
   if (!pitLane || !car) return null;
+  if (car.driverId && pitLane.sessionStallByDriverId?.[car.driverId]) {
+    return pitLane.sessionStallByDriverId[car.driverId];
+  }
+  if (car.id && pitLane.sessionStallByDriverId?.[car.id]) {
+    return pitLane.sessionStallByDriverId[car.id];
+  }
   if (car.driverId && pitLane.stallByDriverId?.[car.driverId]) {
     return pitLane.stallByDriverId[car.driverId];
   }
@@ -176,7 +482,14 @@ export function getCarPitStall(pitLane, car) {
 
 export function getCarPitGarage(pitLane, car) {
   if (!pitLane || !car) return null;
-  return pitLane.garageByTeamId?.[car.teamId] || pitLane.garages?.[0] || null;
+  const tid = car.teamId ? String(car.teamId).toLowerCase() : null;
+  if (tid && pitLane.sessionGarageByTeamId?.[tid]) {
+    return pitLane.sessionGarageByTeamId[tid];
+  }
+  if (tid && pitLane.garageByTeamId?.[tid]) {
+    return pitLane.garageByTeamId[tid];
+  }
+  return pitLane.garages?.[0] || null;
 }
 
 /**
@@ -286,6 +599,8 @@ export function beginGarageExit(worldState, car) {
   if (!worldState.pitLaneState) {
     worldState.pitLaneState = createInitialPitLaneState();
   }
+
+  ensureSessionPitAssignments(pitLane, worldState.cars);
   worldState.pitLaneState.lastPitReleaseTime = worldState.elapsedTime ?? 0;
   worldState.pitLaneState.lastReleasedCarId = car.id;
   worldState.pitLaneState.releaseSeq = (worldState.pitLaneState.releaseSeq ?? 0) + 1;
@@ -619,6 +934,8 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
     worldState.pitLaneState = createInitialPitLaneState();
   }
 
+  ensureSessionPitAssignments(pitLane, worldState.cars);
+
   const q = worldState.qualifyingState;
   const isQuali = Boolean(q && worldState.raceState?.mode === 'qualifying');
   const isQualiRunning = Boolean(isQuali && q.status === 'running');
@@ -778,10 +1095,10 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
       continue;
     }
 
-    // 4a. Transizione da AUTO_BOX_STOP/IN_PIT_BOX a PIT_STOPPING animato in Gara e Prove Libere
+    // 4a. Transizione da AUTO_BOX_STOP/IN_PIT_BOX a PIT_STOPPING animato in Gara, Prove Libere e Qualifica
     if (!car.isBot && car.pitState === 'IN_PIT_BOX') {
       const m = worldState.raceState?.mode;
-      if (m === 'race' || m === 'practice') {
+      if (m === 'race' || m === 'practice' || (m === 'qualifying' && !isQualiReturning)) {
         beginRacePitStop(car, worldState);
       } else if (!car.pitPracticeFreshApplied) {
         const chosenComp = TIRE_COMPOUNDS[car.nextPitCompound]
@@ -798,7 +1115,7 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
       car.pitPracticeFreshApplied = false;
     }
 
-    // 4b. Pit stop animato in gara (Giocatore e Bot: ~2.25–2.77s, 3 fasi + cambio mescola + FIA unsafe release)
+    // 4b. Pit stop animato multi-classe (F1 ~2.5s, F1 Classic ~4.5s, GT3 ~5.5s, WEC ~6.5s)
     if (car.pitState === 'PIT_STOPPING') {
       if (garage) {
         car.x = garage.pitStopPos.x;
@@ -829,12 +1146,15 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
       }
       updateSuspension(car, 0, 0, dt);
 
-      const duration = Math.max(2.2, car.pitStopDuration ?? 2.45);
+      const duration = Math.max(1.8, car.pitStopDuration ?? 2.45);
+      const swapTime = Number.isFinite(car.pitStopSwapTime)
+        ? car.pitStopSwapTime
+        : Math.min(duration * 0.5, PIT_STOP_SWAP_TIME_S);
       car.pitStopElapsed = (car.pitStopElapsed ?? 0) + dt;
       car.botPitStopTimer = Math.max(0, duration - car.pitStopElapsed);
 
-      // Fase 2 (metà sosta ~1.15s): montaggio reale del treno di gomme nuovo
-      if (!car.pitStopSwapped && car.pitStopElapsed >= PIT_STOP_SWAP_TIME_S) {
+      // Fase 2 (metà sosta proporzionale alla categoria): montaggio reale del treno di gomme nuovo
+      if (!car.pitStopSwapped && car.pitStopElapsed >= swapTime) {
         const targetComp = TIRE_COMPOUNDS[car.nextPitCompound]
           ? car.nextPitCompound
           : worldState.weather === 'rain'
@@ -861,6 +1181,22 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
           car.speed = launchSpd;
           car.gear = 1;
           car.gearLabel = '1';
+          if (worldState.raceState?.mode === 'qualifying' && car.timing) {
+            car.timing.isOutLap = true;
+            car.timing.lapStarted = false;
+            car.timing.currentLapTime = 0;
+            car.timing.sectorStartTime = 0;
+            car.timing.currentSectorIndex = 0;
+            car.timing.highestSectorReached = 0;
+            car.timing.currentLapInvalidated = false;
+            car.timing.nextLapInvalidated = false;
+            car.timing.liveDelta = 0;
+            for (let s = 0; s < car.timing.currentSectorStatuses.length; s++) {
+              car.timing.currentSectorStatuses[s] = 'pending';
+              car.timing.currentSectorTimes[s] = null;
+              car.timing.currentLapSplits[s] = null;
+            }
+          }
           if (!car.isBot) {
             worldState.pitGuideActive = false;
           }
@@ -1219,16 +1555,17 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
       speedLimitKmh: pitLane.speedLimitKmh,
     };
   } else if (localCar.pitState === 'PIT_STOPPING') {
-    const dur = Math.max(2.2, localCar.pitStopDuration ?? 2.45);
+    const dur = Math.max(1.8, localCar.pitStopDuration ?? 2.45);
     const el = localCar.pitStopElapsed ?? 0;
     if (el < dur) {
       const nextComp = localCar.nextPitCompound || localCar.aeroTire?.compound || 'M';
+      const airTag = localCar.pitStopUsesAirJacks ? ' • AIR-JACK' : '';
       worldState.pitReleaseStatus = {
         visible: true,
         isGreen: false,
         reason: 'PIT_STOPPING',
         waitSeconds: Math.max(0, dur - el),
-        label: `PIT STOP IN CORSO — CAMBIO GOMME [${nextComp}]`,
+        label: `PIT STOP IN CORSO${airTag} — CAMBIO GOMME [${nextComp}]`,
         speedLimitKmh: pitLane.speedLimitKmh,
       };
     } else {
@@ -1276,7 +1613,7 @@ export function handleAutoPitBoxControl(car, input, dt, trackSurface, pitQuery, 
   }
 
   const cfg = CAR_PHYSICS_CONFIG;
-  const ownGarage = pitLane.garageByTeamId?.[car.teamId] || null;
+  const ownGarage = getCarPitGarage(pitLane, car);
 
   // 1. Fase di auto-posizionamento attivo verso il centro esatto del rettangolo dipinto
   if (car.pitState === 'AUTO_BOX_STOP' && car.pitAutoAlign) {
@@ -1390,22 +1727,6 @@ export function handleAutoPitBoxControl(car, input, dt, trackSurface, pitQuery, 
       car.pitState = 'PIT_EXIT_LANE';
       car.pitControlsLocked = false;
       car.pitBoxLeaveCooldown = 5.5;
-      if (worldState.raceState?.mode === 'qualifying' && car.timing) {
-        car.timing.isOutLap = true;
-        car.timing.lapStarted = false;
-        car.timing.currentLapTime = 0;
-        car.timing.sectorStartTime = 0;
-        car.timing.currentSectorIndex = 0;
-        car.timing.highestSectorReached = 0;
-        car.timing.currentLapInvalidated = false;
-        car.timing.nextLapInvalidated = false;
-        car.timing.liveDelta = 0;
-        for (let s = 0; s < car.timing.currentSectorStatuses.length; s++) {
-          car.timing.currentSectorStatuses[s] = 'pending';
-          car.timing.currentSectorTimes[s] = null;
-          car.timing.currentLapSplits[s] = null;
-        }
-      }
       return false;
     }
 

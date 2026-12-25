@@ -384,14 +384,19 @@ export class PitGuideOverlay3D {
       return;
     }
 
-    const resolvedTeamId = teamId && pitLane.garageByTeamId?.[teamId] ? teamId : pitLane.garages[0]?.teamId;
-    const key = `${pitLane.trackId}:${resolvedTeamId}`;
+    const teamKey = teamId ? String(teamId).toLowerCase() : null;
+    const garage =
+      (teamKey && pitLane.sessionGarageByTeamId?.[teamKey]) ||
+      (teamKey && pitLane.garageByTeamId?.[teamKey]) ||
+      pitLane.garages[0];
+    const resolvedTeamId = garage?.teamId || pitLane.garages[0]?.teamId;
+    const bayIdx = garage?.teamIndex ?? 0;
+    const key = `${pitLane.trackId}:${resolvedTeamId}:bay${bayIdx}:${garage?.primaryColor || ''}`;
     if (key === this._builtKey) return;
 
     this._builtKey = key;
     this._clearTrail();
 
-    const garage = pitLane.garageByTeamId?.[resolvedTeamId] || pitLane.garages[0];
     this._targetGarage = garage || null;
     if (!garage) return;
 

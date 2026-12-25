@@ -69,6 +69,7 @@ export class TelemetryAndCloudController {
     this._activeTrackId = this.menuManager?.state?.trackId || 'albert_park_2026';
     this._wrDropdownOpen = false;
     this._wrFilter = 'all'; // 'all' | 'dry' | 'rain' | 'qualifying' | 'race' | 'practice'
+    this._wrClassFilter = 'all'; // 'all' | 'f1_modern' | 'f1_classic' | 'wec_hypercar' | 'wec_classic' | 'gt3'
     this._worldRecordsMap = {};
     this._globalInspectLap = null;
     this._globalCompareLap = null;
@@ -122,6 +123,7 @@ export class TelemetryAndCloudController {
     this.wrDropdownSubtitleEl = document.getElementById('track-wr-dd-subtitle');
     this.wrCloseBtn = document.getElementById('track-wr-dd-close');
     this.wrFilterBtns = [...document.querySelectorAll('[data-wr-filter]')];
+    this.wrClassFilterBtns = [...document.querySelectorAll('[data-wr-class]')];
     this.wrListEl = document.getElementById('track-world-leaderboard-list');
     this.trackCarouselEl = document.getElementById('f1-track-carousel');
 
@@ -272,6 +274,15 @@ export class TelemetryAndCloudController {
         this._wrFilter = btn.getAttribute('data-wr-filter') || 'all';
         this.wrFilterBtns.forEach((b) =>
           b.classList.toggle('is-active', b.getAttribute('data-wr-filter') === this._wrFilter)
+        );
+        this.refreshTrackLeaderboardDropdown();
+      });
+    });
+    this.wrClassFilterBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this._wrClassFilter = btn.getAttribute('data-wr-class') || 'all';
+        this.wrClassFilterBtns.forEach((b) =>
+          b.classList.toggle('is-active', b.getAttribute('data-wr-class') === this._wrClassFilter)
         );
         this.refreshTrackLeaderboardDropdown();
       });
@@ -809,7 +820,12 @@ export class TelemetryAndCloudController {
       this.wrDropdownSubtitleEl.textContent = `${track.name} • 1 miglior tempo per giocatore • Clicca un tempo per telemetria e confronto`;
     }
 
-    const filterOpts = { weather: 'all', mode: 'all', limit: 20 };
+    const filterOpts = {
+      weather: 'all',
+      mode: 'all',
+      physicsClass: this._wrClassFilter || 'all',
+      limit: 20,
+    };
     if (this._wrFilter === 'dry' || this._wrFilter === 'rain') {
       filterOpts.weather = this._wrFilter;
     } else if (['qualifying', 'race', 'practice'].includes(this._wrFilter)) {
@@ -844,6 +860,7 @@ export class TelemetryAndCloudController {
               </span>
             </span>
             <span class="f1-wr-badges">
+              <span class="f1-wr-pill f1-wr-pill--class">${escapeHtml(row.physicsClassShort || 'F1')}</span>
               <span class="f1-wr-pill f1-wr-pill--${escapeHtml(row.compound)}">${escapeHtml(row.compound)}</span>
               <span class="f1-wr-pill">${formatWeatherIcon(row.weather)} ${formatModeShort(row.sessionMode)}</span>
               <span class="f1-wr-pill">${row.physicsActiveCount}/7</span>

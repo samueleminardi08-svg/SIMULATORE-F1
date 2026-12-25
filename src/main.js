@@ -1806,6 +1806,104 @@ function initGame() {
     };
   }
 
+  if (import.meta.env.DEV && typeof window !== 'undefined' && window.location?.search?.includes('pitTest=1')) {
+    const params = new URLSearchParams(window.location.search);
+    const reqTeam = params.get('team') || 'renault';
+    const reqVariant = params.get('variant') || null;
+    const reqTrack = params.get('track') || 'monza_2026';
+    const reqMode = params.get('mode') || 'practice';
+    const reqElapsed = Number(params.get('t') || '1.6');
+    const reqComp = (params.get('comp') || 'S').toUpperCase();
+    const reqAngle = params.get('view') || 'front34';
+
+    const runPitTest = async () => {
+      const { ensureSessionPitAssignments, getCarPitGarage, beginRacePitStop } = await import(
+        './race/PitLaneManager.js'
+      );
+      const trackData = getTrackById(reqTrack);
+      activeTrack = trackData;
+      const cfg = {
+        ...menuManager.buildSessionConfig(),
+        trackId: reqTrack,
+        mode: reqMode,
+        playerTeamId: reqTeam,
+        playerModelVariant: reqVariant,
+      };
+      if (menuManager?.isOpen && typeof menuManager.close === 'function') {
+        menuManager.close();
+      }
+      startConfiguredSession(cfg);
+      await new Promise((r) => setTimeout(r, 1200));
+
+      const car = worldState.getCar(LOCAL_PLAYER_ID);
+      const pitLane = worldState.trackSurface?.pitLane;
+      if (!car || !pitLane) return;
+      ensureSessionPitAssignments(pitLane, worldState.cars);
+      const garage = getCarPitGarage(pitLane, car);
+      if (!garage) return;
+
+      car.x = garage.pitStopPos.x;
+      car.y = garage.pitStopPos.y ?? 0;
+      car.z = garage.pitStopPos.z;
+      car.heading = garage.pitStopPos.heading;
+      car.vx = 0;
+      car.vz = 0;
+      car.forwardSpeed = 0;
+      car.lateralSpeed = 0;
+      car.speed = 0;
+      car.nextPitCompound = reqComp;
+      beginRacePitStop(car, worldState);
+      car.pitStopElapsed = Math.min(car.pitStopDuration * 0.55, Math.max(0.2, reqElapsed));
+      worldState.pitGuideActive = false;
+
+      // Lascia che gameLoop posizioni la mesh della vettura e aggiorni l'HUD pit stop una volta, poi fissa l'inquadratura
+      await new Promise((r) => setTimeout(r, 260));
+      gameLoop.stop();
+      car.pitStopElapsed = Math.min(car.pitStopDuration * 0.55, Math.max(0.2, reqElapsed));
+      car.pitState = 'PIT_STOPPING';
+      hudOverlay.update?.(worldState, LOCAL_PLAYER_ID, 0.016);
+
+      // Inquadratura esterna 3/4 lato fast-lane verso vettura, meccanici, martinetti/air-jack e insegna box
+      const freezeCam = () => {
+        if (!car || !garage) return;
+        const fwdX = Math.sin(garage.heading);
+        const fwdZ = Math.cos(garage.heading);
+        const outX = garage.outX;
+        const outZ = garage.outZ;
+        const camDist = reqAngle === 'side' ? 5.8 : 6.2;
+        const camFwd = reqAngle === 'side' ? 0.1 : reqAngle === 'rear34' ? -3.8 : 3.9;
+        const camY = reqAngle === 'side' ? 1.55 : 2.15;
+        const camPosX = car.x + outX * camDist + fwdX * camFwd;
+        const camPosY = (car.y ?? 0) + camY;
+        const camPosZ = car.z + outZ * camDist + fwdZ * camFwd;
+        const lookX = car.x - outX * 1.1;
+        const lookY = (car.y ?? 0) + 1.05;
+        const lookZ = car.z - outZ * 1.1;
+        sceneManager.camera.position.set(camPosX, camPosY, camPosZ);
+        sceneManager.camera.lookAt(lookX, lookY, lookZ);
+        sceneManager.camera.updateMatrixWorld(true);
+        sceneManager.pitStopAnimator?.update(worldState, sceneManager.carMeshes, LOCAL_PLAYER_ID, 0.016);
+        sceneManager.trackGroup?.userData?.updatePitArchitecture?.(0.016, {
+          worldState,
+          activeCar: car,
+          camera: sceneManager.camera,
+          isNight: false,
+        });
+        sceneManager.renderer.render(sceneManager.scene, sceneManager.camera);
+        requestAnimationFrame(freezeCam);
+      };
+      requestAnimationFrame(freezeCam);
+
+      const badge = document.createElement('div');
+      badge.id = 'dev-pittest-info';
+      badge.style.cssText =
+        'position:fixed;bottom:14px;left:14px;z-index:9999;background:rgba(8,12,20,0.88);color:#f8fafc;border:1px solid #38bdf8;border-radius:8px;padding:8px 12px;font:700 12px monospace;';
+      badge.textContent = `PIT TEST | team=${car.teamId} | class=${car.physicsClassId} | bay=${garage.teamIndex + 1} (${garage.teamName}) | rebranded=${Boolean(garage.isGuestBay)} | dur=${car.pitStopDuration}s | airJacks=${Boolean(car.pitStopUsesAirJacks)} | mode=${reqMode}`;
+      document.body.appendChild(badge);
+    };
+    setTimeout(runPitTest, 600);
+  }
+
   gameLoop.start();
 }
 
