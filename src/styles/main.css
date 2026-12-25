@@ -7984,6 +7984,12 @@ body[data-hud-layout="minimal"]:not(.is-garage-open) #f1-bottom-center .meta-bad
   z-index: 16;
   pointer-events: auto;
 }
+@media (max-height: 820px) {
+  body:not(.is-garage-open):not([data-hud-layout="custom"]) #wind-map-container {
+    top: clamp(8px, 1.1vh, 18px);
+    right: calc(clamp(8px, 1.0vw, 20px) + var(--hud-track-map-w, 220px) + 10px);
+  }
+}
 
 .wind-map-header {
   display: flex;

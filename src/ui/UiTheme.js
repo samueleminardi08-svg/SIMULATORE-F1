@@ -378,9 +378,19 @@ export function resolvePublicAssetUrl(relPath) {
   return isUnbundledBrowserRoot ? `./public/${clean}` : `./${clean}`;
 }
 
+const KNOWN_DRIVER_PHOTO_IDS = new Set([
+  'albon', 'alonso', 'antonelli', 'barrichello', 'bearman', 'bortoleto',
+  'bottas', 'camara', 'colapinto', 'fisichella', 'fuoco', 'gasly',
+  'hadjar', 'hamilton', 'hulkenberg', 'lawson', 'leclerc', 'lindblad',
+  'massa', 'molina', 'nielsen', 'norris', 'ocon', 'perez', 'piastri',
+  'raikkonen', 'russell', 'sainz', 'schumacher', 'stroll', 'verstappen',
+  'vettel',
+]);
+
 export function getDriverPhotoUrl(driverId) {
   const clean = String(driverId || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
-  return clean ? resolvePublicAssetUrl(`assets/drivers/${clean}.webp`) : null;
+  if (!clean || !KNOWN_DRIVER_PHOTO_IDS.has(clean)) return null;
+  return resolvePublicAssetUrl(`assets/drivers/${clean}.webp`);
 }
 
 export function generateDriverPortraitFallbackDataUri(driver = {}, team = {}) {
