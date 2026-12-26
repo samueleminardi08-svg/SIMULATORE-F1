@@ -5630,6 +5630,13 @@ body[data-gp-active-tab="home"] #f1-key-hints-bar {
   color: #94a3b8;
 }
 
+.f1-team-card .f1-card-sub {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .f1-track-card-svg {
   width: 100%;
   height: 52px;
@@ -9176,8 +9183,8 @@ body[data-hud-layout="f1_arc"]:not(.is-garage-open) #wind-map-container {
 }
 .f1-tel-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 256px;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 12px;
   align-items: start;
 }
 @media (max-width: 980px) {
@@ -9242,11 +9249,42 @@ body[data-hud-layout="f1_arc"]:not(.is-garage-open) #wind-map-container {
 .f1-tel-cursor-sec {
   color: #facc15;
 }
+.f1-tel-side-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.f1-tel-lock-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  background: rgba(250, 204, 21, 0.14);
+  color: #fde047;
+  font-family: inherit;
+  font-size: 9.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.f1-tel-lock-btn:hover {
+  background: rgba(250, 204, 21, 0.25);
+}
 .f1-tel-minimap-canvas {
   width: 100%;
   height: auto;
+  aspect-ratio: 320 / 270;
   border-radius: 7px;
   display: block;
+  touch-action: none;
+  user-select: none;
+}
+.f1-tel-mm-hint {
+  font-size: 9.5px;
+  color: #64748b;
+  text-align: center;
+  line-height: 1.2;
 }
 .f1-tel-readout-list {
   display: flex;
@@ -9765,7 +9803,9 @@ body.is-garage-open:not(.is-hud-editor-open) #f1-timing-cards-dock {
 }
 .chw-ld-top { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; }
 .chw-ld-cur { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.chw-ld-delta-wrap { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; }
 .chw-ld-delta { font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.chw-ld-trend { font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; letter-spacing: 0.02em; }
 .chw-ld-bar-wrap { position: relative; height: 7px; border-radius: 4px; background: rgba(148, 163, 184, 0.2); overflow: hidden; }
 .chw-ld-bar-center { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: rgba(255, 255, 255, 0.6); transform: translateX(-50%); }
 .chw-ld-bar-fill { position: absolute; top: 0; bottom: 0; width: 0%; }

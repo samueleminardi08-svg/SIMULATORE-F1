@@ -650,6 +650,9 @@ export const TEMPLATE_TO_PHYSICS_CLASS_ID = Object.freeze({
   bmw: 'gt3',
   bmw_m3_touring_24h: 'gt3',
   bmw_m4_gt3_2022: 'gt3',
+  bmw_m4_gt3_carbon_2022: 'gt3',
+  corvette: 'gt3',
+  corvette_c8r_gt3_tf_sport: 'gt3',
   porsche: 'gt3',
   porsche_992_gt3_r_2024: 'gt3',
 });

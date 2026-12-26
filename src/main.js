@@ -53,6 +53,7 @@ import {
 } from './career/AccountStorage.js';
 import { CloudSyncService } from './cloud/CloudSyncService.js';
 import { LapTelemetryRecorder } from './telemetry/LapTelemetryRecorder.js';
+import { LiveDeltaTracker } from './telemetry/LiveDeltaTracker.js';
 import { TelemetryAndCloudController } from './ui/TelemetryAndCloudController.js';
 import { RoomManager } from './network/RoomManager.js';
 import { preloadCategoryCarModels } from './cars/CarModel3D.js';
@@ -292,6 +293,11 @@ function initGame() {
         }
         worldState.applySnapshot(snapshot);
         lapRecorder?.sampleFromWorldState(worldState, roomManager.getLocalCarId());
+        liveDeltaTracker?.updatePlayerDelta(
+          worldState,
+          roomManager.getLocalCarId(),
+          hudOverlay?.getDeltaReferenceMode?.()
+        );
       }
     },
     onRemoteSkipVote: (carId, action) => {
@@ -351,14 +357,21 @@ function initGame() {
     },
   });
 
+  let liveDeltaTracker = null;
   const lapRecorder = new LapTelemetryRecorder({
     sampleEveryTicks: 3, // 20 Hz
     onLapRecorded: (lap) => {
       telemetryController?.updateSessionLapCountBadge();
       if (lap?.valid) {
+        liveDeltaTracker?.recordCompletedLap(lap);
         cloudSync.submitGlobalLapRecord(lap);
       }
     },
+  });
+  liveDeltaTracker = new LiveDeltaTracker({
+    cloudSync,
+    lapRecorder,
+    referenceMode: 'personal',
   });
 
   hudOverlay = new HudOverlay({
@@ -519,6 +532,12 @@ function initGame() {
       driverName: activeAcc?.name || config?.playerName || 'Pilota F1',
       driverCode: activeAcc?.code || 'PIL',
       username: st.username || activeAcc?.username || '',
+    });
+    const localPlayerCar = worldState.getCar(LOCAL_PLAYER_ID);
+    liveDeltaTracker.setReferenceMode(hudOverlay.getDeltaReferenceMode());
+    liveDeltaTracker.setSessionContext({
+      trackId: worldState.trackData?.id || activeTrack.id,
+      physicsClassId: localPlayerCar?.physicsClassId || 'f1_modern',
     });
     telemetryController?.updateSessionLapCountBadge();
   };
@@ -1440,6 +1459,11 @@ function initGame() {
 
       worldState.step(allInputs, dt, activePlayerId);
       lapRecorder.sampleFromWorldState(worldState, activePlayerId);
+      liveDeltaTracker.updatePlayerDelta(
+        worldState,
+        activePlayerId,
+        hudOverlay?.getDeltaReferenceMode?.()
+      );
 
       // Dopo il passaggio Qualifiche Q3 -> Griglia Gara, offre la scelta mescola per la gara in base al meteo
       if (
@@ -1580,6 +1604,7 @@ function initGame() {
   if (typeof window !== 'undefined') {
     window.__f1CloudSync = cloudSync;
     window.__f1LapRecorder = lapRecorder;
+    window.__f1LiveDeltaTracker = liveDeltaTracker;
     window.__f1TelemetryController = telemetryController;
   }
 

@@ -769,10 +769,20 @@ export class HudEditorOverlay {
             notifyChange();
           });
         } else if (od.type === 'select') {
-          const choices = od.choices.map((c) => [String(c), String(c).toUpperCase()]);
-          this._addSelectControl(od.label, choices, String(curVal), (v) => {
+          const choices = od.choices.map((c) =>
+            c && typeof c === 'object'
+              ? [String(c.value), String(c.label ?? c.value)]
+              : [String(c), String(c).toUpperCase()]
+          );
+          const firstRaw = od.choices[0];
+          const isNumericChoice =
+            typeof firstRaw === 'number' ||
+            (firstRaw && typeof firstRaw === 'object' && typeof firstRaw.value === 'number');
+          const resolvedVal =
+            curVal !== undefined && curVal !== null ? String(curVal) : choices[0]?.[0] ?? '';
+          this._addSelectControl(od.label, choices, resolvedVal, (v) => {
             const num = Number(v);
-            w.options[od.key] = Number.isFinite(num) && typeof od.choices[0] === 'number' ? num : v;
+            w.options[od.key] = Number.isFinite(num) && isNumericChoice ? num : v;
             notifyChange();
           });
         } else if (od.type === 'text') {

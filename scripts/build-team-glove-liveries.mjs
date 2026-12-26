@@ -751,6 +751,40 @@ const TEAM_DESIGNS = {
       return col;
     },
   },
+
+  corvette: {
+    base: hexToRgb('#f0c419'),        // Corvette Racing Accelerate Yellow
+    secondary: hexToRgb('#14171e'),   // Carbon Black TF Sport
+    accent1: hexToRgb('#d41b24'),     // Corvette Racing Red
+    accent2: hexToRgb('#f8fafc'),     // Crisp White
+    cuffBase: hexToRgb('#14171e'),
+    sleeveBase: hexToRgb('#181c24'),
+    sleeveAccent: hexToRgb('#f0c419'),
+    sleeveAccent2: hexToRgb('#d41b24'),
+    logoFile: 'corvette.svg',
+    logoCm: 3.4,
+    cockpitLogoCm: 2.6,
+    cuffLogoCm: 2.1,
+    logoTint: null,
+    cockpitLogoTint: null,
+    pattern(x, y, z, nx, ny, nz, p) {
+      let col = p.base;
+      const cuffZone = smoothstep(-0.156, -0.152, z);
+      col = mixRgb(col, p.cuffBase, cuffZone * 0.98);
+      // Bordo carbonio esterno lato mignolo + doppia fascia racing rossa/bianca al polsino
+      const ulnarEdge = smoothstep(0.030, 0.038, x) * smoothstep(-0.160, -0.172, z);
+      col = mixRgb(col, p.secondary, ulnarEdge * 0.92);
+      const rBand = crispBand(z, -0.150, 0.0036);
+      const wBand = crispBand(z, -0.143, 0.0022);
+      col = mixRgb(col, p.accent1, rBand * 0.98);
+      col = mixRgb(col, p.accent2, wBand * 0.92);
+      const thumbBlack = smoothstep(-0.044, -0.050, x) * crispBand(y, 0.004, 0.0052) * smoothstep(-0.205, -0.215, z) * (1 - smoothstep(-0.275, -0.285, z));
+      col = mixRgb(col, p.secondary, thumbBlack * 0.90);
+      const topTrim = smoothstep(-0.079, -0.076, z);
+      col = mixRgb(col, p.base, topTrim * 0.96);
+      return col;
+    },
+  },
 };
 
 function recolorSvgString(svgText, tintHex) {
@@ -912,10 +946,16 @@ async function main() {
   const cockpitHandLm = landmarks.cockpit_hand_crest;
   const cockpitCuffLm = landmarks.cockpit_cuff_crest;
   const manifestLiveries = {};
+  const existingManifest = fs.existsSync(MANIFEST_PATH) ? JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8')) : null;
+  if (existingManifest?.drivers?.f1_glove_liveries) {
+    Object.assign(manifestLiveries, existingManifest.drivers.f1_glove_liveries);
+  }
+  const onlySet = new Set(process.argv.slice(2).map((s) => String(s).trim().toLowerCase()).filter(Boolean));
 
-  console.log(`[Build Liveries] Generazione grafiche 2K guanti (SX + DX) e maniche per tutte le 11 scuderie...\n`);
+  console.log(`[Build Liveries] Generazione grafiche 2K guanti (SX + DX) e maniche (${onlySet.size ? [...onlySet].join(', ') : 'tutte le scuderie'})...\n`);
 
   for (const [teamId, design] of Object.entries(TEAM_DESIGNS)) {
+    if (onlySet.size > 0 && !onlySet.has(teamId.toLowerCase())) continue;
     const baseBuf = Buffer.alloc(gPixels * 3);
 
     for (let i = 0; i < gPixels; i++) {

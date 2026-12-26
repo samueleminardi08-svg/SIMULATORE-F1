@@ -320,13 +320,13 @@ export function interpolateSampleAtProgress(lap, progress01) {
       d: s.d[0],
       t: s.t[0],
       v: s.v[0],
-      th: s.th[0],
-      br: s.br[0],
-      st: s.st[0],
-      g: s.g[0],
-      rpm: s.rpm[0],
-      x: s.x[0],
-      z: s.z[0],
+      th: s.th?.[0] ?? 0,
+      br: s.br?.[0] ?? 0,
+      st: s.st?.[0] ?? 0,
+      g: s.g?.[0] ?? 0,
+      rpm: s.rpm?.[0] ?? 0,
+      x: s.x?.[0] ?? 0,
+      z: s.z?.[0] ?? 0,
     };
   }
   if (target >= s.d[len - 1]) {
@@ -335,13 +335,13 @@ export function interpolateSampleAtProgress(lap, progress01) {
       d: s.d[last],
       t: s.t[last],
       v: s.v[last],
-      th: s.th[last],
-      br: s.br[last],
-      st: s.st[last],
-      g: s.g[last],
-      rpm: s.rpm[last],
-      x: s.x[last],
-      z: s.z[last],
+      th: s.th?.[last] ?? 0,
+      br: s.br?.[last] ?? 0,
+      st: s.st?.[last] ?? 0,
+      g: s.g?.[last] ?? 0,
+      rpm: s.rpm?.[last] ?? 0,
+      x: s.x?.[last] ?? 0,
+      z: s.z?.[last] ?? 0,
     };
   }
 
@@ -366,13 +366,13 @@ export function interpolateSampleAtProgress(lap, progress01) {
     d: target,
     t: lerp(s.t[lo], s.t[hi]),
     v: lerp(s.v[lo], s.v[hi]),
-    th: lerp(s.th[lo], s.th[hi]),
-    br: lerp(s.br[lo], s.br[hi]),
-    st: lerp(s.st[lo], s.st[hi]),
-    g: alpha < 0.5 ? s.g[lo] : s.g[hi],
-    rpm: Math.round(lerp(s.rpm[lo], s.rpm[hi])),
-    x: lerp(s.x[lo], s.x[hi]),
-    z: lerp(s.z[lo], s.z[hi]),
+    th: s.th ? lerp(s.th[lo] ?? 0, s.th[hi] ?? 0) : 0,
+    br: s.br ? lerp(s.br[lo] ?? 0, s.br[hi] ?? 0) : 0,
+    st: s.st ? lerp(s.st[lo] ?? 0, s.st[hi] ?? 0) : 0,
+    g: s.g ? (alpha < 0.5 ? s.g[lo] ?? 0 : s.g[hi] ?? 0) : 0,
+    rpm: s.rpm ? Math.round(lerp(s.rpm[lo] ?? 0, s.rpm[hi] ?? 0)) : 0,
+    x: s.x ? lerp(s.x[lo] ?? 0, s.x[hi] ?? 0) : 0,
+    z: s.z ? lerp(s.z[lo] ?? 0, s.z[hi] ?? 0) : 0,
   };
 }
 

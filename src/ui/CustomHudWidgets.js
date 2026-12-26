@@ -67,6 +67,17 @@ export function buildLiveHudSnapshot(worldState, playerCar) {
 
   const t = playerCar.timing || {};
   const deltaSec = typeof t.liveDelta === 'number' && Number.isFinite(t.liveDelta) ? t.liveDelta : null;
+  const deltaSpeedKmh =
+    typeof t.liveDeltaSpeedKmh === 'number' && Number.isFinite(t.liveDeltaSpeedKmh)
+      ? t.liveDeltaSpeedKmh
+      : null;
+  const deltaTrend = t.liveDeltaTrend || 'none';
+  const deltaSource = t.liveDeltaSource || 'none';
+  const deltaStatus = t.liveDeltaStatus || 'waiting';
+  const deltaRefLapTime =
+    typeof t.liveDeltaRefLapTime === 'number' && Number.isFinite(t.liveDeltaRefLapTime)
+      ? t.liveDeltaRefLapTime
+      : null;
   const surfaceProps = SURFACE_PHYSICS[playerCar.surface || 'asphalt'] || SURFACE_PHYSICS.asphalt;
   const shortSurface = String(surfaceProps.label || 'ASFALTO').split(' ')[0].toUpperCase();
 
@@ -146,6 +157,11 @@ export function buildLiveHudSnapshot(worldState, playerCar) {
     lastLapTime: t.lastLapTime ?? null,
     bestLapTime: t.bestLapTime ?? null,
     deltaSec,
+    deltaSpeedKmh,
+    deltaTrend,
+    deltaSource,
+    deltaStatus,
+    deltaRefLapTime,
     sectors,
     microSectors,
     tireTempAvg,
@@ -212,6 +228,11 @@ export function buildMockHudSnapshot(timeSec = 0) {
     lastLapTime: 82.416,
     bestLapTime: 81.904,
     deltaSec: -0.342 + Math.sin(timeSec * 0.7) * 0.25,
+    deltaSpeedKmh: Math.round(wave * 11),
+    deltaTrend: wave > 0.2 ? 'gaining' : wave < -0.2 ? 'losing' : 'steady',
+    deltaSource: 'personal',
+    deltaStatus: 'active',
+    deltaRefLapTime: 81.904,
     sectors: [
       { time: 26.812, status: 'purple' },
       { time: 29.405, status: 'green' },
@@ -439,10 +460,16 @@ export class CustomHudWidgets {
       const cur = document.createElement('div');
       cur.className = 'chw-ld-cur';
       cur.textContent = '0:00.000';
+      const deltaWrap = document.createElement('div');
+      deltaWrap.className = 'chw-ld-delta-wrap';
       const delta = document.createElement('div');
       delta.className = 'chw-ld-delta';
-      delta.textContent = '+0.000';
-      top.append(cur, delta);
+      delta.textContent = 'N/D';
+      const trend = document.createElement('div');
+      trend.className = 'chw-ld-trend';
+      trend.textContent = '';
+      deltaWrap.append(delta, trend);
+      top.append(cur, deltaWrap);
       const barWrap = document.createElement('div');
       barWrap.className = 'chw-ld-bar-wrap';
       const barCenter = document.createElement('div');
@@ -457,6 +484,7 @@ export class CustomHudWidgets {
       sub.append(lastEl, bestEl);
       refs.cur = cur;
       refs.delta = delta;
+      refs.trend = trend;
       refs.barWrap = barWrap;
       refs.barFill = barFill;
       refs.last = lastEl;
@@ -736,21 +764,57 @@ export class CustomHudWidgets {
     } else if (entry.type === 'lap_delta') {
       this._setDisplay(r.cur, opts.showCurrent !== false ? '' : 'none');
       this._setText(r.cur, formatLapTime(s.currentLapTime));
-      const dStr = s.deltaSec !== null ? formatDeltaTime(s.deltaSec) : '+0.000';
+      const hasDelta = s.deltaSec !== null && Number.isFinite(s.deltaSec);
+      const dStr = hasDelta ? formatDeltaTime(s.deltaSec) : 'N/D';
       this._setText(r.delta, dStr);
       const ahead = (s.deltaSec ?? 0) <= 0;
-      r.delta.style.color = s.deltaSec === null ? '#cbd5e1' : ahead ? '#4ade80' : '#f87171';
+      r.delta.style.color = !hasDelta ? '#94a3b8' : ahead ? '#4ade80' : '#f87171';
+
+      const showTrend = opts.showSpeedTrend !== false && hasDelta && s.deltaSpeedKmh !== null;
+      this._setDisplay(r.trend, showTrend ? '' : 'none');
+      if (showTrend) {
+        const dv = Math.round(s.deltaSpeedKmh);
+        const arrow = s.deltaTrend === 'gaining' ? '▲' : s.deltaTrend === 'losing' ? '▼' : '•';
+        const sign = dv > 0 ? '+' : '';
+        this._setText(r.trend, `${arrow} ${sign}${dv} km/h`);
+        r.trend.style.color =
+          s.deltaTrend === 'gaining'
+            ? '#4ade80'
+            : s.deltaTrend === 'losing'
+              ? '#f87171'
+              : '#94a3b8';
+      }
+
       this._setDisplay(r.barWrap, opts.showDeltaBar !== false ? 'block' : 'none');
       if (opts.showDeltaBar !== false) {
-        const mag = clamp(Math.abs(s.deltaSec || 0) / 1.5, 0, 1) * 50;
-        r.barFill.style.width = `${mag.toFixed(1)}%`;
-        r.barFill.style.left = ahead ? `${(50 - mag).toFixed(1)}%` : '50%';
-        r.barFill.style.background = ahead ? '#22c55e' : '#ef4444';
+        if (!hasDelta) {
+          r.barFill.style.width = '0%';
+          r.barFill.style.left = '50%';
+        } else {
+          const mag = clamp(Math.abs(s.deltaSec) / 1.5, 0, 1) * 50;
+          r.barFill.style.width = `${mag.toFixed(1)}%`;
+          r.barFill.style.left = ahead ? `${(50 - mag).toFixed(1)}%` : '50%';
+          r.barFill.style.background =
+            s.deltaTrend === 'gaining'
+              ? '#22c55e'
+              : s.deltaTrend === 'losing'
+                ? '#ef4444'
+                : ahead
+                  ? '#22c55e'
+                  : '#ef4444';
+        }
       }
       this._setDisplay(r.last, opts.showLast !== false ? '' : 'none');
       this._setDisplay(r.best, opts.showBest !== false ? '' : 'none');
       this._setText(r.last, `ULT ${s.lastLapTime ? formatLapTime(s.lastLapTime) : '--:--.---'}`);
-      this._setText(r.best, `BEST ${s.bestLapTime ? formatLapTime(s.bestLapTime) : '--:--.---'}`);
+      const bestToShow = s.deltaRefLapTime ?? s.bestLapTime;
+      const refTag =
+        s.deltaSource === 'global'
+          ? 'WR'
+          : s.deltaSource === 'personal'
+            ? 'PB'
+            : 'BEST';
+      this._setText(r.best, `${refTag} ${bestToShow ? formatLapTime(bestToShow) : '--:--.---'}`);
     } else if (entry.type === 'sectors_strip') {
       const ms = s.microSectors;
       const showMs = opts.showMicroSectors !== false && Boolean(ms);

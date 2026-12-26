@@ -13,10 +13,32 @@
 
 import { formatDeltaTime, formatLapTime, formatSectorTime } from '../race/TimingSystem.js';
 import { getTrackById } from '../tracks/calendar2026/index.js';
+import { createTrackSurface } from '../tracks/TrackSurface.js';
+import { getTrackBiomeConfig } from '../tracks/TrackBiomes.js';
+import { computeBrakingBoardsLayout } from '../tracks/TrackProps3D.js';
 import {
   getMicroSectorIndex,
   getTrackMicroSectorLayout,
 } from '../race/MicroSectors.js';
+
+// Palette cordoli FIA allineata 1:1 con TrackBuilder.js (zero dipendenza da Three.js)
+const MINIMAP_KERB_PALETTES = Object.freeze({
+  italian: ['#1a7440', '#dde1e6', '#b52831'],
+  australian: ['#186f3e', '#d6b329', '#dde1e6'],
+  chinese: ['#bc2b1d', '#d9be2b', '#dde1e6'],
+  japanese: ['#bd1e1c', '#dfe3e8'],
+  bahrain: ['#b21d2b', '#dfe3e8'],
+  saudi: ['#19613a', '#dfe3e8'],
+  miami: ['#1f84ad', '#c84b86', '#dfe3e8'],
+  le_mans_aco: ['#1b4f9c', '#e5b818'],
+  laguna_michelin: ['#1d5fa7', '#e5b818'],
+  sebring_endurance: ['#b92b27', '#d8dce2', '#1d4ed8', '#d8dce2'],
+  bathurst_concrete: ['#c41e2a', '#e4e7ec'],
+  nordschleife_historic: ['#b62b26', '#d6dae0'],
+  standard: ['#ba1c2c', '#dde1e6'],
+});
+const MINIMAP_KERB_ZOOM_THRESHOLD = 2.4;
+const MINIMAP_MAX_ZOOM = 25.0;
 import {
   computeDeltaSeries,
   computeLapSummaryStats,
@@ -96,9 +118,29 @@ export class TelemetryChartView {
     this.zoomStart = 0;
     this.zoomEnd = 1;
     this.minimapZoom = 1.0;
+    this.minimapPanX = 0;
+    this.minimapPanZ = 0;
+    this.minimapUserPanned = false;
+    this._minimapScale = 1;
+    this._minimapFocusX = 0;
+    this._minimapFocusZ = 0;
+    this._mmDragging = false;
+    this._mmDragStartX = 0;
+    this._mmDragStartY = 0;
+    this._mmDragLastX = 0;
+    this._mmDragLastY = 0;
+    this._mmDragMoved = false;
+    this._trackSurfaceCache = new Map();
+    this._brakingBoardsCache = new Map();
     this.hoverProgress = null; // 0..1 or null
+    this.lockedProgress = null; // 0..1 pinned by clicking chart
+    this._dragMode = null; // 'pan' | 'zoom' | null
+    this._dragStartClientX = null;
     this._dragStartX = null;
     this._dragCurrentX = null;
+    this._dragStartZoom0 = 0;
+    this._dragStartZoom1 = 1;
+    this._dragMoved = false;
     this._plotRect = { left: 54, right: 16, top: 8, bottom: 24, width: 400 };
     this._deltaCache = new Map();
     this._resizeObserver = null;
@@ -145,7 +187,7 @@ export class TelemetryChartView {
           <button type="button" class="f1-tel-mini-btn" data-tel-zoom="s1">S1</button>
           <button type="button" class="f1-tel-mini-btn" data-tel-zoom="s2">S2</button>
           <button type="button" class="f1-tel-mini-btn" data-tel-zoom="s3">S3</button>
-          <span class="f1-tel-zoom-hint">Rotellina o trascina sul grafico per zoomare</span>
+          <span class="f1-tel-zoom-hint">Rotellina: zoom • Click: blocca punto • Trascina: pan (Shift: area zoom)</span>
         </div>
         <div class="f1-tel-legend-strip" data-tel-legend></div>
       </div>
@@ -172,12 +214,16 @@ export class TelemetryChartView {
               <button type="button" class="f1-tel-mm-btn" data-tel-mm-zoom="in" title="Zoom + minimappa">+</button>
               <button type="button" class="f1-tel-mm-btn" data-tel-mm-zoom="reset" title="Reset zoom minimappa">↺</button>
             </div>
-            <canvas class="f1-tel-minimap-canvas" width="240" height="190"></canvas>
+            <canvas class="f1-tel-minimap-canvas" width="320" height="270"></canvas>
+            <div class="f1-tel-mm-hint" data-tel-mm-hint>Click traiettoria: blocca • Trascina: pan • Rotellina: zoom</div>
           </div>
           <div class="f1-tel-readout-card">
             <div class="f1-tel-side-head">
               <span>VALORI AL CURSORE</span>
-              <span data-tel-cursor-sector class="f1-tel-cursor-sec">S1</span>
+              <span class="f1-tel-side-head-right">
+                <button type="button" class="f1-tel-lock-btn" data-tel-unlock title="Sblocca punto fissato sul grafico" style="display:none;">🔒 Sblocca</button>
+                <span data-tel-cursor-sector class="f1-tel-cursor-sec">S1</span>
+              </span>
             </div>
             <div class="f1-tel-readout-list" data-tel-readout></div>
           </div>
@@ -197,6 +243,7 @@ export class TelemetryChartView {
     this.legendEl = this.container.querySelector('[data-tel-legend]');
     this.cursorDistEl = this.container.querySelector('[data-tel-cursor-dist]');
     this.cursorSectorEl = this.container.querySelector('[data-tel-cursor-sector]');
+    this.unlockBtnEl = this.container.querySelector('[data-tel-unlock]');
     this.readoutEl = this.container.querySelector('[data-tel-readout]');
     this.statsWrapEl = this.container.querySelector('[data-tel-stats-wrap]');
   }
@@ -248,22 +295,35 @@ export class TelemetryChartView {
         return;
       }
 
+      const unlockBtn = target.closest('[data-tel-unlock]');
+      if (unlockBtn) {
+        this.lockedProgress = null;
+        this.render();
+        return;
+      }
+
       const mmZoomBtn = target.closest('[data-tel-mm-zoom]');
       if (mmZoomBtn) {
         const act = mmZoomBtn.getAttribute('data-tel-mm-zoom');
         if (act === 'in') {
-          this.minimapZoom = clamp(Math.round(this.minimapZoom * 1.4 * 10) / 10, 1.0, 8.0);
+          this.minimapZoom = clamp(Math.round(this.minimapZoom * 1.45 * 10) / 10, 1.0, MINIMAP_MAX_ZOOM);
         } else if (act === 'out') {
-          this.minimapZoom = clamp(Math.round((this.minimapZoom / 1.4) * 10) / 10, 1.0, 8.0);
+          this.minimapZoom = clamp(Math.round((this.minimapZoom / 1.45) * 10) / 10, 1.0, MINIMAP_MAX_ZOOM);
+          if (this.minimapZoom <= 1.01) {
+            this.minimapPanX = 0;
+            this.minimapPanZ = 0;
+            this.minimapUserPanned = false;
+          }
         } else {
           this.minimapZoom = 1.0;
+          this.minimapPanX = 0;
+          this.minimapPanZ = 0;
+          this.minimapUserPanned = false;
         }
         if (this.minimapZoomValEl) {
           this.minimapZoomValEl.textContent = `${this.minimapZoom.toFixed(1)}×`;
         }
-        this._renderMinimapAndReadout(
-          this.hoverProgress !== null ? this.hoverProgress : (this.zoomStart + this.zoomEnd) * 0.5
-        );
+        this._renderMinimapAndReadout(this._getActiveCursorProgress());
         return;
       }
 
@@ -291,42 +351,125 @@ export class TelemetryChartView {
         return this.zoomStart + frac * (this.zoomEnd - this.zoomStart);
       };
 
+      const updateMainCursor = (e = null) => {
+        if (!this.mainCanvas) return;
+        const isZoomed = this.zoomEnd - this.zoomStart < 0.999;
+        if (this._dragMode === 'pan') {
+          this.mainCanvas.style.cursor = 'grabbing';
+        } else if (this._dragMode === 'zoom' || e?.shiftKey || !isZoomed) {
+          this.mainCanvas.style.cursor = 'crosshair';
+        } else {
+          this.mainCanvas.style.cursor = 'grab';
+        }
+      };
+
       this.mainCanvas.addEventListener('mousemove', (e) => {
         if (this.getVisibleEntries().length === 0) return;
         const rect = this.mainCanvas.getBoundingClientRect();
         const x = e.clientX - rect.left;
+        if (this._dragMode !== null && this._dragStartClientX !== null) {
+          if (Math.abs(e.clientX - this._dragStartClientX) >= 5) {
+            this._dragMoved = true;
+          }
+        }
+        if (this._dragMode === 'pan' && this._dragStartX !== null) {
+          const span = this._dragStartZoom1 - this._dragStartZoom0;
+          const dxPx = x - this._dragStartX;
+          const deltaP = -(dxPx / Math.max(1, this._plotRect.width)) * span;
+          let nextStart = this._dragStartZoom0 + deltaP;
+          let nextEnd = nextStart + span;
+          if (nextStart < 0) {
+            nextEnd -= nextStart;
+            nextStart = 0;
+          }
+          if (nextEnd > 1) {
+            nextStart -= nextEnd - 1;
+            nextEnd = 1;
+          }
+          this.zoomStart = clamp(nextStart, 0, 1);
+          this.zoomEnd = clamp(nextEnd, 0, 1);
+          this._syncControlStates();
+          this.hoverProgress = clientXToProgress(e.clientX);
+          updateMainCursor(e);
+          this.render();
+          return;
+        }
         this.hoverProgress = clientXToProgress(e.clientX);
-        if (this._dragStartX !== null) {
+        if (this._dragMode === 'zoom' && this._dragStartX !== null) {
           this._dragCurrentX = clamp(x, this._plotRect.left, this._plotRect.left + this._plotRect.width);
         }
+        updateMainCursor(e);
         this.render();
       });
 
       this.mainCanvas.addEventListener('mouseleave', () => {
-        if (this._dragStartX !== null) {
+        if (this._dragMode === 'zoom') {
           this._dragStartX = null;
           this._dragCurrentX = null;
+          this._dragMode = null;
         }
         this.hoverProgress = null;
         this.render();
       });
 
       this.mainCanvas.addEventListener('mousedown', (e) => {
-        if (e.button !== 0 || this.getVisibleEntries().length === 0) return;
+        if (this.getVisibleEntries().length === 0) return;
+        const isMiddle = e.button === 1;
+        const isLeft = e.button === 0;
+        if (!isLeft && !isMiddle) return;
+        if (isMiddle) e.preventDefault();
         const rect = this.mainCanvas.getBoundingClientRect();
         const x = clamp(e.clientX - rect.left, this._plotRect.left, this._plotRect.left + this._plotRect.width);
+        const isZoomed = this.zoomEnd - this.zoomStart < 0.999;
+        // Left-drag su grafico zoommato = pan orizzontale; middle-drag = sempre pan; Shift+drag o a zoom intero = area zoom
+        const usePan = isMiddle || (isLeft && isZoomed && !e.shiftKey);
+        this._dragMode = usePan ? 'pan' : 'zoom';
+        this._dragStartClientX = e.clientX;
         this._dragStartX = x;
         this._dragCurrentX = x;
+        this._dragStartZoom0 = this.zoomStart;
+        this._dragStartZoom1 = this.zoomEnd;
+        this._dragMoved = false;
+        updateMainCursor(e);
       });
 
-      window.addEventListener('mouseup', () => {
-        if (this._dragStartX === null || this._dragCurrentX === null) return;
-        const x0 = Math.min(this._dragStartX, this._dragCurrentX);
-        const x1 = Math.max(this._dragStartX, this._dragCurrentX);
+      window.addEventListener('mouseup', (e) => {
+        if (this._dragMode === null) return;
+        const mode = this._dragMode;
+        const wasClick = !this._dragMoved && e?.button === 0 && !e?.shiftKey;
+        const clickX = this._dragStartX;
+        const x0 = this._dragStartX !== null && this._dragCurrentX !== null
+          ? Math.min(this._dragStartX, this._dragCurrentX)
+          : 0;
+        const x1 = this._dragStartX !== null && this._dragCurrentX !== null
+          ? Math.max(this._dragStartX, this._dragCurrentX)
+          : 0;
+        this._dragMode = null;
+        this._dragStartClientX = null;
         this._dragStartX = null;
         this._dragCurrentX = null;
+        this._dragMoved = false;
+        updateMainCursor();
 
-        if (x1 - x0 >= 18) {
+        if (wasClick && clickX !== null) {
+          const span = this.zoomEnd - this.zoomStart;
+          const clickedP = clamp(
+            this.zoomStart + ((clickX - this._plotRect.left) / Math.max(1, this._plotRect.width)) * span,
+            0,
+            1
+          );
+          // Se riclicchi esattamente sullo stesso punto bloccato, lo sblocchi
+          if (this.lockedProgress !== null && Math.abs(clickedP - this.lockedProgress) < Math.max(0.004, span * 0.012)) {
+            this.lockedProgress = null;
+          } else {
+            this.lockedProgress = clickedP;
+            this.minimapUserPanned = false;
+          }
+          this.render();
+          return;
+        }
+
+        if (mode === 'zoom' && x1 - x0 >= 18) {
           const span = this.zoomEnd - this.zoomStart;
           const nextStart =
             this.zoomStart + ((x0 - this._plotRect.left) / Math.max(1, this._plotRect.width)) * span;
@@ -343,10 +486,28 @@ export class TelemetryChartView {
         (e) => {
           if (this.getVisibleEntries().length === 0) return;
           e.preventDefault();
-          const anchor = clientXToProgress(e.clientX);
           const span = this.zoomEnd - this.zoomStart;
+          // Pan orizzontale con scroll laterale (trackpad) o Shift + rotellina
+          if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || (e.shiftKey && Math.abs(e.deltaY) > 0)) {
+            if (span >= 0.999) return;
+            const rawDelta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+            const shiftP = (rawDelta / Math.max(200, this._plotRect.width)) * span * 0.9;
+            let nextStart = this.zoomStart + shiftP;
+            let nextEnd = nextStart + span;
+            if (nextStart < 0) {
+              nextEnd -= nextStart;
+              nextStart = 0;
+            }
+            if (nextEnd > 1) {
+              nextStart -= nextEnd - 1;
+              nextEnd = 1;
+            }
+            this.setZoomRange(clamp(nextStart, 0, 1), clamp(nextEnd, 0, 1));
+            return;
+          }
+          const anchor = clientXToProgress(e.clientX);
           const factor = e.deltaY > 0 ? 1.25 : 0.78;
-          const nextSpan = clamp(span * factor, 0.03, 1.0);
+          const nextSpan = clamp(span * factor, 0.02, 1.0);
           const relAnchor = (anchor - this.zoomStart) / Math.max(1e-6, span);
           let nextStart = anchor - relAnchor * nextSpan;
           let nextEnd = nextStart + nextSpan;
@@ -365,18 +526,76 @@ export class TelemetryChartView {
     }
 
     if (this.minimapCanvas) {
+      this.minimapCanvas.style.cursor = 'grab';
+      this.minimapCanvas.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 && e.button !== 1) return;
+        e.preventDefault();
+        this._mmDragging = true;
+        this._mmDragStartX = e.clientX;
+        this._mmDragStartY = e.clientY;
+        this._mmDragLastX = e.clientX;
+        this._mmDragLastY = e.clientY;
+        this._mmDragMoved = false;
+        this.minimapCanvas.style.cursor = 'grabbing';
+      });
+      this.minimapCanvas.addEventListener('mousemove', (e) => {
+        if (this._mmDragging) return;
+        const hit = this._findClosestProgressAtMinimapPoint(e.clientX, e.clientY);
+        this.minimapCanvas.style.cursor = hit !== null ? 'crosshair' : 'grab';
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!this._mmDragging) return;
+        if (!this._mmDragMoved) {
+          if (Math.hypot(e.clientX - this._mmDragStartX, e.clientY - this._mmDragStartY) < 5) {
+            return;
+          }
+          this._mmDragMoved = true;
+          this._mmDragLastX = e.clientX;
+          this._mmDragLastY = e.clientY;
+          return;
+        }
+        const rect = this.minimapCanvas.getBoundingClientRect();
+        const scaleX = this.minimapCanvas.width / Math.max(1, rect.width);
+        const scaleY = this.minimapCanvas.height / Math.max(1, rect.height);
+        const dx = (e.clientX - this._mmDragLastX) * scaleX;
+        const dy = (e.clientY - this._mmDragLastY) * scaleY;
+        this._mmDragLastX = e.clientX;
+        this._mmDragLastY = e.clientY;
+        if (this._minimapScale > 1e-6) {
+          this.minimapPanX -= dx / this._minimapScale;
+          this.minimapPanZ -= dy / this._minimapScale;
+          this.minimapUserPanned = true;
+          this._renderMinimapAndReadout(this._getActiveCursorProgress());
+        }
+      });
+      window.addEventListener('mouseup', (e) => {
+        if (!this._mmDragging) return;
+        const wasClick = !this._mmDragMoved && e?.button === 0;
+        this._mmDragging = false;
+        this._mmDragMoved = false;
+        if (wasClick) {
+          this._tryLockPointFromMinimapClick(e.clientX, e.clientY);
+        }
+        if (this.minimapCanvas) {
+          const hit = wasClick ? this._findClosestProgressAtMinimapPoint(e.clientX, e.clientY) : null;
+          this.minimapCanvas.style.cursor = hit !== null ? 'crosshair' : 'grab';
+        }
+      });
       this.minimapCanvas.addEventListener(
         'wheel',
         (e) => {
           e.preventDefault();
           const factor = e.deltaY < 0 ? 1.25 : 0.8;
-          this.minimapZoom = clamp(Math.round(this.minimapZoom * factor * 10) / 10, 1.0, 8.0);
+          this.minimapZoom = clamp(Math.round(this.minimapZoom * factor * 10) / 10, 1.0, MINIMAP_MAX_ZOOM);
+          if (this.minimapZoom <= 1.01) {
+            this.minimapPanX = 0;
+            this.minimapPanZ = 0;
+            this.minimapUserPanned = false;
+          }
           if (this.minimapZoomValEl) {
             this.minimapZoomValEl.textContent = `${this.minimapZoom.toFixed(1)}×`;
           }
-          this._renderMinimapAndReadout(
-            this.hoverProgress !== null ? this.hoverProgress : (this.zoomStart + this.zoomEnd) * 0.5
-          );
+          this._renderMinimapAndReadout(this._getActiveCursorProgress());
         },
         { passive: false }
       );
@@ -439,9 +658,99 @@ export class TelemetryChartView {
     if (options.resetZoom !== false) {
       this.zoomStart = 0;
       this.zoomEnd = 1;
+      this.minimapPanX = 0;
+      this.minimapPanZ = 0;
+      this.minimapUserPanned = false;
     }
     this.hoverProgress = null;
+    this.lockedProgress = null;
     this._syncControlStates();
+    this.render();
+  }
+
+  _getActiveCursorProgress() {
+    if (this.lockedProgress !== null) return this.lockedProgress;
+    if (this.hoverProgress !== null) return clamp(this.hoverProgress, this.zoomStart, this.zoomEnd);
+    return (this.zoomStart + this.zoomEnd) * 0.5;
+  }
+
+  _findClosestProgressAtMinimapPoint(clientX, clientY) {
+    if (!this.minimapCanvas || this._minimapScale <= 1e-6) return null;
+    const visible = this.getVisibleEntries();
+    if (visible.length === 0) return null;
+
+    const rect = this.minimapCanvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const scaleX = this.minimapCanvas.width / rect.width;
+    const scaleY = this.minimapCanvas.height / rect.height;
+    const cx = (clientX - rect.left) * scaleX;
+    const cy = (clientY - rect.top) * scaleY;
+    const w = this.minimapCanvas.width;
+    const h = this.minimapCanvas.height;
+
+    const wx = this._minimapFocusX + (cx - w * 0.5) / this._minimapScale;
+    const wz = this._minimapFocusZ + (cy - h * 0.5) / this._minimapScale;
+
+    let bestDistSq = Infinity;
+    let bestProgress = null;
+
+    for (const entry of visible) {
+      const s = entry.lap?.samples;
+      if (!s || !s.x || !s.z || !s.d || s.d.length < 2) continue;
+      for (let i = 0; i < s.d.length - 1; i++) {
+        const ax = s.x[i];
+        const az = s.z[i];
+        const bx = s.x[i + 1];
+        const bz = s.z[i + 1];
+        if ((ax === 0 && az === 0) || (bx === 0 && bz === 0)) continue;
+        const dx = bx - ax;
+        const dz = bz - az;
+        const lenSq = dx * dx + dz * dz;
+        if (lenSq < 1e-6) continue;
+        const t = clamp(((wx - ax) * dx + (wz - az) * dz) / lenSq, 0, 1);
+        const px = ax + t * dx;
+        const pz = az + t * dz;
+        const distSq = (wx - px) * (wx - px) + (wz - pz) * (wz - pz);
+        if (distSq < bestDistSq) {
+          bestDistSq = distSq;
+          bestProgress = s.d[i] + t * (s.d[i + 1] - s.d[i]);
+        }
+      }
+    }
+
+    if (bestProgress === null) return null;
+    const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    const distPx = Math.sqrt(bestDistSq) * this._minimapScale;
+    if (distPx > 20 * dpr) return null;
+    return clamp(bestProgress, 0, 1);
+  }
+
+  _tryLockPointFromMinimapClick(clientX, clientY) {
+    const clickedP = this._findClosestProgressAtMinimapPoint(clientX, clientY);
+    if (clickedP === null) return;
+
+    if (this.lockedProgress !== null && Math.abs(clickedP - this.lockedProgress) < 0.002) {
+      this.lockedProgress = null;
+    } else {
+      this.lockedProgress = clickedP;
+      // Se il punto bloccato è fuori dalla finestra zoom corrente del grafico, scorri il grafico per mostrarlo
+      const span = this.zoomEnd - this.zoomStart;
+      if (span < 0.999 && (clickedP < this.zoomStart || clickedP > this.zoomEnd)) {
+        let nextStart = clickedP - span * 0.5;
+        let nextEnd = nextStart + span;
+        if (nextStart < 0) {
+          nextEnd -= nextStart;
+          nextStart = 0;
+        }
+        if (nextEnd > 1) {
+          nextStart -= nextEnd - 1;
+          nextEnd = 1;
+        }
+        this.zoomStart = clamp(nextStart, 0, 1);
+        this.zoomEnd = clamp(nextEnd, 0, 1);
+        this._syncControlStates();
+      }
+    }
     this.render();
   }
 
@@ -1097,7 +1406,7 @@ export class TelemetryChartView {
     }
 
     // Drag-to-zoom selection highlight
-    if (this._dragStartX !== null && this._dragCurrentX !== null) {
+    if (this._dragMode === 'zoom' && this._dragStartX !== null && this._dragCurrentX !== null) {
       const rx = Math.min(this._dragStartX, this._dragCurrentX);
       const rw = Math.abs(this._dragCurrentX - this._dragStartX);
       ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
@@ -1107,13 +1416,36 @@ export class TelemetryChartView {
       ctx.strokeRect(rx + 0.5, padT + 0.5, rw, plotH - 1);
     }
 
-    // Hover vertical crosshair
-    const activeCursorP =
-      this.hoverProgress !== null ? clamp(this.hoverProgress, z0, z1) : (z0 + z1) * 0.5;
-    if (this.hoverProgress !== null) {
-      const cx = pToX(activeCursorP);
+    // Locked point pin line (amber solid line persists while navigating minimap or hovering elsewhere)
+    if (this.lockedProgress !== null && this.lockedProgress >= z0 && this.lockedProgress <= z1) {
+      const lx = pToX(this.lockedProgress);
       ctx.save();
-      ctx.strokeStyle = 'rgba(248, 250, 252, 0.72)';
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(lx, padT);
+      ctx.lineTo(lx, padT + plotH);
+      ctx.stroke();
+      // Small pin diamond at the top edge
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.moveTo(lx, padT - 1);
+      ctx.lineTo(lx + 5, padT + 5);
+      ctx.lineTo(lx, padT + 11);
+      ctx.lineTo(lx - 5, padT + 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Hover vertical crosshair
+    const activeCursorP = this._getActiveCursorProgress();
+    if (this.hoverProgress !== null) {
+      const cx = pToX(clamp(this.hoverProgress, z0, z1));
+      ctx.save();
+      ctx.strokeStyle = this.lockedProgress !== null
+        ? 'rgba(248, 250, 252, 0.35)'
+        : 'rgba(248, 250, 252, 0.72)';
       ctx.lineWidth = 1.2;
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
@@ -1130,6 +1462,10 @@ export class TelemetryChartView {
   _renderMinimapAndReadout(cursorProgress) {
     const visible = this.getVisibleEntries();
     const refEntry = this._getReferenceEntry();
+
+    if (this.unlockBtnEl) {
+      this.unlockBtnEl.style.display = this.lockedProgress !== null ? 'inline-flex' : 'none';
+    }
 
     // 1. Aggiorna pannello lettura live al cursore
     if (this.readoutEl) {
@@ -1185,8 +1521,18 @@ export class TelemetryChartView {
       }
     }
 
-    // 2. Disegna Minimappa Circuito sincronizzata
+    // 2. Disegna Minimappa Circuito sincronizzata (con pan, zoom profondo e cordoli realistici)
     if (!this.minimapCanvas || !this.minimapCtx) return;
+    const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    const mmRectW = Math.max(220, Math.floor(this.minimapCanvas.clientWidth || 320));
+    const mmRectH = Math.max(220, Math.round(mmRectW * 0.84));
+    const mmBufW = Math.floor(mmRectW * dpr);
+    const mmBufH = Math.floor(mmRectH * dpr);
+    if (this.minimapCanvas.width !== mmBufW || this.minimapCanvas.height !== mmBufH) {
+      this.minimapCanvas.width = mmBufW;
+      this.minimapCanvas.height = mmBufH;
+    }
+
     const ctx = this.minimapCtx;
     const w = this.minimapCanvas.width;
     const h = this.minimapCanvas.height;
@@ -1196,10 +1542,38 @@ export class TelemetryChartView {
 
     if (visible.length === 0 || !refEntry) return;
 
-    // Raccoglie punti pista: preferisce controlPoints ufficiali del tracciato, fallback su campioni (x,z)
-    const trackDef = getTrackById(refEntry.lap.trackId);
+    // Recupera superficie pista reale (cache per trackId) per larghezza asfalto e cordoli 1:1
+    const trackId = refEntry.lap.trackId;
+    const trackDef = getTrackById(trackId);
+    let trackSurface = null;
+    let brakingBoards = [];
+    if (trackDef) {
+      if (this._trackSurfaceCache.has(trackId)) {
+        trackSurface = this._trackSurfaceCache.get(trackId);
+        brakingBoards = this._brakingBoardsCache.get(trackId) || [];
+      } else {
+        try {
+          trackSurface = createTrackSurface(trackDef, 1800);
+          brakingBoards = computeBrakingBoardsLayout(
+            trackSurface,
+            getTrackBiomeConfig(trackDef)
+          );
+        } catch {
+          trackSurface = null;
+          brakingBoards = [];
+        }
+        this._trackSurfaceCache.set(trackId, trackSurface);
+        this._brakingBoardsCache.set(trackId, brakingBoards);
+      }
+    }
+
     let outlinePts = [];
-    if (Array.isArray(trackDef?.controlPoints) && trackDef.controlPoints.length >= 4) {
+    if (trackSurface?.samples?.length >= 4) {
+      const step = Math.max(1, Math.floor(trackSurface.samples.length / 450));
+      for (let i = 0; i < trackSurface.samples.length; i += step) {
+        outlinePts.push({ x: trackSurface.samples[i].x, z: trackSurface.samples[i].z });
+      }
+    } else if (Array.isArray(trackDef?.controlPoints) && trackDef.controlPoints.length >= 4) {
       outlinePts = trackDef.controlPoints.map((pt) => ({
         x: Array.isArray(pt) ? pt[0] : pt.x,
         z: Array.isArray(pt) ? (pt.length >= 3 ? pt[2] : pt[1]) : pt.z,
@@ -1233,11 +1607,13 @@ export class TelemetryChartView {
 
     if (!Number.isFinite(minX) || maxX - minX < 1 || maxZ - minZ < 1) return;
 
-    const pad = 18;
+    const pad = 18 * dpr;
     const baseScale = Math.min((w - pad * 2) / (maxX - minX), (h - pad * 2) / (maxZ - minZ));
-    const zoom = clamp(this.minimapZoom || 1.0, 1.0, 8.0);
+    const zoom = clamp(this.minimapZoom || 1.0, 1.0, MINIMAP_MAX_ZOOM);
     const scale = baseScale * zoom;
-    // When zoomed in, smoothly center the minimap around the active cursor position
+    this._minimapScale = scale;
+
+    // Centro auto-focus sul cursore solo se l'utente non ha già spostato la mappa con il pan
     let focusX = (minX + maxX) * 0.5;
     let focusZ = (minZ + maxZ) * 0.5;
     if (zoom > 1.02 && cursorProgress !== null) {
@@ -1247,10 +1623,23 @@ export class TelemetryChartView {
         focusZ = refCursor.z;
       }
     }
+    if (this.minimapUserPanned) {
+      focusX = (minX + maxX) * 0.5 + this.minimapPanX;
+      focusZ = (minZ + maxZ) * 0.5 + this.minimapPanZ;
+    } else {
+      // Mantiene sincronizzati gli offset così il primo drag parte senza salti
+      this.minimapPanX = focusX - (minX + maxX) * 0.5;
+      this.minimapPanZ = focusZ - (minZ + maxZ) * 0.5;
+    }
+
     const toCanvas = (x, z) => ({
       cx: w * 0.5 + (x - focusX) * scale,
       cy: h * 0.5 + (z - focusZ) * scale,
     });
+    this._minimapFocusX = focusX;
+    this._minimapFocusZ = focusZ;
+
+    const showRealisticTrack = Boolean(trackSurface?.samples?.length >= 4 && zoom >= MINIMAP_KERB_ZOOM_THRESHOLD);
 
     // Clip to minimap canvas bounds
     ctx.save();
@@ -1258,11 +1647,86 @@ export class TelemetryChartView {
     ctx.rect(0, 0, w, h);
     ctx.clip();
 
-    // Tracciato base
-    if (outlinePts.length >= 3) {
+    if (showRealisticTrack) {
+      const samples = trackSurface.samples;
+      const n = samples.length;
+      const kerbW = trackSurface.kerbWidth ?? 1.4;
+      const kerbPalette =
+        MINIMAP_KERB_PALETTES[trackDef?.kerbStyle] || MINIMAP_KERB_PALETTES.standard;
+      const viewPad = 60;
+      const isVisibleSample = (s) => {
+        const pt = toCanvas(s.x, s.z);
+        return pt.cx >= -viewPad && pt.cx <= w + viewPad && pt.cy >= -viewPad && pt.cy <= h + viewPad;
+      };
+
+      // 1) Asfalto reale (larghezza 1:1 in metri) + linee bianche bordo pista
+      for (let i = 0; i < n; i++) {
+        const a = samples[i];
+        const b = samples[(i + 1) % n];
+        if (!isVisibleSample(a) && !isVisibleSample(b)) continue;
+
+        const hwA = a.halfWidth ?? trackSurface.halfTrackWidth ?? 7.0;
+        const hwB = b.halfWidth ?? trackSurface.halfTrackWidth ?? 7.0;
+        const al = toCanvas(a.x + a.nx * hwA, a.z + a.nz * hwA);
+        const ar = toCanvas(a.x - a.nx * hwA, a.z - a.nz * hwA);
+        const bl = toCanvas(b.x + b.nx * hwB, b.z + b.nz * hwB);
+        const br = toCanvas(b.x - b.nx * hwB, b.z - b.nz * hwB);
+
+        // Nastro asfalto
+        ctx.fillStyle = '#1e2430';
+        ctx.beginPath();
+        ctx.moveTo(al.cx, al.cy);
+        ctx.lineTo(bl.cx, bl.cy);
+        ctx.lineTo(br.cx, br.cy);
+        ctx.lineTo(ar.cx, ar.cy);
+        ctx.closePath();
+        ctx.fill();
+
+        // Linee bianche track-limits (sempre ben visibili nello zoom ravvicinato)
+        ctx.strokeStyle = 'rgba(241, 245, 249, 0.78)';
+        ctx.lineWidth = Math.max(1, 0.22 * scale);
+        ctx.beginPath();
+        ctx.moveTo(al.cx, al.cy);
+        ctx.lineTo(bl.cx, bl.cy);
+        ctx.moveTo(ar.cx, ar.cy);
+        ctx.lineTo(br.cx, br.cy);
+        ctx.stroke();
+
+        // 2) Cordoli realistici alternati a blocchi sui lati esatti (leftHasKerb / rightHasKerb)
+        const blockLenM = 2.4;
+        const colorIdx = Math.floor((a.distance || i) / blockLenM) % kerbPalette.length;
+        const kerbCol = kerbPalette[colorIdx];
+
+        if (a.leftHasKerb) {
+          const koA = toCanvas(a.x + a.nx * (hwA + kerbW), a.z + a.nz * (hwA + kerbW));
+          const koB = toCanvas(b.x + b.nx * (hwB + kerbW), b.z + b.nz * (hwB + kerbW));
+          ctx.fillStyle = kerbCol;
+          ctx.beginPath();
+          ctx.moveTo(al.cx, al.cy);
+          ctx.lineTo(bl.cx, bl.cy);
+          ctx.lineTo(koB.cx, koB.cy);
+          ctx.lineTo(koA.cx, koA.cy);
+          ctx.closePath();
+          ctx.fill();
+        }
+        if (a.rightHasKerb) {
+          const koA = toCanvas(a.x - a.nx * (hwA + kerbW), a.z - a.nz * (hwA + kerbW));
+          const koB = toCanvas(b.x - b.nx * (hwB + kerbW), b.z - b.nz * (hwB + kerbW));
+          ctx.fillStyle = kerbCol;
+          ctx.beginPath();
+          ctx.moveTo(ar.cx, ar.cy);
+          ctx.lineTo(br.cx, br.cy);
+          ctx.lineTo(koB.cx, koB.cy);
+          ctx.lineTo(koA.cx, koA.cy);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    } else if (outlinePts.length >= 3) {
+      // Tracciato base (vista d'insieme < 2.4x)
       ctx.save();
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.34)';
-      ctx.lineWidth = Math.max(4, Math.min(10, 5.5 * Math.sqrt(zoom)));
+      ctx.lineWidth = Math.max(4, Math.min(12, 5.5 * Math.sqrt(zoom))) * dpr * 0.7;
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -1273,6 +1737,99 @@ export class TelemetryChartView {
       });
       ctx.closePath();
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // Cartelli FIA distanza curva (50 / 100 / 150 / 200 m) nella loro posizione reale 1:1
+    if (showRealisticTrack && Array.isArray(brakingBoards) && brakingBoards.length > 0) {
+      const boardPad = 60 * dpr;
+      const samples = trackSurface.samples;
+      const totalLen = Math.max(1, trackSurface.totalLength || 1);
+      const nS = samples.length;
+      const kerbW = trackSurface.kerbWidth ?? 1.4;
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `800 ${Math.round(9 * dpr)}px "JetBrains Mono", monospace`;
+
+      for (const b of brakingBoards) {
+        const pt = toCanvas(b.x, b.z);
+        if (pt.cx < -boardPad || pt.cx > w + boardPad || pt.cy < -boardPad || pt.cy > h + boardPad) {
+          continue;
+        }
+        const sIdx = Math.floor((((b.arcDistance || 0) % totalLen + totalLen) % totalLen) / totalLen * nS) % nS;
+        const s = samples[sIdx];
+        const side = b.sideSign || 1;
+        let labelX = pt.cx;
+        let labelY = pt.cy;
+
+        if (s) {
+          const hw = s.halfWidth ?? trackSurface.halfTrackWidth ?? 7.0;
+          const edgeL = toCanvas(s.x + s.nx * hw, s.z + s.nz * hw);
+          const edgeR = toCanvas(s.x - s.nx * hw, s.z - s.nz * hw);
+          const edgeSame = side > 0 ? edgeL : edgeR;
+
+          // Linea trasversale esatta su tutta la larghezza dell'asfalto (punto preciso 50/100/150/200 m)
+          ctx.save();
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.92)';
+          ctx.lineWidth = Math.max(1.2, 1.4 * dpr);
+          ctx.setLineDash([3 * dpr, 2 * dpr]);
+          ctx.beginPath();
+          ctx.moveTo(edgeL.cx, edgeL.cy);
+          ctx.lineTo(edgeR.cx, edgeR.cy);
+          ctx.stroke();
+          ctx.restore();
+
+          // Offset del badge leggermente fuori da asfalto e cordolo così non copre mai la traiettoria
+          const minOffsetPx = 22 * dpr;
+          const edgeToBoardX = pt.cx - edgeSame.cx;
+          const edgeToBoardY = pt.cy - edgeSame.cy;
+          const edgeToBoardLen = Math.hypot(edgeToBoardX, edgeToBoardY);
+          const nxCanvas = s.nx * side * scale;
+          const nyCanvas = s.nz * side * scale;
+          const nLen = Math.max(1e-4, Math.hypot(nxCanvas, nyCanvas));
+          const ux = edgeToBoardLen > 1 ? edgeToBoardX / edgeToBoardLen : nxCanvas / nLen;
+          const uy = edgeToBoardLen > 1 ? edgeToBoardY / edgeToBoardLen : nyCanvas / nLen;
+          const targetOffset = Math.max(minOffsetPx, (hw + kerbW + 3.0 - hw) * scale + 12 * dpr);
+          if (edgeToBoardLen < targetOffset) {
+            labelX = edgeSame.cx + ux * targetOffset;
+            labelY = edgeSame.cy + uy * targetOffset;
+          }
+
+          // Connettore netto tra bordo pista e cartello
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.78)';
+          ctx.lineWidth = Math.max(1, 1.1 * dpr);
+          ctx.beginPath();
+          ctx.moveTo(edgeSame.cx, edgeSame.cy);
+          ctx.lineTo(labelX, labelY);
+          ctx.stroke();
+
+          // Puntino preciso sul bordo pista nel punto esatto del cartello
+          ctx.fillStyle = '#facc15';
+          ctx.beginPath();
+          ctx.arc(edgeSame.cx, edgeSame.cy, 2.2 * dpr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Badge cartello FIA bianco/nero con bordo rosso superiore
+        const label = `${b.distanceMeters}`;
+        const pillW = (b.distanceMeters >= 100 ? 24 : 18) * dpr;
+        const pillH = 14 * dpr;
+        const px = labelX - pillW * 0.5;
+        const py = labelY - pillH * 0.5;
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.2 * dpr;
+        ctx.fillRect(px, py, pillW, pillH);
+        ctx.strokeRect(px, py, pillW, pillH);
+
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(px, py, pillW, 2.4 * dpr);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(label, labelX, labelY + 1 * dpr);
+      }
       ctx.restore();
     }
 
@@ -1292,20 +1849,20 @@ export class TelemetryChartView {
           Math.abs(msLayout.boundaries[m] - splits[1]) < 0.002;
         ctx.fillStyle = isMain ? '#facc15' : 'rgba(148, 163, 184, 0.72)';
         ctx.beginPath();
-        ctx.arc(cx, cy, isMain ? 3.5 : 1.8, 0, Math.PI * 2);
+        ctx.arc(cx, cy, (isMain ? 3.5 : 1.8) * dpr, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
     }
 
-    // Traiettorie registrate dei giri + evidenziazione zona zoomata
+    // Traiettorie registrate dei giri
     for (const entry of visible) {
       const s = entry.lap.samples;
       if (!s.x || s.x.length < 2) continue;
       ctx.save();
       ctx.strokeStyle = entry.color;
-      ctx.globalAlpha = 0.55;
-      ctx.lineWidth = 1.6;
+      ctx.globalAlpha = showRealisticTrack ? 0.92 : 0.6;
+      ctx.lineWidth = (showRealisticTrack ? 2.1 : 1.6) * dpr;
       ctx.beginPath();
       let started = false;
       for (let i = 0; i < s.d.length; i++) {
@@ -1324,16 +1881,24 @@ export class TelemetryChartView {
 
     // Pallini posizione live al cursore
     if (cursorProgress !== null) {
+      const isLocked = this.lockedProgress !== null;
       for (const entry of visible) {
         const smp = interpolateSampleAtProgress(entry.lap, cursorProgress);
         if (!smp || (smp.x === 0 && smp.z === 0)) continue;
         const { cx, cy } = toCanvas(smp.x, smp.z);
         ctx.save();
+        if (isLocked) {
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 2 * dpr;
+          ctx.beginPath();
+          ctx.arc(cx, cy, (showRealisticTrack ? 8.2 : 9.0) * dpr, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.fillStyle = entry.color;
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2 * dpr;
         ctx.beginPath();
-        ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
+        ctx.arc(cx, cy, (showRealisticTrack ? 4.8 : 5.5) * dpr, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.restore();

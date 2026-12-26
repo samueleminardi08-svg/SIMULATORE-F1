@@ -199,7 +199,13 @@ export function createCarTimingState(
     currentLapTime: 0,
     lastLapTime: null,
     bestLapTime: null,
-    liveDelta: 0,
+    liveDelta: null,
+    liveDeltaSpeedKmh: null,
+    liveDeltaTrend: 'none',
+    liveDeltaSource: 'none',
+    liveDeltaStatus: 'waiting',
+    liveDeltaRefLapTime: null,
+    isStandingStartLap: false,
     lapProgress: 0,
     rawLapProgress: initialRawProgress,
     currentSectorIndex: 0,
@@ -522,7 +528,10 @@ export function updateCarTiming(
     timing.sectorStartTime = 0;
     timing.currentSectorIndex = 0;
     timing.highestSectorReached = 0;
-    timing.liveDelta = 0;
+    timing.liveDelta = null;
+    timing.liveDeltaSpeedKmh = null;
+    timing.liveDeltaTrend = 'none';
+    timing.isStandingStartLap = false;
 
     if (!car.raceFinished && raceStatus === 'racing') {
       const justifiedContact =
@@ -580,7 +589,10 @@ export function updateCarTiming(
         timing.currentSectorTimes[i] = null;
         timing.currentLapSplits[i] = null;
       }
-      timing.liveDelta = 0;
+      timing.liveDelta = null;
+      timing.liveDeltaSpeedKmh = null;
+      timing.liveDeltaTrend = 'none';
+      timing.isStandingStartLap = false;
       timing.lapProgress = lapProgress;
     }
     return;
@@ -589,6 +601,8 @@ export function updateCarTiming(
   if (!timing.lapStarted) {
     if (Math.abs(car.forwardSpeed) > 0.5 || car.throttleInput > 0) {
       timing.lapStarted = true;
+      timing.isStandingStartLap =
+        timing.completedLaps === 0 && !timing.isOutLap && Math.abs(car.forwardSpeed ?? 0) < 8.0;
     } else {
       return;
     }
@@ -633,19 +647,21 @@ export function updateCarTiming(
   // Ignora lieve arretramento dietro la linea del traguardo ad inizio giro
   if (timing.highestSectorReached === 0 && lapProgress > 0.85) {
     timing.lapProgress = 0;
-    timing.liveDelta = 0;
+    timing.liveDelta = null;
+    timing.liveDeltaSpeedKmh = null;
+    timing.liveDeltaTrend = 'none';
     return;
   }
 
   timing.lapProgress = lapProgress;
 
-  // Calcolo delta continuo rispetto al miglior riferimento personale sui 3 settori
-  const refTime = getInterpolatedReferenceTime(
-    timing.bestLapSplitTimes,
-    lapProgress,
-    sectorSplits
-  );
-  timing.liveDelta = timing.currentLapTime - refTime;
+  // Il delta live reale (`timing.liveDelta`) è calcolato da `LiveDeltaTracker` su curva telemetrica (d, t, v).
+  // In pit lane o in assenza di telemetria di riferimento non viene mai sovrascritto con stime sintetiche.
+  if (inPit) {
+    timing.liveDelta = null;
+    timing.liveDeltaSpeedKmh = null;
+    timing.liveDeltaTrend = 'none';
+  }
 
   const prevIdx = timing.currentSectorIndex;
   const nextIdx = getSectorIndex(lapProgress, sectorSplits);
@@ -705,7 +721,10 @@ export function updateCarTiming(
     timing.currentSectorStatuses = new Array(nSectors).fill('pending');
     timing.currentSectorTimes = new Array(nSectors).fill(null);
     timing.currentLapSplits = new Array(nSectors).fill(null);
-    timing.liveDelta = 0;
+    timing.liveDelta = null;
+    timing.liveDeltaSpeedKmh = null;
+    timing.liveDeltaTrend = 'none';
+    timing.isStandingStartLap = false;
     return;
   }
 

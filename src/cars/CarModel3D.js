@@ -504,6 +504,10 @@ function isIgnoredExtraMesh(matName, nodeName = '', teamId = '') {
       if (idx >= 502 && idx <= 577) return true;
     }
   }
+  // BMW M4 GT3 Full Carbon includes duplicate low-res cockpit/steering wheel mesh (`COCKPIT_LR`, Object_50)
+  if (teamId === 'bmw_m4_gt3_carbon_2022' && /^cockpit_lr/i.test(m)) {
+    return true;
+  }
   return false;
 }
 
@@ -536,6 +540,8 @@ const NON_F1_TARGET_LENGTHS_M = Object.freeze({
   ferrari_296_gt3: 4.56,
   porsche_992_gt3_r_2024: 4.62,
   bmw_m4_gt3_2022: 5.02,
+  bmw_m4_gt3_carbon_2022: 5.02,
+  corvette_c8r_gt3_tf_sport: 4.63,
   audi_r8_lms_gt3_2019: 4.57,
   mclaren_720s_gt3_2020: 4.66,
 });
@@ -593,6 +599,12 @@ function isWheelSpinRole(matName, nodeName = '', teamId = '') {
   }
   if (teamId === 'bmw_m4_gt3_2022' || teamId === 'audi_r8_lms_gt3_2019') {
     return m.includes('wheel1a_3d') && !/caliper|calliper|disc|brake/.test(m);
+  }
+  if (teamId === 'bmw_m4_gt3_carbon_2022') {
+    return m === 'ext_tyre.006' || m === 'ext_rim';
+  }
+  if (teamId === 'corvette_c8r_gt3_tf_sport') {
+    return false; // handled strictly via parent node names (`Wheel-Wheel-*`, `Tire-*`, etc.)
   }
   if (teamId === 'ferrari_296_gt3') {
     return m === 'mat_36' || m === 'mat_75';
@@ -689,6 +701,7 @@ function isNonSteeringCockpitRole(matName, nodeName = '') {
 function isSteeringLcdMaterialRole(matName, teamId = '') {
   const m = String(matName || '').toLowerCase();
   if (teamId === 'renault_r25' && m === 'material') return true;
+  if (teamId === 'bmw_m4_gt3_carbon_2022' && m === 'display') return false; // fixed dash screen, NOT on wheel
   return /(^|_)lcd($|_|\.)|^lcd_|^display$/.test(m);
 }
 
@@ -713,6 +726,12 @@ function isSteeringWheelRole(matName, nodeName = '', teamId = '') {
   }
   if (teamId === 'bmw_m3_touring_24h') {
     return m === 'int_steer_carbon_forged' || m === 'int_steer' || m === 'lcdsteer' || /^led_steer_/.test(m) || /^led_steer_/.test(n);
+  }
+  if (teamId === 'bmw_m4_gt3_carbon_2022') {
+    return m === 'int_steer_carbon_forged' || m === 'int_steer' || m === 'led_steer_0' || m === 'btn_stter';
+  }
+  if (teamId === 'corvette_c8r_gt3_tf_sport') {
+    return false; // handled strictly via Cockpit-* parent node names
   }
   if (teamId === 'mercedes_amg_gt3') {
     return m === 'mi_mercedes_amg_gt3_evo_steering_wheel_inst' || m === 'mi_carbon_fiber_tile_tow_normalmap_steering_wheel';
@@ -867,6 +886,12 @@ function isWheelRefTireRole(matName, teamId = '') {
   }
   if (teamId === 'bmw_m4_gt3_2022' || teamId === 'audi_r8_lms_gt3_2019') {
     return m.includes('wheel1a_3d');
+  }
+  if (teamId === 'bmw_m4_gt3_carbon_2022') {
+    return m === 'ext_tyre.006';
+  }
+  if (teamId === 'corvette_c8r_gt3_tf_sport') {
+    return m === 'tire';
   }
   if (teamId === 'ferrari_296_gt3') {
     return m === 'mat_36';
@@ -1900,7 +1925,13 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
       (template.teamId === 'mclaren_mp44_1988' || template.teamId === 'mclaren_mp423_2008') &&
       hasNodeAncestor(child, /^WHEEL_(LF|RF|LR|RR)/i) &&
       !hasNodeAncestor(child, /(DISC|BRAKE|CALIPER)/i);
-    if (mp44OrMp423Wheel || isWheelSpinRole(matName, nodeName, template.teamId) || norm.geometricWheelMeshes?.has(child)) {
+    const corvetteWheelSpin =
+      template.teamId === 'corvette_c8r_gt3_tf_sport' &&
+      hasNodeAncestor(child, /^(wheel-wheel-|wheel-hub-|wheel-nut-|tire-)/i);
+    const corvetteWheelBrake =
+      template.teamId === 'corvette_c8r_gt3_tf_sport' &&
+      hasNodeAncestor(child, /^(wheel-brakedisc-|wheel-caliper-)/i);
+    if (mp44OrMp423Wheel || corvetteWheelSpin || isWheelSpinRole(matName, nodeName, template.teamId) || norm.geometricWheelMeshes?.has(child)) {
       const quads = splitGeometryByWheelQuadrant(geo);
       geo.dispose();
       const canonicalWheelMat = isTireTreadRole(matName)
@@ -1922,7 +1953,7 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
       return;
     }
 
-    if (isWheelBrakeRole(matName, nodeName)) {
+    if (corvetteWheelBrake || isWheelBrakeRole(matName, nodeName)) {
       const quads = splitGeometryByWheelQuadrant(geo);
       geo.dispose();
       for (const [qKey, subGeo] of Object.entries(quads)) {
@@ -1940,18 +1971,23 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
     // rotate together with the steering wheel on every car (old & new — e.g. Porsche 992 GT3 R, BMW M3 24H, Cadillac, Peugeot, McLaren, etc.)
     const isExcludedColumnShaft =
       (template.teamId === 'mclaren_mp44_1988' && /^light_glass_cover_45$/i.test(matName)) ||
-      (template.teamId === 'lotus_72d_1972' && /^dashboard_nonm__dashboard$/i.test(matName));
+      (template.teamId === 'lotus_72d_1972' && /^dashboard_nonm__dashboard$/i.test(matName)) ||
+      (template.teamId === 'bmw_m4_gt3_carbon_2022' && /^display$/i.test(matName));
+    const corvetteSteerWhole =
+      template.teamId === 'corvette_c8r_gt3_tf_sport' &&
+      hasNodeAncestor(child, /^(cockpit-rubber_|cockpit-carbonfiber_|cockpit-paintgold_|cockpit-plasticpurple_|cockpit-plasticred_)/i);
     const inSteerHr =
       !isExcludedColumnShaft &&
       hasNodeAncestor(child, /^(steer_hr|geo_steer|steering_?wheel)/i) &&
       !hasNodeAncestor(child, /(susp_steer|steer_lr)/i) &&
       !/circle_003|cylinder_020/i.test(nodeName);
-    if (!isExcludedColumnShaft && (inSteerHr || isSteeringWheelRole(matName, nodeName, template.teamId))) {
+    if (!isExcludedColumnShaft && (corvetteSteerWhole || inSteerHr || isSteeringWheelRole(matName, nodeName, template.teamId))) {
       rawSteeringParts.push({
         geometry: geo,
         material,
         matName,
         nodeName,
+        parentNodeName: child.parent?.name || '',
       });
       return;
     }
@@ -1971,8 +2007,8 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
 
     // Hide windshield wipers and obstructing driver seat headrests strictly in First-Person Cockpit view
     const isWiperPart =
-      hasNodeAncestor(child, /^(wiper|ext_wiper|geo_wiper)/i) ||
-      /^(wiper|ext_wiper|geo_wiper)/i.test(nodeName) ||
+      hasNodeAncestor(child, /^(wiper|ext_wiper|geo_wiper|chassis-wiper)/i) ||
+      /^(wiper|ext_wiper|geo_wiper|chassis-wiper)/i.test(nodeName) ||
       (template.teamId === 'ferrari_296_gt3' && /^mat_236$/i.test(matName));
     const isCockpitSeatObstacle =
       template.teamId === 'ferrari_296_gt3' && /^mat_74$/i.test(matName);
@@ -1990,6 +2026,8 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
       geometry: geo,
       material,
       matName,
+      nodeName,
+      parentNodeName: child.parent?.name || '',
       castShadow,
       hideInCockpitView: Boolean(isWiperPart || isCockpitSeatObstacle),
     });
@@ -2132,6 +2170,10 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
       matRx: /^material\.007$/i,
       maxDepthZ: 0.080,
     },
+    bmw_m4_gt3_carbon_2022: {
+      matRx: /^(int_decals|int_net)$/i,
+      maxDepthZ: 0.115,
+    },
   };
   const overlapSpec = OVERLAP_STEER_SPLIT_SPECS[template.teamId];
   if (overlapSpec && rawSteeringParts.length > 0) {
@@ -2175,6 +2217,53 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
       }
       template.bodyParts = keptBody;
     }
+  }
+
+  // Corvette C8.R: split shared `Cockpit-*` button/knob/hub/paddle meshes dynamically from actual steering wheel bounds
+  // so ALL wheel controls (incl. top-horn Radio/Flash/Drive/Pit) rotate cleanly while center console stays fixed
+  if (template.teamId === 'corvette_c8r_gt3_tf_sport' && rawSteeringParts.length > 0) {
+    const swBounds = new THREE.Box3();
+    for (const part of rawSteeringParts) {
+      if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
+      if (part.geometry.boundingBox) swBounds.union(part.geometry.boundingBox);
+    }
+    const splitBox = !swBounds.isEmpty()
+      ? new THREE.Box3(
+          new THREE.Vector3(swBounds.min.x - 0.010, swBounds.min.y - 0.010, swBounds.min.z - 0.014),
+          new THREE.Vector3(swBounds.max.x + 0.010, swBounds.max.y + 0.014, swBounds.max.z + 0.012)
+        )
+      : new THREE.Box3(
+          new THREE.Vector3(0.130, 0.520, 0.060),
+          new THREE.Vector3(0.500, 0.820, 0.200)
+        );
+    const keptBody = [];
+    for (const part of template.bodyParts) {
+      const pn = part.parentNodeName || '';
+      if (!/^cockpit-(plastic|paintblack|steel)/i.test(pn) || /seatbelt/i.test(pn)) {
+        keptBody.push(part);
+        continue;
+      }
+      if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
+      if (!part.geometry.boundingBox || !splitBox.intersectsBox(part.geometry.boundingBox)) {
+        keptBody.push(part);
+        continue;
+      }
+      const { inside, outside } = splitGeometryByBox(part.geometry, splitBox);
+      if (inside) {
+        rawSteeringParts.push({
+          geometry: inside,
+          material: part.material,
+          matName: part.matName,
+          nodeName: part.nodeName,
+          parentNodeName: pn,
+        });
+      }
+      if (outside) {
+        keptBody.push({ ...part, geometry: outside });
+      }
+      part.geometry.dispose();
+    }
+    template.bodyParts = keptBody;
   }
 
   // Seconda passata di estrazione volante (esclude parabrezza/cinture/cromo abitacolo e
@@ -2456,7 +2545,8 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
         // True hub / emblem center override (fixes eccentric vertical/lateral rotation on asymmetric butterfly rims)
         if (
           (template.teamId === 'mercedes_amg_gt3' && /^mi_carbon_fiber_tile_tow_normalmap_steering_wheel$/i.test(part.matName)) ||
-          (template.teamId === 'bmw_m4_gt3_2022' && /^bmw_m4gt3_2022badgea_material$/i.test(part.matName))
+          (template.teamId === 'bmw_m4_gt3_2022' && /^bmw_m4gt3_2022badgea_material$/i.test(part.matName)) ||
+          (template.teamId === 'corvette_c8r_gt3_tf_sport' && /^cockpit-paintgold_/i.test(part.parentNodeName || ''))
         ) {
           hubCenterOverride = part.geometry.boundingBox.getCenter(new THREE.Vector3());
         }
@@ -2861,6 +2951,18 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
           cockpit: { dx: p[0], dy: 0.195, dz: -0.380, lookDy: -0.20, fovMin: 74, fovMax: 80 },
           tcam: { offsetX: 0, offsetY: 1.52, offsetZ: -0.15, lookY: -2.45, fovMin: 64, fovMax: 70 },
           handCalibration: { scaleXY: 1.10, offsetX: 0, offsetY: 0.006, offsetZ: -0.004, pitchDeltaX: 0 },
+        },
+        bmw_m4_gt3_carbon_2022: {
+          closedCockpit: true,
+          cockpit: { dx: p[0], dy: 0.195, dz: -0.390, lookDy: -0.19, fovMin: 74, fovMax: 80 },
+          tcam: { offsetX: 0, offsetY: 1.52, offsetZ: -0.15, lookY: -2.45, fovMin: 64, fovMax: 70 },
+          handCalibration: { scaleXY: 1.06, offsetX: 0, offsetY: 0.004, offsetZ: 0.002, pitchDeltaX: 0 },
+        },
+        corvette_c8r_gt3_tf_sport: {
+          closedCockpit: true,
+          cockpit: { dx: p[0], dy: 0.195, dz: -0.385, lookDy: -0.18, fovMin: 74, fovMax: 80 },
+          tcam: { offsetX: 0, offsetY: 1.48, offsetZ: 0.06, lookY: -2.45, fovMin: 64, fovMax: 70 },
+          handCalibration: { scaleXY: 1.08, offsetX: 0, offsetY: 0.008, offsetZ: 0.002, pitchDeltaX: 0 },
         },
         audi_r8_lms_gt3_2019: {
           closedCockpit: true,
@@ -3350,6 +3452,8 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
       ferrari_296_gt3: { dx: 0, dy: 0.096, dz: 0.095, w: 0.130, h: 0.070 },
       porsche_992_gt3_r_2024: { dx: 0, dy: 0.108, dz: 0.115, w: 0.132, h: 0.070 },
       bmw_m4_gt3_2022: { dx: 0, dy: 0.108, dz: 0.115, w: 0.132, h: 0.070 },
+      bmw_m4_gt3_carbon_2022: { dx: 0, dy: 0.074, dz: 0.285, w: 0.148, h: 0.086, hideLeds: true },
+      corvette_c8r_gt3_tf_sport: { dx: -0.008, dy: 0.078, dz: 0.190, w: 0.148, h: 0.074, hideLeds: true },
       bmw_m3_touring_24h: { dx: 0, dy: 0.115, dz: 0.115, w: 0.128, h: 0.068 },
       audi_r8_lms_gt3_2019: { dx: 0, dy: 0.108, dz: 0.115, w: 0.132, h: 0.070 },
       mclaren_720s_gt3_2020: { dx: 0, dy: 0.095, dz: 0.115, w: 0.130, h: 0.068 },

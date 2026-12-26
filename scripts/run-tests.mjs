@@ -4,6 +4,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runPhysicsDiagnosticSuite } from '../src/physics/PhysicsDiagnostics.js';
 import { GameLoop } from '../src/core/GameLoop.js';
+import {
+  LiveDeltaTracker,
+  computeLiveTelemetryDelta,
+  savePersonalBestDeltaRef,
+} from '../src/telemetry/LiveDeltaTracker.js';
 import { InputManager } from '../src/input/InputManager.js';
 import { stepVirtualInput } from '../src/input/VirtualInputFilter.js';
 import { LoadingScreenManager } from '../src/ui/LoadingScreenManager.js';
@@ -2370,7 +2375,7 @@ async function runAllTests() {
     );
   }
 
-  console.log('\n--- Test Step 12: Multi-Class AI Grids (17 GT3 @ Imola, 16 WEC @ Le Mans) & Qualifying ---');
+  console.log('\n--- Test Step 12: Multi-Class AI Grids (22 GT3 @ Imola, 16 WEC @ Le Mans) & Qualifying ---');
   {
     const { LOCAL_PLAYER_ID } = await import('../src/config/constants.js');
     const { getCategoryGridRoster } = await import('../src/config/classic_cars_data.js');
@@ -2378,7 +2383,9 @@ async function runAllTests() {
 
     const gt3Roster = getCategoryGridRoster('gt3');
     const wecRoster = getCategoryGridRoster('wec');
-    assert.equal(gt3Roster.length, 17, `Expected 17 GT3 drivers, got ${gt3Roster.length}`);
+    assert.equal(gt3Roster.length, 22, `Expected 22 GT3 drivers, got ${gt3Roster.length}`);
+    assert.ok(gt3Roster.some((d) => d.templateKey === 'bmw_m4_gt3_carbon_2022'), 'GT3 roster must include bmw_m4_gt3_carbon_2022');
+    assert.ok(gt3Roster.some((d) => d.templateKey === 'corvette_c8r_gt3_tf_sport'), 'GT3 roster must include corvette_c8r_gt3_tf_sport');
     assert.equal(wecRoster.length, 16, `Expected 16 WEC drivers, got ${wecRoster.length}`);
     assert.equal(getCategoryGridRoster('f1'), null, 'F1 grid must keep F1_2026_DRIVERS default');
 
@@ -2421,7 +2428,7 @@ async function runAllTests() {
       return ws;
     };
 
-    const gt3Ws = runGridSmoke('imola_wec', 'porsche', '992_gt3_r', 'estre_992', 17, ['gt3']);
+    const gt3Ws = runGridSmoke('imola_wec', 'porsche', '992_gt3_r', 'estre_992', 22, ['gt3']);
     const wecWs = runGridSmoke('le_mans_sarthe', 'ferrari', '499p', 'fuoco', 16, ['wec_hypercar', 'wec_classic']);
 
     // Verify F1 2026 grid remains strictly 22 f1_modern cars
@@ -2433,9 +2440,9 @@ async function runAllTests() {
     assert.equal(Object.keys(f1Ws.cars).length, 22, 'F1 2026 grid must stay 22 cars');
     assert.ok(Object.values(f1Ws.cars).every((c) => c.physicsClassId === 'f1_modern'), 'All F1 2026 cars must be f1_modern');
 
-    // Verify Qualifying dynamic cutoffs for GT3 (17 -> 13 -> 8) & WEC (16 -> 12 -> 8)
+    // Verify Qualifying dynamic cutoffs for GT3 (22 -> 17 -> 10) & WEC (16 -> 12 -> 8)
     for (const [tid, tm, mv, drv, expectedTotal, q1Next, q2Next] of [
-      ['imola_wec', 'porsche', '992_gt3_r', 'estre_992', 17, 13, 8],
+      ['imola_wec', 'porsche', '992_gt3_r', 'estre_992', 22, 17, 10],
       ['le_mans_sarthe', 'ferrari', '499p', 'fuoco', 16, 12, 8],
     ]) {
       const qws = new WorldState(getTrackById(tid));
@@ -2736,6 +2743,141 @@ async function runAllTests() {
     assert.equal(f1Car.pitStopUsesAirJacks, false);
 
     console.log('  PASS Step 15 Multi-Class Pit Stops (8 extra teams, 5 classes, air-jacks & race/practice/qualifying)');
+  }
+
+  console.log('\n--- Test Step 16: Real Telemetry Live Delta Engine & Reference Modes ---');
+  {
+    const memMap = new Map();
+    const fakeStorage = {
+      getItem: (k) => (memMap.has(k) ? memMap.get(k) : null),
+      setItem: (k, v) => memMap.set(k, String(v)),
+      removeItem: (k) => memMap.delete(k),
+    };
+
+    const makeRefLap = (id, lapTimeSec, { v0 = 280, physicsClassId = 'f1_modern', sessionMode = 'practice', trackId = 'monza_2026' } = {}) => ({
+      id,
+      trackId,
+      physicsClassId,
+      lapTimeSec,
+      valid: true,
+      sessionMode,
+      samples: {
+        d: [0, 0.25, 0.5, 0.75, 1.0],
+        t: [0, lapTimeSec * 0.25, lapTimeSec * 0.5, lapTimeSec * 0.75, lapTimeSec],
+        v: [v0, 310, 260, 290, 320],
+      },
+    });
+
+    // 1) Pure math: ahead (-) & gaining speed vs behind (+) & losing speed
+    const flyingRef = makeRefLap('pb_monza', 80.0, { v0: 295 });
+    const carAhead = {
+      vx: 0,
+      vz: 272 / 3.6, // 272 km/h vs ref 260 km/h at d=0.5 => +12 km/h gaining
+      pitState: 'ON_TRACK',
+      surface: 'asphalt',
+      timing: {
+        lapStarted: true,
+        isOutLap: false,
+        isStandingStartLap: false,
+        highestSectorReached: 1,
+        lapProgress: 0.5,
+        currentLapTime: 39.6, // ref at d=0.5 is 40.0 => -0.400s ahead
+      },
+    };
+    const resAhead = computeLiveTelemetryDelta(carAhead, flyingRef, { raceStatus: 'racing', sessionMode: 'practice' });
+    assert.equal(resAhead.active, true);
+    assert.ok(Math.abs(resAhead.deltaSec - -0.4) < 1e-6, `Expected -0.400s, got ${resAhead.deltaSec}`);
+    assert.ok(Math.abs(resAhead.speedDeltaKmh - 12.0) < 0.2, `Expected +12 km/h, got ${resAhead.speedDeltaKmh}`);
+    assert.equal(resAhead.trend, 'gaining');
+
+    const carBehind = {
+      ...carAhead,
+      vz: 245 / 3.6, // 245 vs 260 => -15 km/h losing
+      timing: { ...carAhead.timing, currentLapTime: 40.75 }, // +0.750s behind
+    };
+    const resBehind = computeLiveTelemetryDelta(carBehind, flyingRef, { raceStatus: 'racing', sessionMode: 'practice' });
+    assert.equal(resBehind.active, true);
+    assert.ok(Math.abs(resBehind.deltaSec - 0.75) < 1e-6);
+    assert.equal(resBehind.trend, 'losing');
+
+    // 2) Guards: out-lap, pit lane, and standing-start Lap 1 vs flying lap
+    const resOutLap = computeLiveTelemetryDelta(
+      { ...carAhead, timing: { ...carAhead.timing, isOutLap: true } },
+      flyingRef,
+      { raceStatus: 'racing', sessionMode: 'qualifying' }
+    );
+    assert.equal(resOutLap.active, false);
+    assert.equal(resOutLap.deltaSec, null);
+
+    const resStandingVsFlying = computeLiveTelemetryDelta(
+      { ...carAhead, timing: { ...carAhead.timing, isStandingStartLap: true } },
+      flyingRef,
+      { raceStatus: 'racing', sessionMode: 'race' }
+    );
+    assert.equal(resStandingVsFlying.active, false);
+    assert.equal(resStandingVsFlying.status, 'standing_start');
+
+    const raceStandingRef = makeRefLap('race_l1', 85.0, { v0: 0, sessionMode: 'race' });
+    const resStandingVsRace = computeLiveTelemetryDelta(
+      { ...carAhead, timing: { ...carAhead.timing, isStandingStartLap: true, currentLapTime: 42.0 } },
+      raceStandingRef,
+      { raceStatus: 'racing', sessionMode: 'race' }
+    );
+    assert.equal(resStandingVsRace.active, true);
+    assert.ok(Math.abs(resStandingVsRace.deltaSec - -0.5) < 1e-6);
+
+    // 3) LiveDeltaTracker reference modes + silent fallback + persistence
+    const sessionLaps = [];
+    const mockRecorder = { getSessionLaps: () => sessionLaps };
+    const globalRef = makeRefLap('wr_monza', 78.0);
+    const mockCloud = {
+      fetchTrackLeaderboard: async () => [{ id: 'wr_monza', lapTimeSec: 78.0 }],
+      fetchGlobalLapTelemetry: async () => globalRef,
+    };
+
+    const tracker = new LiveDeltaTracker({
+      cloudSync: mockCloud,
+      lapRecorder: mockRecorder,
+      explicitStorage: fakeStorage,
+      referenceMode: 'personal',
+    });
+
+    const mockWs = {
+      trackData: { id: 'monza_2026' },
+      raceState: { status: 'racing', mode: 'practice' },
+      cars: { p1: { ...carAhead, physicsClassId: 'f1_modern', timing: { ...carAhead.timing } } },
+    };
+
+    // No ref yet -> silent null (no fake synthetic delta!)
+    tracker.updatePlayerDelta(mockWs, 'p1');
+    assert.equal(mockWs.cars.p1.timing.liveDelta, null);
+    assert.equal(mockWs.cars.p1.timing.liveDeltaStatus, 'no_ref');
+
+    // Save personal best -> active immediately
+    assert.equal(savePersonalBestDeltaRef(flyingRef, fakeStorage), true);
+    tracker.refreshPersonalBest();
+    tracker.updatePlayerDelta(mockWs, 'p1');
+    assert.ok(Math.abs(mockWs.cars.p1.timing.liveDelta - -0.4) < 1e-6);
+    assert.equal(mockWs.cars.p1.timing.liveDeltaSource, 'personal');
+
+    // Switch to session mode with no session laps -> null
+    tracker.updatePlayerDelta(mockWs, 'p1', 'session');
+    assert.equal(mockWs.cars.p1.timing.liveDelta, null);
+
+    // Add a valid session lap (82.0s) -> session mode compares against 82.0s (41.0s at d=0.5 -> -1.4s)
+    sessionLaps.push(makeRefLap('sess_1', 82.0));
+    tracker.updatePlayerDelta(mockWs, 'p1', 'session');
+    assert.ok(Math.abs(mockWs.cars.p1.timing.liveDelta - -1.4) < 1e-6);
+    assert.equal(mockWs.cars.p1.timing.liveDeltaSource, 'session');
+
+    // Switch to global mode -> async fetch populates WR (78.0s -> 39.0s at d=0.5 -> +0.6s)
+    tracker.setReferenceMode('global');
+    await new Promise((r) => setTimeout(r, 20));
+    tracker.updatePlayerDelta(mockWs, 'p1', 'global');
+    assert.ok(Math.abs(mockWs.cars.p1.timing.liveDelta - 0.6) < 1e-6);
+    assert.equal(mockWs.cars.p1.timing.liveDeltaSource, 'global');
+
+    console.log('  PASS Step 16 Real Telemetry Live Delta Engine & Reference Modes');
   }
   console.log('\nALL TESTS PASSED!');
 }

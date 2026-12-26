@@ -1029,7 +1029,10 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
           car.timing.highestSectorReached = 0;
           car.timing.currentLapInvalidated = false;
           car.timing.nextLapInvalidated = false;
-          car.timing.liveDelta = 0;
+          car.timing.liveDelta = null;
+          car.timing.liveDeltaSpeedKmh = null;
+          car.timing.liveDeltaTrend = 'none';
+          car.timing.isStandingStartLap = false;
           for (let s = 0; s < car.timing.currentSectorStatuses.length; s++) {
             car.timing.currentSectorStatuses[s] = 'pending';
             car.timing.currentSectorTimes[s] = null;
@@ -1190,7 +1193,10 @@ export function updatePitLaneManager(worldState, inputsByCarId, dt, localPlayerI
             car.timing.highestSectorReached = 0;
             car.timing.currentLapInvalidated = false;
             car.timing.nextLapInvalidated = false;
-            car.timing.liveDelta = 0;
+            car.timing.liveDelta = null;
+            car.timing.liveDeltaSpeedKmh = null;
+            car.timing.liveDeltaTrend = 'none';
+            car.timing.isStandingStartLap = false;
             for (let s = 0; s < car.timing.currentSectorStatuses.length; s++) {
               car.timing.currentSectorStatuses[s] = 'pending';
               car.timing.currentSectorTimes[s] = null;

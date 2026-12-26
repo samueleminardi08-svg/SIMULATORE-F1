@@ -340,6 +340,7 @@ const TEAM_LOGO_URLS = Object.freeze({
   mazda: new URL('../assets/logos/mazda.png', import.meta.url).href,
   peugeot: new URL('../assets/logos/peugeot.png', import.meta.url).href,
   porsche: new URL('../assets/logos/porsche.png', import.meta.url).href,
+  corvette: new URL('../assets/logos/corvette.svg', import.meta.url).href,
 });
 
 const TEAM_LOGO_DARK_TONE = new Set();
@@ -446,6 +447,7 @@ const TEAM_MONOGRAMS = Object.freeze({
   porsche: 'POR',
   mazda: 'MAZ',
   peugeot: 'PEU',
+  corvette: 'COR',
 });
 
 /**

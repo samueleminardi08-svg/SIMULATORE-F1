@@ -18,9 +18,9 @@
     "semantic_hash": ""
   },
   "src/cars/CarModel3D.js": {
-    "mtime": 1798159894.0924256,
-    "seen": 1798160859.8335142,
-    "ast_hash": "ffa8fbd9a3b91d0aacb5d2a587ea8212",
+    "mtime": 1798285661.2248316,
+    "seen": 1798286162.0655112,
+    "ast_hash": "7c78cde51339b90a067620e9ced331b2",
     "semantic_hash": ""
   },
   "src/config/constants.js": {
@@ -48,9 +48,9 @@
     "semantic_hash": ""
   },
   "src/main.js": {
-    "mtime": 1798163758.440842,
-    "seen": 1798163951.498865,
-    "ast_hash": "aee2ab0e4abf7e02a402f4ea89cdb236",
+    "mtime": 1798288017.3253336,
+    "seen": 1798288240.2130396,
+    "ast_hash": "99c404de01e3731ffbab8fe34590103a",
     "semantic_hash": ""
   },
   "src/physics/CarPhysics.js": {
@@ -120,15 +120,15 @@
     "semantic_hash": ""
   },
   "src/race/TimingSystem.js": {
-    "mtime": 1797938789.3310413,
-    "seen": 1797943380.0947487,
-    "ast_hash": "5779fb1608adc928be9bc5cd0366391a",
+    "mtime": 1798287968.0915108,
+    "seen": 1798288240.2141633,
+    "ast_hash": "0d58f9847d3a1e67b8884a4b854ffc3f",
     "semantic_hash": ""
   },
   "src/ui/HudOverlay.js": {
-    "mtime": 1798161777.7266996,
-    "seen": 1798161970.0429003,
-    "ast_hash": "10edba7e41218af483d7a5551ebacb5f",
+    "mtime": 1798288017.0674307,
+    "seen": 1798288240.2220068,
+    "ast_hash": "501f2bc6174377616ca60727d3660cc0",
     "semantic_hash": ""
   },
   "src/physics/AeroAndTires.js": {
@@ -354,9 +354,9 @@
     "semantic_hash": ""
   },
   "src/ui/UiTheme.js": {
-    "mtime": 1798164260.64771,
-    "seen": 1798164345.4592528,
-    "ast_hash": "2d943751417ef591a9bceba2c3dbc73d",
+    "mtime": 1798284557.100901,
+    "seen": 1798284815.8560855,
+    "ast_hash": "b87ea5cb09d93f76f30acdd6d697b268",
     "semantic_hash": ""
   },
   "PROMPT/prompt-antigravity-gioco-f1-modifiche.md": {
@@ -462,9 +462,9 @@
     "semantic_hash": ""
   },
   "public/assets/3d/manifest.json": {
-    "mtime": 1798058806.766868,
-    "seen": 1798059100.6129587,
-    "ast_hash": "f8f9dc560fa91a8abf9cb1852664a137",
+    "mtime": 1798284526.0635448,
+    "seen": 1798284815.829893,
+    "ast_hash": "7a30c814a46d81a3849fe5ab0ce19723",
     "semantic_hash": ""
   },
   "public/draco/draco_decoder.js": {
@@ -504,8 +504,8 @@
     "semantic_hash": ""
   },
   "CREDITS_ASSETS.md": {
-    "mtime": 1798046443.5662444,
-    "seen": 1798048733.2673216,
+    "mtime": 1798284491.4098976,
+    "seen": 1798284815.8565023,
     "ast_hash": "37445c0d3a0f66a257f59f0a72dfc64d",
     "semantic_hash": ""
   },
@@ -768,9 +768,9 @@
     "semantic_hash": ""
   },
   "src/race/PitLaneManager.js": {
-    "mtime": 1798161807.9427092,
-    "seen": 1798161970.0346503,
-    "ast_hash": "bc1591b7d29367a472bccd457dcfed53",
+    "mtime": 1798287968.3385677,
+    "seen": 1798288240.2139463,
+    "ast_hash": "5e658d479b747bafa9d287448e8aa24a",
     "semantic_hash": ""
   },
   "src/ai/DriverProfiles.js": {
@@ -1068,9 +1068,9 @@
     "semantic_hash": ""
   },
   "src/cars/DriverModel3D.js": {
-    "mtime": 1798058805.799722,
-    "seen": 1798059100.6253893,
-    "ast_hash": "1f0b7e1cf28b38cb080968d16814ae12",
+    "mtime": 1798284557.588167,
+    "seen": 1798284815.842401,
+    "ast_hash": "1f35562ea042ba1ab338bd8d5dd230c7",
     "semantic_hash": ""
   },
   "PROMPT/prompt-modifiche-finali.md": {
@@ -1158,213 +1158,213 @@
     "semantic_hash": ""
   },
   "scripts/build-team-glove-liveries.mjs": {
-    "mtime": 1798058806.2571068,
-    "seen": 1798059100.6217062,
-    "ast_hash": "fd07f50b3e5395edb962b371cdc0ef48",
+    "mtime": 1798284524.212409,
+    "seen": 1798284815.838758,
+    "ast_hash": "8936e54c63d7a613ba5d055c22e44a42",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/alpine_glove_l.webp": {
-    "mtime": 1798055233.211,
-    "seen": 1798057917.6222994,
+    "mtime": 1798284512.123,
+    "seen": 1798284815.869891,
     "ast_hash": "32e7ed6bda42c193d3f499ab64dcbc47",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/alpine_glove_r.webp": {
-    "mtime": 1798055233.208,
-    "seen": 1798057917.6223006,
+    "mtime": 1798284512.121,
+    "seen": 1798284815.8698921,
     "ast_hash": "4ec02ac159f652c6f9b6f45270df4c07",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/alpine_sleeve.webp": {
-    "mtime": 1798055233.017,
-    "seen": 1798057917.6223028,
+    "mtime": 1798284511.942,
+    "seen": 1798284815.8698933,
     "ast_hash": "b270d68ffd66518191d36806590e5180",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/aston_martin_glove_l.webp": {
-    "mtime": 1798055231.241,
-    "seen": 1798057917.6223047,
+    "mtime": 1798284510.41,
+    "seen": 1798284815.869895,
     "ast_hash": "1b0196229dc8e9f9918e8b864ce7c933",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/aston_martin_glove_r.webp": {
-    "mtime": 1798055231.226,
-    "seen": 1798057917.6223063,
+    "mtime": 1798284510.41,
+    "seen": 1798284815.8698962,
     "ast_hash": "21f74a76035918d4f09cb140f3c42de0",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/aston_martin_sleeve.webp": {
-    "mtime": 1798055231.041,
-    "seen": 1798057917.6223075,
+    "mtime": 1798284510.242,
+    "seen": 1798284815.8698974,
     "ast_hash": "af54db905c64a5f27ae7574f6e01c4b8",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/audi_glove_l.webp": {
-    "mtime": 1798055236.115,
-    "seen": 1798057917.6223097,
+    "mtime": 1798284514.627,
+    "seen": 1798284815.869899,
     "ast_hash": "40421dec37230d98a1bbbce11575585b",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/audi_glove_r.webp": {
-    "mtime": 1798055236.117,
-    "seen": 1798057917.6223106,
+    "mtime": 1798284514.626,
+    "seen": 1798284815.8699,
     "ast_hash": "391d8e609a43c9ba83cbaa53d20d34c6",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/audi_sleeve.webp": {
-    "mtime": 1798055235.913,
-    "seen": 1798057917.6223125,
+    "mtime": 1798284514.435,
+    "seen": 1798284815.8699014,
     "ast_hash": "068bee6e2397aa75ad16ce7164b1a1c2",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/cadillac_glove_l.webp": {
-    "mtime": 1798055236.93,
-    "seen": 1798057917.6223233,
+    "mtime": 1798284515.391,
+    "seen": 1798284815.8705847,
     "ast_hash": "eecdea5de82a3eafb649483e6353ddaa",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/cadillac_glove_r.webp": {
-    "mtime": 1798055236.934,
-    "seen": 1798057917.6223245,
+    "mtime": 1798284515.391,
+    "seen": 1798284815.8705862,
     "ast_hash": "de474d4080c43c5cc015c3d05fd4ebcb",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/cadillac_sleeve.webp": {
-    "mtime": 1798055236.764,
-    "seen": 1798057917.6223264,
+    "mtime": 1798284515.24,
+    "seen": 1798284815.8705873,
     "ast_hash": "9e766f0a90ab655e25eaac444ed795b8",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/ferrari_glove_l.webp": {
-    "mtime": 1798055227.362,
-    "seen": 1798057917.6223273,
+    "mtime": 1798284507.137,
+    "seen": 1798284815.870593,
     "ast_hash": "3ac2ede2fb9d22edc3b35e454affbfb9",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/ferrari_glove_r.webp": {
-    "mtime": 1798055227.357,
-    "seen": 1798057917.6223285,
+    "mtime": 1798284507.155,
+    "seen": 1798284815.8705943,
     "ast_hash": "344dac9a14429fc4d355d675813bc0fa",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/ferrari_sleeve.webp": {
-    "mtime": 1798055227.154,
-    "seen": 1798057917.6223292,
+    "mtime": 1798284506.974,
+    "seen": 1798284815.8705952,
     "ast_hash": "9277c1d224850a7263d465db30caaa3c",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/haas_glove_l.webp": {
-    "mtime": 1798055234.869,
-    "seen": 1798057917.6223352,
+    "mtime": 1798284513.588,
+    "seen": 1798284815.8705966,
     "ast_hash": "4f910746efd06e3fe427a6e951137708",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/haas_glove_r.webp": {
-    "mtime": 1798055234.877,
-    "seen": 1798057917.6223366,
+    "mtime": 1798284513.592,
+    "seen": 1798284815.8705974,
     "ast_hash": "624c2b6fa2cb967895624826275106ac",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/haas_sleeve.webp": {
-    "mtime": 1798055234.716,
-    "seen": 1798057917.6223376,
+    "mtime": 1798284513.441,
+    "seen": 1798284815.8705988,
     "ast_hash": "25f9d6b83640a555126b6ac778a9c395",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/mclaren_glove_l.webp": {
-    "mtime": 1798055229.536,
-    "seen": 1798057917.6223485,
+    "mtime": 1798284508.947,
+    "seen": 1798284815.8715296,
     "ast_hash": "846a463b74ccbfda48da7eb965c2fc75",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/mclaren_glove_r.webp": {
-    "mtime": 1798055229.536,
-    "seen": 1798057917.6223497,
+    "mtime": 1798284508.947,
+    "seen": 1798284815.871532,
     "ast_hash": "3f920a89d14925fac1abf353f8bc2da9",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/mclaren_sleeve.webp": {
-    "mtime": 1798055229.342,
-    "seen": 1798057917.622351,
+    "mtime": 1798284508.761,
+    "seen": 1798284815.8715343,
     "ast_hash": "f28cade30f78c6b987a033146ab187d3",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/mercedes_glove_l.webp": {
-    "mtime": 1798055228.312,
-    "seen": 1798057917.6223552,
+    "mtime": 1798284507.91,
+    "seen": 1798284815.8718598,
     "ast_hash": "c71305a4ba99448d92cb0fdf4c7f6906",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/mercedes_glove_r.webp": {
-    "mtime": 1798055228.306,
-    "seen": 1798057917.6223564,
+    "mtime": 1798284507.91,
+    "seen": 1798284815.871862,
     "ast_hash": "eee0be5bb393df56eb41ba3ef91dd70a",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/mercedes_sleeve.webp": {
-    "mtime": 1798055228.09,
-    "seen": 1798057917.622358,
+    "mtime": 1798284507.726,
+    "seen": 1798284815.8718634,
     "ast_hash": "77e3ad4bb2db320bb886402a2ccd1e44",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/racing_bulls_glove_l.webp": {
-    "mtime": 1798055234.115,
-    "seen": 1798057917.6223652,
+    "mtime": 1798284512.907,
+    "seen": 1798284815.872513,
     "ast_hash": "5d62de1a76b73860748dd68516cce3d5",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/racing_bulls_glove_r.webp": {
-    "mtime": 1798055234.104,
-    "seen": 1798057917.6223664,
+    "mtime": 1798284512.907,
+    "seen": 1798284815.8725142,
     "ast_hash": "da7f659362905cf3193a350d05643368",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/racing_bulls_sleeve.webp": {
-    "mtime": 1798055233.918,
-    "seen": 1798057917.6223674,
+    "mtime": 1798284512.725,
+    "seen": 1798284815.8725157,
     "ast_hash": "9df0b630de7a7a1eabc29051736db2d8",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/red_bull_glove_l.webp": {
-    "mtime": 1798055230.41,
-    "seen": 1798057917.6223686,
+    "mtime": 1798284509.692,
+    "seen": 1798284815.8725173,
     "ast_hash": "b367932260cff639a7b2a4c6be8641ef",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/red_bull_glove_r.webp": {
-    "mtime": 1798055230.399,
-    "seen": 1798057917.6223698,
+    "mtime": 1798284509.694,
+    "seen": 1798284815.8725193,
     "ast_hash": "7ab8169ce13f81fbf8d0aefe2068a8a9",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/red_bull_sleeve.webp": {
-    "mtime": 1798055230.195,
-    "seen": 1798057917.6223705,
+    "mtime": 1798284509.511,
+    "seen": 1798284815.8725204,
     "ast_hash": "574faaeadfe810b4a62407bb3a8fff12",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/williams_glove_l.webp": {
-    "mtime": 1798055232.336,
-    "seen": 1798057917.622375,
+    "mtime": 1798284511.376,
+    "seen": 1798284815.8728187,
     "ast_hash": "b3020001cb79998f02b9c95ea00cd98b",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/williams_glove_r.webp": {
-    "mtime": 1798055232.336,
-    "seen": 1798057917.622376,
+    "mtime": 1798284511.376,
+    "seen": 1798284815.8728201,
     "ast_hash": "f5346eb418afbd2577e0caf783b61bb2",
     "semantic_hash": ""
   },
   "public/assets/3d/drivers/liveries/williams_sleeve.webp": {
-    "mtime": 1798055232.139,
-    "seen": 1798057917.622377,
+    "mtime": 1798284511.208,
+    "seen": 1798284815.8728216,
     "ast_hash": "7efe56172c407dcc7d2f0c27c8a7cec2",
     "semantic_hash": ""
   },
   "scripts/run-tests.mjs": {
-    "mtime": 1798161876.4957016,
-    "seen": 1798161970.0290403,
-    "ast_hash": "c9b3951a595d8e1abe82d72d997dedec",
+    "mtime": 1798288067.160384,
+    "seen": 1798288240.20898,
+    "ast_hash": "f8c8e9fa1681e2ff15f9b17b670c28ae",
     "semantic_hash": ""
   },
   "src/ai/RealRacelineLoader.js": {
@@ -3000,9 +3000,9 @@
     "semantic_hash": ""
   },
   "src/config/classic_cars_data.js": {
-    "mtime": 1798151067.9583757,
-    "seen": 1798151447.9910214,
-    "ast_hash": "ead868c0405ac0646b042ebae570c4d2",
+    "mtime": 1798284556.3212605,
+    "seen": 1798284815.8425012,
+    "ast_hash": "687bba1e5424617aaf0d67b892663966",
     "semantic_hash": ""
   },
   "public/assets/drivers/barrichello.webp": {
@@ -3084,9 +3084,9 @@
     "semantic_hash": ""
   },
   "src/telemetry/TelemetryFormat.js": {
-    "mtime": 1798151175.092984,
-    "seen": 1798151447.9957576,
-    "ast_hash": "525acfb6df091f80ff445dc4789d720f",
+    "mtime": 1798288146.405537,
+    "seen": 1798288240.2165759,
+    "ast_hash": "9c5fa4d798cf230e2b4dc804292d5a29",
     "semantic_hash": ""
   },
   "src/telemetry/TelemetryLibraryStorage.js": {
@@ -3102,9 +3102,9 @@
     "semantic_hash": ""
   },
   "src/ui/TelemetryChartView.js": {
-    "mtime": 1798159523.3480575,
-    "seen": 1798159627.3841736,
-    "ast_hash": "23597fe94d8c3cd39fbcf1816efefc75",
+    "mtime": 1798291702.500983,
+    "seen": 1798291773.0023196,
+    "ast_hash": "7bb0d2a5a9a7e21d89f53bf1d22c232b",
     "semantic_hash": ""
   },
   "docs/SUPABASE_SETUP.md": {
@@ -3492,9 +3492,9 @@
     "semantic_hash": ""
   },
   "src/config/vehiclePhysicsProfiles.js": {
-    "mtime": 1798144697.2604685,
-    "seen": 1798144817.0690923,
-    "ast_hash": "339bac619c8f0d7d95bb10bbb7835a1e",
+    "mtime": 1798284556.6863883,
+    "seen": 1798284815.843439,
+    "ast_hash": "48a24c9cb491a187b51db2aba2ec5083",
     "semantic_hash": ""
   },
   "PROMPT/prompt-velocit\u00e0.md": {
@@ -3792,21 +3792,21 @@
     "semantic_hash": ""
   },
   "src/config/customHudConfig.js": {
-    "mtime": 1798159472.049843,
-    "seen": 1798159627.371172,
-    "ast_hash": "be3e2d85b6a25493da8ebf2460cda214",
+    "mtime": 1798288016.1954765,
+    "seen": 1798288240.211551,
+    "ast_hash": "f2245c2105993e51dde10ffa56e6115f",
     "semantic_hash": ""
   },
   "src/ui/CustomHudWidgets.js": {
-    "mtime": 1798159472.634775,
-    "seen": 1798159627.383569,
-    "ast_hash": "9a704c3bdd0960e3d63d209d0f35703f",
+    "mtime": 1798288016.816077,
+    "seen": 1798288240.2220025,
+    "ast_hash": "ba0903e1173089ea4c1379471fcc125c",
     "semantic_hash": ""
   },
   "src/ui/HudEditorOverlay.js": {
-    "mtime": 1798155466.2204895,
-    "seen": 1798155546.0294185,
-    "ast_hash": "8d73a53129e1d66a09ace349809b17f1",
+    "mtime": 1798288016.5461895,
+    "seen": 1798288240.2220047,
+    "ast_hash": "6274c466c4867d837f20465040aaed6d",
     "semantic_hash": ""
   },
   "src/ui/HudWidgetPreviews.js": {
@@ -3819,6 +3819,42 @@
     "mtime": 1798159442.7005126,
     "seen": 1798159627.3733451,
     "ast_hash": "6bce9ab3a73178a1137672a9503afae7",
+    "semantic_hash": ""
+  },
+  "scripts/optimize-vetture3.mjs": {
+    "mtime": 1798284479.8907347,
+    "seen": 1798284815.8409007,
+    "ast_hash": "7bb0ae8137d37b1dc5714c35c513bbb3",
+    "semantic_hash": ""
+  },
+  "public/assets/3d/drivers/liveries/corvette_glove_l.webp": {
+    "mtime": 1798284526.056,
+    "seen": 1798284815.87059,
+    "ast_hash": "6fb08f72cb636ba80bc5e404ee932387",
+    "semantic_hash": ""
+  },
+  "public/assets/3d/drivers/liveries/corvette_glove_r.webp": {
+    "mtime": 1798284526.056,
+    "seen": 1798284815.870591,
+    "ast_hash": "1fbb56d6e072e634bd7d79cd6c97e401",
+    "semantic_hash": ""
+  },
+  "public/assets/3d/drivers/liveries/corvette_sleeve.webp": {
+    "mtime": 1798284525.837,
+    "seen": 1798284815.870592,
+    "ast_hash": "ba9dcdedf296e15520cffa94b4aa1327",
+    "semantic_hash": ""
+  },
+  "src/assets/logos/corvette.svg": {
+    "mtime": 1798284479.4338243,
+    "seen": 1798284815.896394,
+    "ast_hash": "978f8c15018ad6d7e045b5e4b5fbd5d7",
+    "semantic_hash": ""
+  },
+  "src/telemetry/LiveDeltaTracker.js": {
+    "mtime": 1798287967.8900766,
+    "seen": 1798288240.2165732,
+    "ast_hash": "1792e06e9e8e9252bd5e82e8f4157c1c",
     "semantic_hash": ""
   },
   "package-lock.json": {

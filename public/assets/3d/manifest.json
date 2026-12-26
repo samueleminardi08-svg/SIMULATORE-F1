@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-23T17:20:43.564Z",
+  "generatedAt": "2026-12-26T11:28:11.407Z",
   "dracoDecoderPath": "draco/",
   "textures": {
     "asphalt_pit_lane": {
@@ -435,6 +435,12 @@
       "draco": true,
       "source": "local"
     },
+    "bmw_m4_gt3_carbon_2022": {
+      "path": "assets/3d/cars/bmw_m4_gt3_carbon_2022.glb",
+      "sizeBytes": 7314476,
+      "draco": true,
+      "source": "local"
+    },
     "bugatti_eb110_lm": {
       "path": "assets/3d/cars/bugatti_eb110_lm.glb",
       "sizeBytes": 5277204,
@@ -453,9 +459,15 @@
       "draco": true,
       "source": "Tyler_Dave"
     },
+    "corvette_c8r_gt3_tf_sport": {
+      "path": "assets/3d/cars/corvette_c8r_gt3_tf_sport.glb",
+      "sizeBytes": 6747468,
+      "draco": true,
+      "source": "local"
+    },
     "ferrari_296_gt3": {
       "path": "assets/3d/cars/ferrari_296_gt3.glb",
-      "sizeBytes": 5174912,
+      "sizeBytes": 3613868,
       "draco": true,
       "source": "local"
     },
@@ -686,110 +698,10 @@
       "source": "local"
     },
     "f1_glove_liveries": {
-      "ferrari": {
-        "gloveL": "assets/3d/drivers/liveries/ferrari_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/ferrari_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/ferrari_sleeve.webp"
-      },
-      "mercedes": {
-        "gloveL": "assets/3d/drivers/liveries/mercedes_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/mercedes_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/mercedes_sleeve.webp"
-      },
-      "mclaren": {
-        "gloveL": "assets/3d/drivers/liveries/mclaren_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/mclaren_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/mclaren_sleeve.webp"
-      },
-      "red_bull": {
-        "gloveL": "assets/3d/drivers/liveries/red_bull_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/red_bull_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/red_bull_sleeve.webp"
-      },
-      "aston_martin": {
-        "gloveL": "assets/3d/drivers/liveries/aston_martin_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/aston_martin_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/aston_martin_sleeve.webp"
-      },
-      "williams": {
-        "gloveL": "assets/3d/drivers/liveries/williams_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/williams_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/williams_sleeve.webp"
-      },
-      "alpine": {
-        "gloveL": "assets/3d/drivers/liveries/alpine_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/alpine_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/alpine_sleeve.webp"
-      },
-      "racing_bulls": {
-        "gloveL": "assets/3d/drivers/liveries/racing_bulls_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/racing_bulls_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/racing_bulls_sleeve.webp"
-      },
-      "haas": {
-        "gloveL": "assets/3d/drivers/liveries/haas_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/haas_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/haas_sleeve.webp"
-      },
-      "audi": {
-        "gloveL": "assets/3d/drivers/liveries/audi_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/audi_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/audi_sleeve.webp"
-      },
-      "cadillac": {
-        "gloveL": "assets/3d/drivers/liveries/cadillac_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/cadillac_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/cadillac_sleeve.webp"
-      },
-      "renault": {
-        "gloveL": "assets/3d/drivers/liveries/renault_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/renault_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/renault_sleeve.webp"
-      },
-      "alfa_romeo": {
-        "gloveL": "assets/3d/drivers/liveries/alfa_romeo_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/alfa_romeo_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/alfa_romeo_sleeve.webp"
-      },
-      "bugatti": {
-        "gloveL": "assets/3d/drivers/liveries/bugatti_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/bugatti_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/bugatti_sleeve.webp"
-      },
-      "lamborghini": {
-        "gloveL": "assets/3d/drivers/liveries/lamborghini_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/lamborghini_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/lamborghini_sleeve.webp"
-      },
-      "mercedes_amg": {
-        "gloveL": "assets/3d/drivers/liveries/mercedes_amg_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/mercedes_amg_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/mercedes_amg_sleeve.webp"
-      },
-      "bmw": {
-        "gloveL": "assets/3d/drivers/liveries/bmw_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/bmw_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/bmw_sleeve.webp"
-      },
-      "lotus": {
-        "gloveL": "assets/3d/drivers/liveries/lotus_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/lotus_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/lotus_sleeve.webp"
-      },
-      "porsche": {
-        "gloveL": "assets/3d/drivers/liveries/porsche_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/porsche_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/porsche_sleeve.webp"
-      },
-      "mazda": {
-        "gloveL": "assets/3d/drivers/liveries/mazda_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/mazda_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/mazda_sleeve.webp"
-      },
-      "peugeot": {
-        "gloveL": "assets/3d/drivers/liveries/peugeot_glove_l.webp",
-        "gloveR": "assets/3d/drivers/liveries/peugeot_glove_r.webp",
-        "sleeve": "assets/3d/drivers/liveries/peugeot_sleeve.webp"
+      "corvette": {
+        "gloveL": "assets/3d/drivers/liveries/corvette_glove_l.webp",
+        "gloveR": "assets/3d/drivers/liveries/corvette_glove_r.webp",
+        "sleeve": "assets/3d/drivers/liveries/corvette_sleeve.webp"
       }
     }
   },

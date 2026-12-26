@@ -334,6 +334,7 @@ const KNOWN_GLOVE_LIVERY_TEAMS = new Set([
   'porsche',
   'mazda',
   'peugeot',
+  'corvette',
 ]);
 
 /**

@@ -162,6 +162,18 @@ export const CLASSIC_TEAMS = Object.freeze({
     badgeLabel: 'HYPERCAR',
     driverGloveTeamId: 'peugeot',
   }),
+  corvette: Object.freeze({
+    id: 'corvette',
+    name: 'Corvette Racing',
+    primaryColor: '#facc15',
+    secondaryColor: '#0f172a',
+    wingColor: '#dc2626',
+    pace: 0.976,
+    isClassic: true,
+    defaultModel: 'c8r_gt3',
+    badgeLabel: 'GT3',
+    driverGloveTeamId: 'corvette',
+  }),
 });
 
 export const ALL_SELECTABLE_TEAMS = Object.freeze({
@@ -491,6 +503,19 @@ export const CAR_MODELS_BY_TEAM = Object.freeze({
       paceLabel: 'GT3 • P58 3.0 BITURBO',
       driverTeamId: 'bmw',
     }),
+    Object.freeze({
+      id: 'm4_gt3_carbon',
+      label: 'M4 GT3 Full Carbon (2022)',
+      shortLabel: 'M4 CARBON',
+      year: 2022,
+      category: 'gt3',
+      templateKey: 'bmw_m4_gt3_carbon_2022',
+      is2026Default: false,
+      isClosedCockpit: true,
+      isNonF1: true,
+      paceLabel: 'GT3 • G82 FULL CARBON P58',
+      driverTeamId: 'bmw',
+    }),
   ]),
   lotus: Object.freeze([
     Object.freeze({
@@ -548,6 +573,21 @@ export const CAR_MODELS_BY_TEAM = Object.freeze({
       isNonF1: true,
       paceLabel: 'WEC HYPERCAR • LE MANS 2024',
       driverTeamId: 'peugeot',
+    }),
+  ]),
+  corvette: Object.freeze([
+    Object.freeze({
+      id: 'c8r_gt3',
+      label: 'C8.R GT3 TF Sport',
+      shortLabel: 'C8.R GT3',
+      year: 2024,
+      category: 'gt3',
+      templateKey: 'corvette_c8r_gt3_tf_sport',
+      is2026Default: false,
+      isClosedCockpit: true,
+      isNonF1: true,
+      paceLabel: 'GT3 • V8 5.5 TF SPORT',
+      driverTeamId: 'corvette',
     }),
   ]),
 });
@@ -650,6 +690,15 @@ export const CLASSIC_DRIVERS_BY_TEMPLATE = Object.freeze({
     Object.freeze({ id: 'vdl_m4', name: 'Sheldon van der Linde', code: 'VDL', number: 31, teamId: 'bmw', helmetColor: '#0284c7', skill: 0.984, roleLabel: 'BMW M Team WRT' }),
     Object.freeze({ id: 'dvanthoor_m4', name: 'Dries Vanthoor', code: 'VAN', number: 32, teamId: 'bmw', helmetColor: '#f8fafc', skill: 0.983, roleLabel: 'BMW M Team WRT' }),
   ]),
+  bmw_m4_gt3_carbon_2022: Object.freeze([
+    Object.freeze({ id: 'eng_m4c', name: 'Philipp Eng', code: 'ENG', number: 1, teamId: 'bmw', helmetColor: '#0f172a', skill: 0.984, roleLabel: 'BMW M4 GT3 Carbon' }),
+    Object.freeze({ id: 'klingmann_m4c', name: 'Jens Klingmann', code: 'KLI', number: 20, teamId: 'bmw', helmetColor: '#0284c7', skill: 0.982, roleLabel: 'BMW M4 GT3 Carbon' }),
+  ]),
+  corvette_c8r_gt3_tf_sport: Object.freeze([
+    Object.freeze({ id: 'juncadella_c8r', name: 'Daniel Juncadella', code: 'JUN', number: 82, teamId: 'corvette', helmetColor: '#facc15', skill: 0.985, roleLabel: 'TF Sport #82' }),
+    Object.freeze({ id: 'eastwood_c8r', name: 'Charlie Eastwood', code: 'EAS', number: 81, teamId: 'corvette', helmetColor: '#dc2626', skill: 0.983, roleLabel: 'TF Sport #81' }),
+    Object.freeze({ id: 'andrade_c8r', name: 'Rui Andrade', code: 'AND', number: 81, teamId: 'corvette', helmetColor: '#f8fafc', skill: 0.980, roleLabel: 'TF Sport #81' }),
+  ]),
   audi_r8_lms_gt3_2019: Object.freeze([
     Object.freeze({ id: 'mies_r8', name: 'Christopher Mies', code: 'MIE', number: 29, teamId: 'audi', helmetColor: '#dc2626', skill: 0.983, roleLabel: 'Audi Sport Land' }),
     Object.freeze({ id: 'kvdl_r8', name: 'Kelvin van der Linde', code: 'VDL', number: 31, teamId: 'audi', helmetColor: '#f8fafc', skill: 0.984, roleLabel: 'Audi Sport Land' }),
@@ -681,7 +730,10 @@ export const TEMPLATE_TO_DRIVER_TEAM_ID = Object.freeze({
   mercedes_amg: 'mercedes_amg',
   bmw_m3_touring_24h: 'bmw',
   bmw_m4_gt3_2022: 'bmw',
+  bmw_m4_gt3_carbon_2022: 'bmw',
   bmw: 'bmw',
+  corvette_c8r_gt3_tf_sport: 'corvette',
+  corvette: 'corvette',
   ferrari_f2004: 'ferrari',
   ferrari_312t_1976: 'ferrari',
   ferrari_296_gt3: 'ferrari',
@@ -900,6 +952,7 @@ export function loadSavedTeamModelVariants() {
     porsche: '992_gt3_r',
     mazda: '787b',
     peugeot: '9x8_evo',
+    corvette: 'c8r_gt3',
   };
   try {
     if (typeof window === 'undefined' || !window.localStorage) return defaults;

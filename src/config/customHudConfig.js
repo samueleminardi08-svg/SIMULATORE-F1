@@ -339,16 +339,29 @@ export const WIDGET_CATALOG = Object.freeze({
     multiInstance: false,
     defaultPlacement: { xPct: 50.0, yPct: 3.0, anchor: 'tc', scale: 1.0, opacity: 0.96, bgStyle: 'glass', cameraRule: 'all' },
     defaultOptions: {
+      referenceMode: 'personal',
       showCurrent: true,
       showLast: true,
       showBest: true,
       showDeltaBar: true,
+      showSpeedTrend: true,
     },
     optionDefs: [
+      {
+        key: 'referenceMode',
+        type: 'select',
+        label: 'Riferimento Delta',
+        choices: [
+          { value: 'personal', label: 'Personale di sempre' },
+          { value: 'global', label: 'Record Globale' },
+          { value: 'session', label: 'Sessione attuale' },
+        ],
+      },
       { key: 'showCurrent', type: 'bool', label: 'Tempo giro corrente' },
       { key: 'showLast', type: 'bool', label: 'Ultimo giro' },
       { key: 'showBest', type: 'bool', label: 'Miglior giro' },
       { key: 'showDeltaBar', type: 'bool', label: 'Barra delta visiva' },
+      { key: 'showSpeedTrend', type: 'bool', label: 'Trend velocità vs ghost' },
     ],
   },
   sectors_strip: {

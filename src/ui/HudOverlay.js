@@ -623,6 +623,12 @@ export class HudOverlay {
     return this._customHudWidgets;
   }
 
+  getDeltaReferenceMode() {
+    const w = this._customHudProfile?.widgets?.find((x) => x.type === 'lap_delta');
+    const mode = w?.options?.referenceMode;
+    return mode === 'global' || mode === 'session' || mode === 'personal' ? mode : 'personal';
+  }
+
   setHudEditorMode(active, { cameraOverride = null } = {}) {
     this._hudEditorActive = Boolean(active);
     this._hudEditorCameraOverride = cameraOverride || null;
