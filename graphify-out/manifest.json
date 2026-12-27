@@ -36,9 +36,9 @@
     "semantic_hash": ""
   },
   "src/core/WorldState.js": {
-    "mtime": 1798151518.7321413,
-    "seen": 1798151613.619579,
-    "ast_hash": "b6015fd8320af2d3f9a4efb22050c7a4",
+    "mtime": 1798411707.4705615,
+    "seen": 1798411883.4979937,
+    "ast_hash": "92ee64669f6115c0537851ef68e37023",
     "semantic_hash": ""
   },
   "src/input/InputManager.js": {
@@ -48,9 +48,9 @@
     "semantic_hash": ""
   },
   "src/main.js": {
-    "mtime": 1798288017.3253336,
-    "seen": 1798288240.2130396,
-    "ast_hash": "99c404de01e3731ffbab8fe34590103a",
+    "mtime": 1798415370.4248013,
+    "seen": 1798415500.4264553,
+    "ast_hash": "5723024ae177d6a47b5c40cb3e24b0c3",
     "semantic_hash": ""
   },
   "src/physics/CarPhysics.js": {
@@ -84,8 +84,8 @@
     "semantic_hash": ""
   },
   "index.html": {
-    "mtime": 1798163758.8525105,
-    "seen": 1798163951.515776,
+    "mtime": 1798415370.1935945,
+    "seen": 1798415500.4433525,
     "ast_hash": "87f8e059506a48f5d5f11959b407edbd",
     "semantic_hash": ""
   },
@@ -168,8 +168,8 @@
     "semantic_hash": ""
   },
   "src/ui/MenuManager.js": {
-    "mtime": 1798163784.799258,
-    "seen": 1798163951.511093,
+    "mtime": 1798415370.6182404,
+    "seen": 1798415500.4395125,
     "ast_hash": "c83cad15a0ceaabb93ff456faf1eccdb",
     "semantic_hash": ""
   },
@@ -456,9 +456,9 @@
     "semantic_hash": ""
   },
   "src/career/TrackRecordsStorage.js": {
-    "mtime": 1798158638.7066314,
-    "seen": 1798158731.3365448,
-    "ast_hash": "44c8c661c5901c2bef0906ba19c53edb",
+    "mtime": 1798415370.9909966,
+    "seen": 1798415500.42384,
+    "ast_hash": "9fa7427ab17dc98367850273d675b18b",
     "semantic_hash": ""
   },
   "public/assets/3d/manifest.json": {
@@ -1362,9 +1362,9 @@
     "semantic_hash": ""
   },
   "scripts/run-tests.mjs": {
-    "mtime": 1798288067.160384,
-    "seen": 1798288240.20898,
-    "ast_hash": "f8c8e9fa1681e2ff15f9b17b670c28ae",
+    "mtime": 1798415399.7460396,
+    "seen": 1798415500.4224665,
+    "ast_hash": "dcbcb4ee652cb54381706ed5ab600c3c",
     "semantic_hash": ""
   },
   "src/ai/RealRacelineLoader.js": {
@@ -2256,9 +2256,9 @@
     "semantic_hash": ""
   },
   "src/career/AccountStorage.js": {
-    "mtime": 1797968090.4503634,
-    "seen": 1797968425.8122497,
-    "ast_hash": "d62c5ee929dff9a02ec623c75e42e968",
+    "mtime": 1798415246.6015992,
+    "seen": 1798415348.5120454,
+    "ast_hash": "2dd545e4c09a70f74d846a32201b427d",
     "semantic_hash": ""
   },
   "public/assets/drivers/albon.webp": {
@@ -3066,9 +3066,9 @@
     "semantic_hash": ""
   },
   "src/cloud/CloudSyncService.js": {
-    "mtime": 1798159427.7292314,
-    "seen": 1798159627.3709643,
-    "ast_hash": "4fd65c567f6b7af0cf8bfbecdeefe5cd",
+    "mtime": 1798412550.1452043,
+    "seen": 1798412762.2903004,
+    "ast_hash": "421913c684594ff9fa5923188fb11a7a",
     "semantic_hash": ""
   },
   "src/config/supabaseConfig.js": {
@@ -3084,9 +3084,9 @@
     "semantic_hash": ""
   },
   "src/telemetry/TelemetryFormat.js": {
-    "mtime": 1798288146.405537,
-    "seen": 1798288240.2165759,
-    "ast_hash": "9c5fa4d798cf230e2b4dc804292d5a29",
+    "mtime": 1798412550.7615738,
+    "seen": 1798412762.2964382,
+    "ast_hash": "e70d2246ded89568a750c6c0a85305a6",
     "semantic_hash": ""
   },
   "src/telemetry/TelemetryLibraryStorage.js": {
@@ -3096,15 +3096,15 @@
     "semantic_hash": ""
   },
   "src/ui/TelemetryAndCloudController.js": {
-    "mtime": 1798159415.8463247,
-    "seen": 1798159627.3841722,
-    "ast_hash": "7a8a82b49ffd8f247cbcf471eba08a78",
+    "mtime": 1798415370.8008177,
+    "seen": 1798415500.4397483,
+    "ast_hash": "d01f3de33441aa9a10729a125bdec00e",
     "semantic_hash": ""
   },
   "src/ui/TelemetryChartView.js": {
-    "mtime": 1798291702.500983,
-    "seen": 1798291773.0023196,
-    "ast_hash": "7bb0d2a5a9a7e21d89f53bf1d22c232b",
+    "mtime": 1798415399.7406712,
+    "seen": 1798415500.4397516,
+    "ast_hash": "67e20424f2bdc8bdeef356ea1a29d30c",
     "semantic_hash": ""
   },
   "docs/SUPABASE_SETUP.md": {
@@ -3855,6 +3855,12 @@
     "mtime": 1798287967.8900766,
     "seen": 1798288240.2165732,
     "ast_hash": "1792e06e9e8e9252bd5e82e8f4157c1c",
+    "semantic_hash": ""
+  },
+  "src/ui/TelemetryTopDownReplay.js": {
+    "mtime": 1798412918.6149907,
+    "seen": 1798412936.6266866,
+    "ast_hash": "40dba8fa21de701715a8066e9cae3aea",
     "semantic_hash": ""
   },
   "package-lock.json": {

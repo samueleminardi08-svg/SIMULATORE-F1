@@ -1493,16 +1493,27 @@ export class WorldState {
     }
 
     if (car.timing) {
+      const spawnProgress = (((spawnArc - startArc) % totalLength) + totalLength) % totalLength / totalLength;
       car.timing.isOutLap = true;
       car.timing.lapStarted = false;
       car.timing.currentLapTime = 0;
-      car.timing.currentLapInvalidated = false;
-      car.timing.pendingTrackLimitPenalty = 0;
-      car.timing.prevArcDistance = spawnArc;
-      car.timing.currentSector = 0;
       car.timing.sectorStartTime = 0;
-      car.timing.currentSectors = [null, null, null];
-      car.timing.lastCrossedLapTime = null;
+      car.timing.currentSectorIndex = 0;
+      car.timing.highestSectorReached = 0;
+      car.timing.rawLapProgress = spawnProgress;
+      car.timing.lapProgress = spawnProgress;
+      car.timing.currentSectorStatuses = ['pending', 'pending', 'pending'];
+      car.timing.currentSectorTimes = [null, null, null];
+      car.timing.currentLapSplits = [null, null, null];
+      car.timing.pendingCompletedSectors = [];
+      car.timing.lastCompletedSector = null;
+      car.timing.currentLapInvalidated = false;
+      car.timing.nextLapInvalidated = false;
+      car.timing.pendingTrackLimitPenalty = 0;
+      car.timing.liveDelta = null;
+      car.timing.liveDeltaSpeedKmh = null;
+      car.timing.liveDeltaTrend = 'none';
+      car.timing.isStandingStartLap = false;
     }
 
     return {

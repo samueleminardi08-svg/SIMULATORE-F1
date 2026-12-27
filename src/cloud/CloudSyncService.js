@@ -13,6 +13,7 @@
 import {
   deriveAccountCode,
   exportAccountFullSnapshot,
+  getAccountScopedKey,
   getActiveAccount,
   importAccountFullSnapshot,
   updateActiveAccountProfile,
@@ -23,7 +24,11 @@ import {
   getVehiclePhysicsProfile,
   resolveVehicleClassId,
 } from '../config/vehiclePhysicsProfiles.js';
-import { MIN_VALID_LAP_SEC } from '../career/TrackRecordsStorage.js';
+import {
+  MIN_VALID_LAP_SEC,
+  PENDING_CLOUD_TIMES_WIPE_KEY,
+  runFlyingLapSectorFixIfNeeded,
+} from '../career/TrackRecordsStorage.js';
 import {
   generateTelemetryId,
   normalizeTelemetryLap,
@@ -357,18 +362,43 @@ export class CloudSyncService {
     );
 
     if (snapshot && typeof snapshot === 'object') {
-      importAccountFullSnapshot(
-        account.id,
-        {
-          career_state: snapshot.career_state,
-          track_records: snapshot.track_records,
-          settings: snapshot.settings,
-          saved_telemetries: Array.isArray(savedTelemetries)
-            ? savedTelemetries
-            : snapshot.saved_telemetries,
-        },
-        this.explicitStorage
+      const storage = resolveStorage(this.explicitStorage);
+      const pendingWipeKey = getAccountScopedKey(account.id, PENDING_CLOUD_TIMES_WIPE_KEY);
+      const hasPendingWipe = Boolean(
+        storage && typeof storage.getItem === 'function' && storage.getItem(pendingWipeKey) === '1'
       );
+
+      if (hasPendingWipe) {
+        // Evita che il cloud ri-importi i vecchi tempi appena cancellati localmente
+        importAccountFullSnapshot(
+          account.id,
+          {
+            career_state: snapshot.career_state,
+            track_records: {},
+            settings: snapshot.settings,
+            saved_telemetries: [],
+          },
+          this.explicitStorage
+        );
+        this._flushPendingCloudTimesWipe(account.id, userId);
+      } else {
+        importAccountFullSnapshot(
+          account.id,
+          {
+            career_state: snapshot.career_state,
+            track_records: snapshot.track_records,
+            settings: snapshot.settings,
+            saved_telemetries: Array.isArray(savedTelemetries)
+              ? savedTelemetries
+              : snapshot.saved_telemetries,
+          },
+          this.explicitStorage
+        );
+        const fixRes = runFlyingLapSectorFixIfNeeded(this.explicitStorage);
+        if (fixRes?.changed) {
+          this.scheduleSync(800);
+        }
+      }
     } else if (Array.isArray(savedTelemetries)) {
       replaceSavedTelemetries(savedTelemetries, this.explicitStorage);
     }
@@ -751,6 +781,26 @@ export class CloudSyncService {
       userEntry.snapshot,
       userEntry.savedTelemetries
     );
+  }
+
+  async _flushPendingCloudTimesWipe(accountId, userId) {
+    const storage = resolveStorage(this.explicitStorage);
+    const pendingWipeKey = getAccountScopedKey(accountId, PENDING_CLOUD_TIMES_WIPE_KEY);
+    try {
+      if (this._config.configured && this._session?.mode === 'supabase' && userId) {
+        const sb = await this._ensureSupabaseClient();
+        // Svuota solo i record personali dell'account e le sue telemetrie salvate;
+        // NON tocca global_lap_records (il record mondiale di Melbourne resta intatto!)
+        await sb.from('account_snapshots').update({
+          track_records: {},
+          updated_at: new Date().toISOString(),
+        }).eq('user_id', userId);
+        await sb.from('saved_telemetries').delete().eq('user_id', userId);
+      }
+      storage?.removeItem?.(pendingWipeKey);
+    } catch {
+      // Mantiene il flag attivo così verrà riprovato al prossimo avvio online
+    }
   }
 
   scheduleSync(delayMs = 1500) {

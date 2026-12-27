@@ -307,6 +307,80 @@ export function downloadTelemetryLap(lap, format = 'json') {
 }
 
 /**
+ * Interpola tutti i canali telemetrici di un giro a un istante temporale `timeSec` ∈ [0, lapTimeSec].
+ * Usata dal Replay dall'Alto in modalità "Tempo Reale" per mostrare i distacchi fisici reali tra auto.
+ */
+export function interpolateSampleAtTime(lap, timeSec) {
+  const s = lap?.samples;
+  if (!s || !Array.isArray(s.t) || s.t.length === 0) return null;
+  const len = s.t.length;
+  const target = Math.max(0, Number(timeSec) || 0);
+
+  if (len === 1 || target <= s.t[0]) {
+    return {
+      d: s.d?.[0] ?? 0,
+      t: s.t[0],
+      v: s.v?.[0] ?? 0,
+      th: s.th?.[0] ?? 0,
+      br: s.br?.[0] ?? 0,
+      st: s.st?.[0] ?? 0,
+      g: s.g?.[0] ?? 0,
+      rpm: s.rpm?.[0] ?? 0,
+      x: s.x?.[0] ?? 0,
+      z: s.z?.[0] ?? 0,
+      finished: false,
+    };
+  }
+  const last = len - 1;
+  if (target >= s.t[last]) {
+    return {
+      d: s.d?.[last] ?? 1,
+      t: s.t[last],
+      v: s.v?.[last] ?? 0,
+      th: s.th?.[last] ?? 0,
+      br: s.br?.[last] ?? 0,
+      st: s.st?.[last] ?? 0,
+      g: s.g?.[last] ?? 0,
+      rpm: s.rpm?.[last] ?? 0,
+      x: s.x?.[last] ?? 0,
+      z: s.z?.[last] ?? 0,
+      finished: true,
+    };
+  }
+
+  let lo = 0;
+  let hi = last;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (s.t[mid] <= target) lo = mid;
+    else hi = mid;
+  }
+  const t0 = s.t[lo];
+  const t1 = s.t[hi];
+  const alpha = t1 > t0 + 1e-6 ? clamp((target - t0) / (t1 - t0), 0, 1) : 0;
+  const lerp = (arr) => {
+    if (!Array.isArray(arr)) return 0;
+    const a = Number(arr[lo]) || 0;
+    const b = Number(arr[hi]) || 0;
+    return a + (b - a) * alpha;
+  };
+
+  return {
+    d: lerp(s.d),
+    t: target,
+    v: lerp(s.v),
+    th: lerp(s.th),
+    br: lerp(s.br),
+    st: lerp(s.st),
+    g: Math.round(lerp(s.g)),
+    rpm: Math.round(lerp(s.rpm)),
+    x: lerp(s.x),
+    z: lerp(s.z),
+    finished: false,
+  };
+}
+
+/**
  * Interpola tutti i canali telemetrici di un giro a una distanza normalizzata `progress01` ∈ [0, 1].
  */
 export function interpolateSampleAtProgress(lap, progress01) {

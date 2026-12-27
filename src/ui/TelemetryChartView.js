@@ -44,6 +44,7 @@ import {
   computeLapSummaryStats,
   interpolateSampleAtProgress,
 } from '../telemetry/TelemetryFormat.js';
+import { TelemetryTopDownReplay } from './TelemetryTopDownReplay.js';
 
 export const LAP_PALETTE = Object.freeze([
   '#38bdf8', // Ciano elettrico
@@ -100,6 +101,9 @@ export class TelemetryChartView {
     this.container = containerEl;
     this.compact = Boolean(options.compact);
     this.showStatsTable = options.showStatsTable !== false;
+    this.showTopDownReplay = Boolean(options.showTopDownReplay);
+    this._replayView = null;
+    this._isSyncingFromReplay = false;
 
     /** @type {Array<{ id: string, lap: object, color: string, dashIdx: number, visible: boolean, label: string }>} */
     this.entries = [];
@@ -231,6 +235,7 @@ export class TelemetryChartView {
       </div>
 
       <div class="f1-tel-stats-wrap" data-tel-stats-wrap style="${this.showStatsTable ? '' : 'display:none;'}"></div>
+      <div class="f1-tel-replay-wrap" data-tel-replay-wrap style="${this.showTopDownReplay ? '' : 'display:none;'}"></div>
     `;
 
     this.mainCanvas = this.container.querySelector('.f1-tel-main-canvas');
@@ -246,6 +251,18 @@ export class TelemetryChartView {
     this.unlockBtnEl = this.container.querySelector('[data-tel-unlock]');
     this.readoutEl = this.container.querySelector('[data-tel-readout]');
     this.statsWrapEl = this.container.querySelector('[data-tel-stats-wrap]');
+    this.replayWrapEl = this.container.querySelector('[data-tel-replay-wrap]');
+    if (this.showTopDownReplay && this.replayWrapEl) {
+      this._replayView = new TelemetryTopDownReplay(this.replayWrapEl, {
+        onProgressChange: (p) => {
+          this._isSyncingFromReplay = true;
+          this.hoverProgress = clamp(p, 0, 1);
+          this.lockedProgress = null;
+          this.render();
+          this._isSyncingFromReplay = false;
+        },
+      });
+    }
   }
 
   _bindEvents() {
@@ -340,6 +357,7 @@ export class TelemetryChartView {
         } else if (mode === 's3') {
           this.setZoomRange(splits[1], 1);
         }
+        return;
       }
     });
 
@@ -610,6 +628,10 @@ export class TelemetryChartView {
   }
 
   destroy() {
+    if (this._replayView) {
+      this._replayView.destroy();
+      this._replayView = null;
+    }
     if (this._resizeObserver) {
       this._resizeObserver.disconnect();
       this._resizeObserver = null;
@@ -807,6 +829,43 @@ export class TelemetryChartView {
 
     this._renderLegendStrip();
     this._renderStatsTable();
+    this._syncReplayState();
+  }
+
+  _syncReplayState() {
+    if (!this._replayView) return;
+    const refEntry = this._getReferenceEntry();
+    const trackId = refEntry?.lap?.trackId || null;
+    const trackDef = trackId ? getTrackById(trackId) : null;
+    let trackSurface = null;
+    let brakingBoards = [];
+    if (trackDef) {
+      if (this._trackSurfaceCache.has(trackId)) {
+        trackSurface = this._trackSurfaceCache.get(trackId);
+        brakingBoards = this._brakingBoardsCache.get(trackId) || [];
+      } else {
+        try {
+          trackSurface = createTrackSurface(trackDef, 1800);
+          brakingBoards = computeBrakingBoardsLayout(
+            trackSurface,
+            getTrackBiomeConfig(trackDef)
+          );
+        } catch {
+          trackSurface = null;
+          brakingBoards = [];
+        }
+        this._trackSurfaceCache.set(trackId, trackSurface);
+        this._brakingBoardsCache.set(trackId, brakingBoards);
+      }
+    }
+    this._replayView.setState({
+      entries: this.entries,
+      referenceIndex: this.referenceIndex,
+      trackSurface,
+      brakingBoards,
+      trackDef,
+      sectorSplits: this._getSectorSplits(),
+    });
   }
 
   _renderLegendStrip() {
@@ -1905,5 +1964,8 @@ export class TelemetryChartView {
       }
     }
     ctx.restore();
+    if (this._replayView && !this._isSyncingFromReplay && cursorProgress !== null) {
+      this._replayView.syncFromChartProgress(cursorProgress);
+    }
   }
 }

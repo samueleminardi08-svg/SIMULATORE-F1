@@ -50,10 +50,12 @@ import {
   getActiveAccount,
   initAccountSystem,
   recordPersonalSessionStats,
+  runFullLocalDataResetIfNeeded,
 } from './career/AccountStorage.js';
 import { CloudSyncService } from './cloud/CloudSyncService.js';
 import { LapTelemetryRecorder } from './telemetry/LapTelemetryRecorder.js';
 import { LiveDeltaTracker } from './telemetry/LiveDeltaTracker.js';
+import { runGlobalTimesWipeExceptMelbourneWrIfNeeded } from './career/TrackRecordsStorage.js';
 import { TelemetryAndCloudController } from './ui/TelemetryAndCloudController.js';
 import { RoomManager } from './network/RoomManager.js';
 import { preloadCategoryCarModels } from './cars/CarModel3D.js';
@@ -109,7 +111,9 @@ function initGame() {
   let selectedBoxCompound = 'M';
   let lastGridCompoundPromptedKey = '';
 
-  // 0. Inizializza Sistema Account Personali + Purge legacy + Carriera persistente
+  // 0. Reset totale one-shot dei dati locali del browser (senza toccare Supabase remoto)
+  runFullLocalDataResetIfNeeded();
+  // 1. Inizializza Sistema Account Personali + Purge legacy + Carriera persistente
   initAccountSystem();
   let careerState = loadCareerState();
   let activeTrack = getCareerCurrentTrack(careerState);
@@ -1589,6 +1593,9 @@ function initGame() {
       }
     },
   });
+
+  // Pulizia one-shot richiesta: azzera tutti i tempi locali/telemetrie tranne il record mondiale di Melbourne
+  runGlobalTimesWipeExceptMelbourneWrIfNeeded();
 
   telemetryController = new TelemetryAndCloudController({
     cloudSync,

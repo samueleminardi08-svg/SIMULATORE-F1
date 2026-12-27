@@ -220,6 +220,7 @@ export class TelemetryAndCloudController {
       this._compChartView = new TelemetryChartView(this.compChartMount, {
         compact: false,
         defaultLayout: 'stacked',
+        showTopDownReplay: true,
       });
     }
   }

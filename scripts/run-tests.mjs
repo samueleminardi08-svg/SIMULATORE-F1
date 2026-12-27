@@ -2879,6 +2879,287 @@ async function runAllTests() {
 
     console.log('  PASS Step 16 Real Telemetry Live Delta Engine & Reference Modes');
   }
+
+  // Step 18: Flying Lap Timing Reset & Corrupted Sector Record Repair
+  {
+    const {
+      TRACK_RECORDS_STORAGE_KEY,
+      TRACK_RECORDS_S2_FIX_KEY,
+      TRACK_RECORDS_FLYING_LAP_FIX_KEY,
+      getMinValidSectorSec,
+      loadAllTrackRecords,
+      evaluateSectorRecord,
+      repairCorruptedSectorRecords,
+    } = await import('../src/career/TrackRecordsStorage.js');
+    const { WorldState } = await import('../src/core/WorldState.js');
+    const { getScopedStorageKey } = await import('../src/career/AccountStorage.js');
+
+    const map = new Map();
+    const mockStorage = {
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: (k) => map.delete(k),
+    };
+
+    // 1) Physical lower bound rejects bogus 03.733 flying-lap S3
+    assert.ok(getMinValidSectorSec('albert_park_2026', 2) >= 16.0);
+    assert.ok(getMinValidSectorSec('monza_2026', 2) >= 23.0);
+    const rejected = evaluateSectorRecord(
+      'albert_park_2026',
+      2,
+      3.733,
+      { driverName: 'samuele minardi', driverCode: 'SAM', teamId: 'mclaren', mode: 'practice', physicsClassId: 'f1_modern' },
+      mockStorage
+    );
+    assert.equal(rejected.isNewRecord, false, '03.733 S3 must be rejected as physically impossible');
+
+    // 2) One-shot migration replaces corrupted 03.733 with best valid post-fix telemetry sector
+    const recKey = getScopedStorageKey(TRACK_RECORDS_STORAGE_KEY, mockStorage);
+    const s2Key = getScopedStorageKey(TRACK_RECORDS_S2_FIX_KEY, mockStorage);
+    const flyKey = getScopedStorageKey(TRACK_RECORDS_FLYING_LAP_FIX_KEY, mockStorage);
+    const libKey = getScopedStorageKey('f1_2026_telemetry_library_v1', mockStorage);
+
+    mockStorage.setItem(s2Key, '1');
+    mockStorage.removeItem(flyKey);
+    mockStorage.setItem(recKey, JSON.stringify({
+      albert_park_2026: {
+        bestSectors: [
+          { time: 21.317, driverName: 'samuele minardi', driverCode: 'SAM', teamId: 'mclaren', teamName: 'McLaren', mode: 'practice', physicsClassId: 'f1_modern' },
+          { time: 20.333, driverName: 'samuele minardi', driverCode: 'SAM', teamId: 'mclaren', teamName: 'McLaren', mode: 'practice', physicsClassId: 'f1_modern' },
+          { time: 3.733, driverName: 'samuele minardi', driverCode: 'SAM', teamId: 'mclaren', teamName: 'McLaren', mode: 'practice', physicsClassId: 'f1_modern' },
+        ],
+        byClass: {
+          f1_modern: {
+            bestSectors: [
+              { time: 21.317, driverName: 'samuele minardi', driverCode: 'SAM', teamId: 'mclaren', teamName: 'McLaren', mode: 'practice', physicsClassId: 'f1_modern' },
+              { time: 20.333, driverName: 'samuele minardi', driverCode: 'SAM', teamId: 'mclaren', teamName: 'McLaren', mode: 'practice', physicsClassId: 'f1_modern' },
+              { time: 3.733, driverName: 'samuele minardi', driverCode: 'SAM', teamId: 'mclaren', teamName: 'McLaren', mode: 'practice', physicsClassId: 'f1_modern' },
+            ],
+          },
+          gt3: {
+            bestSectors: [null, null, { time: 4.102, driverName: 'Test', driverCode: 'TST', teamId: 'corvette', teamName: 'Corvette', mode: 'practice', physicsClassId: 'gt3' }],
+          },
+        },
+      },
+    }));
+    mockStorage.setItem(libKey, JSON.stringify([
+      {
+        trackId: 'albert_park_2026',
+        physicsClassId: 'f1_modern',
+        valid: true,
+        sessionMode: 'practice',
+        lapTimeSec: 68.150,
+        sectors: [21.400, 20.467, 26.283],
+        driverName: 'samuele minardi',
+        driverCode: 'SAM',
+        teamId: 'mclaren',
+        carName: 'McLaren MCL40 (2026)',
+        recordedAt: '2026-12-26T12:00:00.000Z',
+      },
+      {
+        trackId: 'albert_park_2026',
+        physicsClassId: 'f1_modern',
+        valid: true,
+        sessionMode: 'practice',
+        lapTimeSec: 66.967,
+        sectors: [21.317, 20.333, 25.317],
+        driverName: 'samuele minardi',
+        driverCode: 'SAM',
+        teamId: 'mclaren',
+        carName: 'McLaren MCL40 (2026)',
+        recordedAt: '2026-12-26T14:00:00.000Z',
+      },
+    ]));
+
+    const loaded = loadAllTrackRecords(mockStorage);
+    assert.equal(loaded.albert_park_2026.byClass.f1_modern.bestSectors[2].time, 25.317, 'F1 corrupted S3 replaced with best valid post-fix lap S3');
+    assert.equal(loaded.albert_park_2026.bestSectors[2].time, 25.317, 'Flat S3 synced with repaired valid S3');
+    assert.equal(loaded.albert_park_2026.byClass.f1_modern.bestSectors[0].time, 21.317, 'Valid S1 preserved');
+    assert.equal(loaded.albert_park_2026.byClass.gt3.bestSectors[2], null, 'Corrupted GT3 S3 with no matching telemetry cleared');
+    assert.equal(mockStorage.getItem(flyKey), '1', 'Flying-lap fix flag persisted');
+
+    // Direct repair call is idempotent after cleanup
+    const secondPass = repairCorruptedSectorRecords(mockStorage);
+    assert.equal(secondPass.changed, false, 'Repair must be idempotent');
+
+    // 3) teleportCarToFlyingLap resets real TimingSystem fields cleanly
+    const { getTrackById: getTrackForFly } = await import('../src/tracks/calendar2026/index.js');
+    const ws = new WorldState(getTrackForFly('albert_park_2026'));
+    ws.startSession({ mode: 'practice', teamId: 'mclaren', driverId: 'norris', weather: 'dry' });
+    const player = ws.getCar('player_1');
+    player.timing.currentSectorIndex = 2;
+    player.timing.highestSectorReached = 2;
+    player.timing.currentSectorStatuses = ['green', 'green', 'pending'];
+    player.timing.currentSectorTimes = [21.3, 20.4, null];
+    player.timing.pendingCompletedSectors = [{ seq: 99, sectorIndex: 1, duration: 20.4, valid: true }];
+    const tp = ws.teleportCarToFlyingLap('player_1', 300);
+    assert.equal(tp.ok, true);
+    assert.equal(player.timing.isOutLap, true);
+    assert.equal(player.timing.lapStarted, false);
+    assert.equal(player.timing.currentSectorIndex, 0);
+    assert.equal(player.timing.highestSectorReached, 0);
+    assert.equal(player.timing.pendingCompletedSectors.length, 0);
+    assert.ok(player.timing.rawLapProgress > 0.85, `Expected spawn rawLapProgress near end of lap, got ${player.timing.rawLapProgress}`);
+
+    console.log(
+      '  PASS Step 18 Flying Lap Timing Reset & Corrupted Sector Repair (03.733 rejected & replaced with 25.317, GT3 bogus S3 cleared, real fields reset)'
+    );
+  }
+
+  // Step 19: Global Times Wipe (keep Melbourne WR) & Top-Down Replay Time Interpolation
+  {
+    const {
+      GLOBAL_TIMES_WIPE_KEEP_MELBOURNE_KEY,
+      PENDING_CLOUD_TIMES_WIPE_KEY,
+      runGlobalTimesWipeExceptMelbourneWrIfNeeded,
+    } = await import('../src/career/TrackRecordsStorage.js');
+    const { interpolateSampleAtTime } = await import('../src/telemetry/TelemetryFormat.js');
+    const { TelemetryTopDownReplay } = await import('../src/ui/TelemetryTopDownReplay.js');
+
+    // 1) Time interpolation for Tempo Reale replay
+    const lapA = {
+      samples: {
+        d: [0, 0.5, 1.0],
+        t: [0, 30, 60],
+        v: [200, 300, 250],
+        th: [100, 100, 80],
+        br: [0, 0, 20],
+        st: [0, -10, 5],
+        g: [5, 8, 7],
+        rpm: [11000, 12500, 11800],
+        x: [0, 100, 200],
+        z: [0, 50, 100],
+      },
+    };
+    const mid = interpolateSampleAtTime(lapA, 15);
+    assert.ok(Math.abs(mid.d - 0.25) < 1e-4);
+    assert.ok(Math.abs(mid.v - 250) < 1e-4);
+    assert.ok(Math.abs(mid.x - 50) < 1e-4);
+    assert.equal(mid.finished, false);
+    const done = interpolateSampleAtTime(lapA, 90);
+    assert.equal(done.finished, true);
+    assert.equal(done.d, 1.0);
+
+    // 2) Global times wipe preserves ONLY Melbourne world record + career/settings
+    const storeMap = new Map();
+    const mockStore = {
+      getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null),
+      setItem: (k, v) => storeMap.set(k, String(v)),
+      removeItem: (k) => storeMap.delete(k),
+      key: (i) => [...storeMap.keys()][i] ?? null,
+      get length() { return storeMap.size; },
+    };
+    mockStore.setItem('f1_2026_accounts_registry_v2', JSON.stringify({
+      activeAccountId: 'acc_sam',
+      accounts: [{ id: 'acc_sam', name: 'Sam' }],
+    }));
+    mockStore.setItem('f1_2026_acc_acc_sam__f1_game_track_records_v1', JSON.stringify({
+      monza_2026: { bestSectors: [{ time: 25.0 }, { time: 24.0 }, { time: 26.0 }] },
+      albert_park_2026: { bestSectors: [{ time: 21.3 }, { time: 20.3 }, { time: 25.3 }] },
+    }));
+    mockStore.setItem('f1_2026_acc_acc_sam__f1_2026_telemetry_library_v1', JSON.stringify([{ id: 'lap1' }]));
+    mockStore.setItem('f1_2026_acc_acc_sam__f1_2026_ai_coach_best_microsectors_v1', JSON.stringify({ monza: [1, 2] }));
+    mockStore.setItem('f1_2026_acc_acc_sam__f1_game_career_v1', JSON.stringify({ playerName: 'Sam', stats: { wins: 3 } }));
+    mockStore.setItem('f1_2026_local_cloud_db_v1', JSON.stringify({
+      users: {
+        sam: {
+          id: 'u1',
+          snapshot: { track_records: { monza_2026: {} }, career_state: { wins: 3 } },
+          savedTelemetries: [{ id: 'cloud_lap' }],
+        },
+      },
+      globalLapRecords: [
+        { id: 'wr_mel', track_id: 'albert_park_2026', lap_time_sec: 66.967 },
+        { id: 'wr_monza', track_id: 'monza_2026', lap_time_sec: 72.100 },
+      ],
+    }));
+
+    const wipeRes = runGlobalTimesWipeExceptMelbourneWrIfNeeded(mockStore);
+    assert.equal(wipeRes.ran, true);
+    assert.equal(wipeRes.accountsWiped, 1);
+    assert.equal(wipeRes.keptMelbourneRecords, 1);
+    assert.equal(wipeRes.removedGlobalRecords, 1);
+    assert.equal(mockStore.getItem('f1_2026_acc_acc_sam__f1_game_track_records_v1'), '{}');
+    assert.equal(mockStore.getItem('f1_2026_acc_acc_sam__f1_2026_telemetry_library_v1'), '[]');
+    assert.equal(mockStore.getItem('f1_2026_acc_acc_sam__f1_2026_ai_coach_best_microsectors_v1'), '{}');
+    assert.equal(mockStore.getItem(`f1_2026_acc_acc_sam__${PENDING_CLOUD_TIMES_WIPE_KEY}`), '1');
+    // Career untouched
+    assert.deepEqual(JSON.parse(mockStore.getItem('f1_2026_acc_acc_sam__f1_game_career_v1')), { playerName: 'Sam', stats: { wins: 3 } });
+    // Cloud DB keeps ONLY Melbourne WR
+    const cloudAfter = JSON.parse(mockStore.getItem('f1_2026_local_cloud_db_v1'));
+    assert.equal(cloudAfter.globalLapRecords.length, 1);
+    assert.equal(cloudAfter.globalLapRecords[0].track_id, 'albert_park_2026');
+    assert.deepEqual(cloudAfter.users.sam.snapshot.track_records, {});
+    assert.deepEqual(cloudAfter.users.sam.savedTelemetries, []);
+    // Idempotent second call
+    const wipeAgain = runGlobalTimesWipeExceptMelbourneWrIfNeeded(mockStore);
+    assert.equal(wipeAgain.ran, false);
+    assert.equal(mockStore.getItem(GLOBAL_TIMES_WIPE_KEEP_MELBOURNE_KEY), '1');
+    // Headless instantiation safe
+    const rp = new TelemetryTopDownReplay(null);
+    assert.equal(typeof rp.play, 'function');
+    assert.equal(typeof rp.setState, 'function');
+    rp.destroy();
+
+    console.log(
+      '  PASS Step 19 Global Times Wipe (kept Melbourne WR only, career safe, idempotent) & Top-Down Replay Time Interpolation'
+    );
+  }
+
+  // Step 20: Full Local Data Reset (all local data wiped, remote Supabase config kept, idempotent)
+  {
+    const {
+      FULL_LOCAL_RESET_FLAG_KEY,
+      SUPABASE_RUNTIME_CFG_KEEP_KEY,
+      runFullLocalDataResetIfNeeded,
+    } = await import('../src/career/AccountStorage.js');
+
+    const map = new Map([
+      ['f1_2026_accounts_registry_v2', '{"accounts":[{"id":"acc_1"}]}'],
+      ['f1_2026_acc_acc_1__f1_game_career_v1', '{"wins":5}'],
+      ['f1_2026_acc_acc_1__f1_game_track_records_v1', '{"albert_park_2026":{}}'],
+      ['f1_2026_acc_acc_1__f1_2026_telemetry_library_v1', '[{"id":"lap1"}]'],
+      ['f1_2026_acc_acc_1__f1_game_custom_hud_profiles_v1', '{"profiles":[]}'],
+      ['f1_2026_acc_acc_1__f1_game_keybindings_v1', '{"throttle":"KeyW"}'],
+      ['f1_2026_local_cloud_db_v1', '{"globalLapRecords":[{"track_id":"albert_park_2026"}]}'],
+      ['gioco_f1_team_models_v1', '{"ferrari":"sf26"}'],
+      ['sb-demo-auth-token', '{"access_token":"tok"}'],
+      ['unrelated_key', 'keep_me'],
+      [SUPABASE_RUNTIME_CFG_KEEP_KEY, '{"url":"https://x.supabase.co","anonKey":"k"}'],
+    ]);
+    const mockStore = {
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: (k) => map.delete(k),
+      key: (i) => [...map.keys()][i] ?? null,
+      get length() { return map.size; },
+    };
+
+    const res = runFullLocalDataResetIfNeeded(mockStore);
+    assert.equal(res.ran, true);
+    assert.equal(res.removedCount, 9);
+    assert.equal(mockStore.getItem('f1_2026_accounts_registry_v2'), null);
+    assert.equal(mockStore.getItem('f1_2026_acc_acc_1__f1_game_career_v1'), null);
+    assert.equal(mockStore.getItem('f1_2026_acc_acc_1__f1_game_track_records_v1'), null);
+    assert.equal(mockStore.getItem('f1_2026_acc_acc_1__f1_2026_telemetry_library_v1'), null);
+    assert.equal(mockStore.getItem('f1_2026_acc_acc_1__f1_game_custom_hud_profiles_v1'), null);
+    assert.equal(mockStore.getItem('f1_2026_acc_acc_1__f1_game_keybindings_v1'), null);
+    assert.equal(mockStore.getItem('f1_2026_local_cloud_db_v1'), null);
+    assert.equal(mockStore.getItem('gioco_f1_team_models_v1'), null);
+    assert.equal(mockStore.getItem('sb-demo-auth-token'), null);
+    assert.equal(mockStore.getItem('unrelated_key'), 'keep_me');
+    assert.ok(mockStore.getItem(SUPABASE_RUNTIME_CFG_KEEP_KEY));
+    assert.equal(mockStore.getItem(FULL_LOCAL_RESET_FLAG_KEY), '1');
+    assert.equal(mockStore.getItem('f1_2026_pending_cloud_times_wipe_v1'), null, 'Must NOT trigger remote Supabase wipe');
+
+    // Idempotent second call
+    const again = runFullLocalDataResetIfNeeded(mockStore);
+    assert.equal(again.ran, false);
+
+    console.log(
+      '  PASS Step 20 Full Local Data Reset (9 local keys wiped, remote Supabase untouched, idempotent)'
+    );
+  }
   console.log('\nALL TESTS PASSED!');
 }
 

@@ -9,6 +9,8 @@
 
 export const ACCOUNTS_REGISTRY_KEY = 'f1_2026_accounts_registry_v2';
 export const GLOBAL_WIPE_FLAG_KEY = 'f1_2026_clean_wipe_v2';
+export const FULL_LOCAL_RESET_FLAG_KEY = 'f1_2026_full_local_reset_v1';
+export const SUPABASE_RUNTIME_CFG_KEEP_KEY = 'f1_2026_supabase_runtime_cfg_v1';
 export const ACCOUNT_KEY_PREFIX = 'f1_2026_acc_';
 
 export const LEGACY_GLOBAL_STORAGE_KEYS = Object.freeze([
@@ -216,6 +218,53 @@ export function purgeLegacyGlobalStorage(explicitStorage = null) {
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Reset totale one-shot di TUTTI i dati locali del gioco nel browser:
+ * account, carriera, trofei, record pista/settori, telemetrie, HUD, comandi,
+ * impostazioni, DB cloud locale e sessione locale Supabase (`sb-*`).
+ * NON tocca alcun dato salvato su Supabase remoto e preserva solo
+ * `f1_2026_supabase_runtime_cfg_v1` (endpoint connessione).
+ */
+export function runFullLocalDataResetIfNeeded(explicitStorage = null) {
+  const storage = resolveStorage(explicitStorage);
+  if (!storage || typeof storage.getItem !== 'function' || typeof storage.setItem !== 'function') {
+    return { ran: false, removedCount: 0 };
+  }
+  try {
+    if (storage.getItem(FULL_LOCAL_RESET_FLAG_KEY) === '1') {
+      return { ran: false, removedCount: 0 };
+    }
+
+    const keysToRemove = [];
+    if (typeof storage.length === 'number' && typeof storage.key === 'function') {
+      for (let i = 0; i < storage.length; i++) {
+        const k = storage.key(i);
+        if (typeof k !== 'string' || !k) continue;
+        if (k === FULL_LOCAL_RESET_FLAG_KEY || k === SUPABASE_RUNTIME_CFG_KEEP_KEY) continue;
+        if (/^(f1_|gioco_f1_|sb-)/i.test(k)) {
+          keysToRemove.push(k);
+        }
+      }
+    }
+
+    for (const k of keysToRemove) {
+      removeKeySafe(storage, k);
+    }
+    for (const key of LEGACY_GLOBAL_STORAGE_KEYS) {
+      removeKeySafe(storage, key);
+    }
+    removeKeySafe(storage, ACCOUNTS_REGISTRY_KEY);
+
+    memoryRegistryJson = null;
+    storage.setItem(FULL_LOCAL_RESET_FLAG_KEY, '1');
+    storage.setItem(GLOBAL_WIPE_FLAG_KEY, '1');
+    storage.setItem('f1_2026_global_times_wipe_keep_mel_wr_v1', '1');
+    return { ran: true, removedCount: keysToRemove.length };
+  } catch {
+    return { ran: false, removedCount: 0 };
   }
 }
 
@@ -664,6 +713,12 @@ export function importAccountFullSnapshot(accountId, snapshot = {}, explicitStor
   if (snapshot.track_records && typeof snapshot.track_records === 'object') {
     writeSafe('f1_game_track_records_v1', JSON.stringify(snapshot.track_records));
     writeSafe('f1_game_track_records_s2_fix_v1', '1');
+    // Forza il controllo sui record importati dal cloud dopo il ripristino di saved_telemetries
+    try {
+      storage.removeItem?.(getAccountScopedKey(accountId, 'f1_game_track_records_flying_fix_v1'));
+    } catch {
+      // Ignore storage errors
+    }
   }
   if (snapshot.settings && typeof snapshot.settings === 'object') {
     for (const baseKey of ACCOUNT_SCOPED_SETTINGS_KEYS) {
