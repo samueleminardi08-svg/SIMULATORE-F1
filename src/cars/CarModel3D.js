@@ -3179,12 +3179,12 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
           handCalibration: { scaleXY: 0.96, offsetX: 0, offsetY: 0.004, offsetZ: 0.002, pitchDeltaX: 0 },
         },
         red_bull_rb16b: {
-          cockpit: { dx: 0, dy: 0.195, dz: -0.370, lookDy: -0.29, fovMin: 72, fovMax: 78 },
+          cockpit: { dx: 0, dy: 0.155, dz: -0.360, lookDy: -0.21, minY: 0.66, fovMin: 72, fovMax: 78 },
           tcam: { offsetX: 0, offsetY: 1.24, offsetZ: -0.24, lookY: -4.35, fovMin: 61, fovMax: 67 },
           handCalibration: { scaleXY: 1.00, offsetX: 0, offsetY: -0.012, offsetZ: 0, pitchDeltaX: 0 },
         },
         ferrari_sf71h: {
-          cockpit: { dx: 0, dy: 0.108, dz: -0.360, lookDy: -0.14, minY: 0.64, fovMin: 72, fovMax: 78 },
+          cockpit: { dx: 0, dy: 0.128, dz: -0.360, lookDy: -0.17, minY: 0.64, fovMin: 72, fovMax: 78 },
           tcam: { offsetX: 0, offsetY: 1.21, offsetZ: -0.28, lookY: -4.35, fovMin: 61, fovMax: 67 },
           handCalibration: { scaleXY: 0.99, offsetX: 0, offsetY: -0.014, offsetZ: 0, pitchDeltaX: 0 },
         },
