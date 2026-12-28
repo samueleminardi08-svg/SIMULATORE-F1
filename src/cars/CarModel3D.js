@@ -1653,6 +1653,348 @@ function splitGeometryByBox(geometry, box) {
   };
 }
 
+// Tutte le monoposto F1 dotate di Halo (11 scuderie F1 2026 + F1 Classic 2018+ con Halo)
+export const HALO_F1_TEMPLATE_IDS = Object.freeze(
+  new Set([
+    'ferrari',
+    'mclaren',
+    'mercedes',
+    'red_bull',
+    'aston_martin',
+    'alpine',
+    'williams',
+    'racing_bulls',
+    'haas',
+    'audi',
+    'cadillac',
+    'ferrari_sf71h',
+    'red_bull_rb16b',
+  ])
+);
+
+export function templateHasHalo(templateKey) {
+  if (typeof templateKey !== 'string') return false;
+  return HALO_F1_TEMPLATE_IDS.has(templateKey.trim().toLowerCase());
+}
+
+/**
+ * Individua e separa i triangoli della colonna centrale verticale dell'Halo sulle sole F1 con Halo,
+ * calcolando i limiti esatti (base muso -> intradosso arco superiore) per sfumarla in modo continuo
+ * in visuale Prima Persona lasciando arco superiore e base completamente solidi.
+ */
+function extractHaloCentralPillar(template) {
+  if (!template || !templateHasHalo(template.teamId) || !Array.isArray(template.bodyParts)) {
+    return;
+  }
+
+  // 1) Individua il vero arco superiore dell'Halo: deve avere sia la zona centrale (|x|<0.045)
+  //    sia i bracci laterali dell'arco (|x| in [0.065, 0.16]) alla stessa Z e quota —
+  //    evita di agganciare antenne/tubi di Pitot sul muso (es. Red Bull RB16B a z=0.85).
+  const archBins = new Map();
+  for (const part of template.bodyParts) {
+    const pos = part?.geometry?.getAttribute('position');
+    if (!pos) continue;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      if (z <= 0.18 || z >= 0.72 || y <= 0.72 || y >= 1.14) continue;
+      const ax = Math.abs(x);
+      if (ax > 0.16) continue;
+      const bz = Math.round(z * 50) / 50; // step 2 cm
+      let bin = archBins.get(bz);
+      if (!bin) {
+        bin = { centerMaxY: -Infinity, sideCount: 0, sideMinY: Infinity, sideMaxY: -Infinity };
+        archBins.set(bz, bin);
+      }
+      if (ax < 0.045) {
+        if (y > bin.centerMaxY) bin.centerMaxY = y;
+      } else if (ax >= 0.065 && ax <= 0.16) {
+        bin.sideCount += 1;
+        if (y < bin.sideMinY) bin.sideMinY = y;
+        if (y > bin.sideMaxY) bin.sideMaxY = y;
+      }
+    }
+  }
+
+  let haloTopY = -Infinity;
+  let haloTopZ = 0.44;
+  for (const [bz, bin] of archBins.entries()) {
+    if (
+      Number.isFinite(bin.centerMaxY) &&
+      bin.sideCount >= 2 &&
+      bin.sideMaxY >= bin.centerMaxY - 0.095
+    ) {
+      if (bin.centerMaxY > haloTopY) {
+        haloTopY = bin.centerMaxY;
+        haloTopZ = bz;
+      }
+    }
+  }
+  if (!Number.isFinite(haloTopY) || haloTopY < 0.76) {
+    for (const part of template.bodyParts) {
+      const pos = part?.geometry?.getAttribute('position');
+      if (!pos) continue;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        if (Math.abs(x) < 0.04 && z > 0.18 && z < 0.70 && y > 0.72 && y < 1.14) {
+          if (y > haloTopY) {
+            haloTopY = y;
+            haloTopZ = z;
+          }
+        }
+      }
+    }
+  }
+  if (!Number.isFinite(haloTopY) || haloTopY < 0.76) {
+    return;
+  }
+
+  let haloUnderY = Infinity;
+  for (const part of template.bodyParts) {
+    const pos = part?.geometry?.getAttribute('position');
+    if (!pos) continue;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      const ax = Math.abs(x);
+      // Cerca strettamente sotto l'arco superiore dell'Halo (esclude il bordo abitacolo più in basso)
+      if (
+        ax >= 0.065 &&
+        ax <= 0.155 &&
+        Math.abs(z - haloTopZ) < 0.09 &&
+        y > haloTopY - 0.115 &&
+        y < haloTopY - 0.015
+      ) {
+        if (y < haloUnderY) haloUnderY = y;
+      }
+    }
+  }
+  if (!Number.isFinite(haloUnderY) || haloUnderY > haloTopY - 0.025 || haloUnderY < haloTopY - 0.12) {
+    haloUnderY = haloTopY - 0.072;
+  }
+
+  // 2) Individua il dorso reale del musetto alla base della colonna Halo:
+  //    usa la mediana dei massimi per sezione longitudinale (banda |x| in [0.055, 0.115])
+  //    scartando sia eventuali buchi/interni abitacolo troppo bassi sia bracci sospensione/winglet
+  //    più alti della scocca (es. Racing Bulls, Alpine, RB16B).
+  const noseBins = new Map();
+  for (const part of template.bodyParts) {
+    const pos = part?.geometry?.getAttribute('position');
+    if (!pos) continue;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      const ax = Math.abs(x);
+      if (
+        ax >= 0.055 &&
+        ax <= 0.115 &&
+        z >= haloTopZ + 0.14 &&
+        z <= haloTopZ + 0.38 &&
+        y > 0.58 &&
+        y < haloUnderY - 0.05
+      ) {
+        const bz = Math.round(z * 25) / 25; // step 4 cm
+        let nb = noseBins.get(bz);
+        if (!nb) {
+          nb = { maxY: -Infinity, count: 0 };
+          noseBins.set(bz, nb);
+        }
+        nb.count += 1;
+        if (y > nb.maxY) nb.maxY = y;
+      }
+    }
+  }
+  const noseHeights = [];
+  for (const nb of noseBins.values()) {
+    if (nb.count >= 4) {
+      noseHeights.push(nb.maxY);
+    }
+  }
+  let noseTopY = -Infinity;
+  if (noseHeights.length > 0) {
+    noseHeights.sort((a, b) => a - b);
+    noseTopY = noseHeights[Math.floor((noseHeights.length - 1) * 0.5)];
+  }
+  if (!Number.isFinite(noseTopY) || noseTopY < 0.58) {
+    noseTopY = haloUnderY - 0.185;
+  }
+
+  // 3) Campiona la colonna verticale libera tra musetto e biforcazione superiore,
+  //    fermandosi prima di eventuali antenne/tubi di Pitot sul muso davanti al pilastro.
+  const sliceMinY = Math.max(noseTopY + 0.032, haloUnderY - 0.145);
+  const sliceMaxY = Math.max(sliceMinY + 0.04, haloUnderY - 0.015);
+  let pillarZMin = Infinity;
+  let pillarZMax = -Infinity;
+  let pillarMaxAbsX = 0;
+  let pillarVerts = 0;
+
+  const pillarBins = new Map();
+  for (const part of template.bodyParts) {
+    const pos = part?.geometry?.getAttribute('position');
+    if (!pos) continue;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      const ax = Math.abs(x);
+      if (ax < 0.065 && y >= sliceMinY && y <= sliceMaxY && z >= haloTopZ - 0.06 && z <= haloTopZ + 0.40) {
+        const bz = Math.round(z * 50) / 50; // step 2 cm
+        let pb = pillarBins.get(bz);
+        if (!pb) {
+          pb = { count: 0, maxX: 0 };
+          pillarBins.set(bz, pb);
+        }
+        pb.count += 1;
+        if (ax > pb.maxX) pb.maxX = ax;
+      }
+    }
+  }
+
+  const sortedPillarZs = [...pillarBins.keys()].sort((a, b) => a - b);
+  let lastValidZ = null;
+  for (const bz of sortedPillarZs) {
+    const pb = pillarBins.get(bz);
+    // Ignora piccoli salti isolati nel vuoto oltre il piede anteriore della colonna (es. tubo di Pitot)
+    if (lastValidZ !== null && bz - lastValidZ > 0.045 && bz > haloTopZ + 0.16) {
+      break;
+    }
+    if (pb.count >= 2) {
+      if (bz < pillarZMin) pillarZMin = bz;
+      if (bz > pillarZMax) pillarZMax = bz;
+      if (pb.maxX > pillarMaxAbsX) pillarMaxAbsX = pb.maxX;
+      pillarVerts += pb.count;
+      lastValidZ = bz;
+    }
+  }
+
+  if (pillarVerts < 4 || !Number.isFinite(pillarZMin) || !Number.isFinite(pillarZMax)) {
+    pillarZMin = haloTopZ - 0.02;
+    pillarZMax = haloTopZ + 0.28;
+    pillarMaxAbsX = 0.036;
+  }
+
+  // Finestra di trasparenza fedele allo stile sim/iRacing:
+  // - Base muso solida fino a noseTopY + ~1.4 cm, poi sfumatura morbida verso ~16% opacità
+  // - Arco superiore Halo solido sopra haloUnderY - ~1.4 cm
+  const baseY = noseTopY + 0.014;
+  const topY = Math.max(baseY + 0.095, haloUnderY - 0.014);
+  const halfX = clamp(pillarMaxAbsX + 0.014, 0.038, 0.068);
+  const zMin = pillarZMin - 0.055;
+  const zMax = pillarZMax + 0.055;
+
+  // Finestra splitBox strettamente confinata al pilastro verticale in aria libera
+  // (mai oltre topY - 0.002 dentro l'arco superiore né sotto la pelle del musetto)
+  const splitBox = new THREE.Box3(
+    new THREE.Vector3(-(halfX + 0.008), baseY - 0.006, zMin - 0.02),
+    new THREE.Vector3(halfX + 0.008, topY - 0.002, zMax + 0.02)
+  );
+
+  const updatedBody = [];
+  let extractedCount = 0;
+  for (const part of template.bodyParts) {
+    if (!part?.geometry || part.hideInCockpitView) {
+      updatedBody.push(part);
+      continue;
+    }
+    const b = part.geometry.boundingBox;
+    if (!b) {
+      part.geometry.computeBoundingBox();
+    }
+    if (!part.geometry.boundingBox || !splitBox.intersectsBox(part.geometry.boundingBox)) {
+      updatedBody.push(part);
+      continue;
+    }
+    const { inside, outside } = splitGeometryByBox(part.geometry, splitBox);
+    if (inside) {
+      updatedBody.push({
+        ...part,
+        geometry: inside,
+        isHaloPillarPart: true,
+      });
+      extractedCount += 1;
+      if (outside) {
+        updatedBody.push({
+          ...part,
+          geometry: outside,
+          isHaloPillarPart: false,
+        });
+      }
+      part.geometry.dispose();
+    } else {
+      updatedBody.push(part);
+    }
+  }
+
+  if (extractedCount > 0) {
+    template.bodyParts = updatedBody;
+    template.haloPillarMetrics = {
+      baseY,
+      topY,
+      halfX,
+      zMin,
+      zMax,
+      minAlpha: 0.16,
+    };
+  }
+}
+
+/**
+ * Patch shader leggera in spazio locale vettura: sfuma con continuità solo la colonna centrale
+ * dell'Halo (da opaco sull'arco superiore e sulla base fino a ~18% al centro del pilastro).
+ */
+function applyHaloPillarFadeShader(material, metrics) {
+  const uniforms = {
+    uHaloFade: { value: 0.0 },
+    uHaloY: { value: new THREE.Vector3(metrics.baseY, metrics.topY, metrics.minAlpha ?? 0.18) },
+    uHaloXZ: { value: new THREE.Vector3(metrics.halfX, metrics.zMin, metrics.zMax) },
+  };
+  const prevCompile = material.onBeforeCompile;
+  material.customProgramCacheKey = () => 'f1_halo_pillar_fade_v1';
+  material.onBeforeCompile = (shader, renderer) => {
+    if (typeof prevCompile === 'function') {
+      prevCompile.call(material, shader, renderer);
+    }
+    shader.uniforms.uHaloFade = uniforms.uHaloFade;
+    shader.uniforms.uHaloY = uniforms.uHaloY;
+    shader.uniforms.uHaloXZ = uniforms.uHaloXZ;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec3 vHaloLocalPos;'
+      )
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvHaloLocalPos = position;'
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec3 vHaloLocalPos;\nuniform float uHaloFade;\nuniform vec3 uHaloY;\nuniform vec3 uHaloXZ;'
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `if (uHaloFade > 0.001) {
+          float hBot = smoothstep(uHaloY.x - 0.006, uHaloY.x + 0.024, vHaloLocalPos.y);
+          float hTop = 1.0 - smoothstep(uHaloY.y - 0.032, uHaloY.y - 0.002, vHaloLocalPos.y);
+          float hX = 1.0 - smoothstep(uHaloXZ.x, uHaloXZ.x + 0.008, abs(vHaloLocalPos.x));
+          float hZ = smoothstep(uHaloXZ.y - 0.02, uHaloXZ.y + 0.015, vHaloLocalPos.z)
+                   * (1.0 - smoothstep(uHaloXZ.z - 0.015, uHaloXZ.z + 0.02, vHaloLocalPos.z));
+          float haloPillarMask = clamp(hBot * hTop * hX * hZ, 0.0, 1.0);
+          diffuseColor.a *= mix(1.0, uHaloY.z, haloPillarMask * uHaloFade);
+        }
+        #include <opaque_fragment>`
+      );
+  };
+  return uniforms;
+}
+
 /**
  * Calcola gli ancoraggi camera (`cockpit` e `tcam`) e l'offset ergonomico pilota (`driverRigOffset`)
  * direttamente dalla geometria normalizzata di ciascuna delle 11 monoposto GLB (airbox/TV Pod,
@@ -2842,7 +3184,7 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
           handCalibration: { scaleXY: 1.00, offsetX: 0, offsetY: -0.012, offsetZ: 0, pitchDeltaX: 0 },
         },
         ferrari_sf71h: {
-          cockpit: { dx: 0, dy: 0.195, dz: -0.370, lookDy: -0.29, fovMin: 72, fovMax: 78 },
+          cockpit: { dx: 0, dy: 0.108, dz: -0.360, lookDy: -0.14, minY: 0.64, fovMin: 72, fovMax: 78 },
           tcam: { offsetX: 0, offsetY: 1.21, offsetZ: -0.28, lookY: -4.35, fovMin: 61, fovMax: 67 },
           handCalibration: { scaleXY: 0.99, offsetX: 0, offsetY: -0.014, offsetZ: 0, pitchDeltaX: 0 },
         },
@@ -2986,7 +3328,9 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
             p[2] + cfg.cockpitWheelOffset[2],
           ];
         }
-        const ckptY = cfg.closedCockpit ? clamp(p[1] + cfg.cockpit.dy, 0.68, 1.18) : clamp(p[1] + cfg.cockpit.dy, 0.72, 1.12);
+        const minCockpitY = cfg.closedCockpit ? 0.68 : (cfg.cockpit.minY ?? 0.72);
+        const maxCockpitY = cfg.closedCockpit ? 1.18 : 1.12;
+        const ckptY = clamp(p[1] + cfg.cockpit.dy, minCockpitY, maxCockpitY);
         const ckptZ = p[2] + cfg.cockpit.dz;
         template.isClosedCockpit = Boolean(cfg.closedCockpit);
         if (cfg.hideHandsInCockpit) template.hideHandsInCockpit = true;
@@ -3244,6 +3588,9 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
   // Posizionamento accurato delle luci posteriori sul bordo di uscita del modello GLB
   template.rearWingZ = template.rearLightZ + 0.04;
 
+  // Separa i triangoli della colonna centrale Halo sulle sole F1 con Halo prima del merge geometrie
+  extractHaloCentralPillar(template);
+
   // Fonde in un'unica BufferGeometry le parti scocca con stesso materiale e firma attributi
   // (riduce i draw call di Alpine/Haas/Williams da ~200 a ~25 senza alcuna perdita visiva).
   if (template.bodyParts.length > 1) {
@@ -3260,7 +3607,7 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
         continue;
       }
       const attrSig = Object.keys(part.geometry.attributes).sort().join(',');
-      const key = `${part.material.uuid}|${part.matName}|${part.castShadow ? 1 : 0}|${part.hideInCockpitView ? 1 : 0}|${Boolean(part.geometry.index)}|${attrSig}`;
+      const key = `${part.material.uuid}|${part.matName}|${part.castShadow ? 1 : 0}|${part.hideInCockpitView ? 1 : 0}|${part.isHaloPillarPart ? 1 : 0}|${Boolean(part.geometry.index)}|${attrSig}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(part);
     }
@@ -3282,6 +3629,7 @@ export function buildTemplateFromGltfScene(gltfScene, options = {}) {
           matName: list[0].matName,
           castShadow: list[0].castShadow,
           hideInCockpitView: Boolean(list[0].hideInCockpitView),
+          isHaloPillarPart: Boolean(list[0].isHaloPillarPart),
         });
       } else {
         for (const p of list) mergedParts.push(p);
@@ -3836,10 +4184,13 @@ export function createF1CarMesh(options = {}) {
     metalness: null,
   };
   let isCockpitView = false;
+  let haloColumnTransparent = Boolean(options.haloColumnTransparent);
   let isDriverVisible = true;
   const shadowCastingMeshes = [];
   const distantDetailMeshes = [];
   const cockpitHiddenMeshes = [];
+  const haloPillarControls = [];
+  let proceduralHaloPillar = null;
   const lod0Meshes = [];
   const lod1Meshes = [];
   const lod1ShadowMeshes = [];
@@ -4177,9 +4528,11 @@ export function createF1CarMesh(options = {}) {
     bodyGroup.add(driverAssembly.root);
     helmetMesh = driverAssembly.headGroup;
 
-    const haloPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.24, 8), carbonMat);
+    const haloPillarMat = carbonMat.clone();
+    const haloPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.24, 8), haloPillarMat);
     haloPillar.position.set(0, 0.67, 0.56);
     haloPillar.rotation.x = -0.30;
+    proceduralHaloPillar = { mesh: haloPillar, material: haloPillarMat };
     bodyGroup.add(haloPillar);
 
     const haloLeftRail = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.68), carbonMat);
@@ -4548,9 +4901,53 @@ export function createF1CarMesh(options = {}) {
     }
   };
 
+  const syncHaloColumnVisual = () => {
+    const modelHasHalo = activeTemplate
+      ? templateHasHalo(activeTemplateSourceTeamId || activeTemplate.teamId)
+      : templateHasHalo(appearanceState.teamId);
+    const active = Boolean(detailedCar && isCockpitView && haloColumnTransparent && modelHasHalo);
+
+    for (let i = 0; i < haloPillarControls.length; i++) {
+      const ctrl = haloPillarControls[i];
+      if (!ctrl?.material || !ctrl?.mesh) continue;
+      ctrl.uniforms.uHaloFade.value = active ? 1.0 : 0.0;
+      const wantTransparent = active ? true : Boolean(ctrl.origTransparent);
+      const wantDepthWrite = active ? false : Boolean(ctrl.origDepthWrite);
+      const wantSide = active ? THREE.FrontSide : ctrl.origSide;
+      if (
+        ctrl.material.transparent !== wantTransparent ||
+        ctrl.material.depthWrite !== wantDepthWrite ||
+        ctrl.material.side !== wantSide
+      ) {
+        ctrl.material.transparent = wantTransparent;
+        ctrl.material.depthWrite = wantDepthWrite;
+        ctrl.material.side = wantSide;
+        ctrl.material.needsUpdate = true;
+      }
+      ctrl.mesh.renderOrder = active ? 4 : ctrl.origRenderOrder;
+      ctrl.mesh.castShadow = active ? false : ctrl.origCastShadow;
+    }
+
+    if (proceduralHaloPillar?.material && proceduralHaloPillar?.mesh) {
+      const wantTransparent = active;
+      if (proceduralHaloPillar.material.transparent !== wantTransparent) {
+        proceduralHaloPillar.material.transparent = wantTransparent;
+        proceduralHaloPillar.material.opacity = wantTransparent ? 0.18 : 1.0;
+        proceduralHaloPillar.material.depthWrite = !wantTransparent;
+        proceduralHaloPillar.material.needsUpdate = true;
+      }
+      proceduralHaloPillar.mesh.renderOrder = wantTransparent ? 4 : 0;
+    }
+  };
+
   const disposeGlbInstanceResources = () => {
     cockpitWheelOverlay?.dispose?.();
     cockpitWheelOverlay = null;
+    for (const ctrl of haloPillarControls) {
+      ctrl?.material?.dispose?.();
+    }
+    haloPillarControls.length = 0;
+    proceduralHaloPillar = null;
     if (glbMaterials) {
       glbMaterials.paintMat?.dispose?.();
       glbMaterials.wingWhiteMat?.dispose?.();
@@ -4783,9 +5180,35 @@ export function createF1CarMesh(options = {}) {
 
     for (const part of template.bodyParts) {
       if (!detailedCar && isAiSkipBodyRole(part.matName)) continue;
-      const mesh = new THREE.Mesh(part.geometry, resolveMaterial(part));
-      mesh.castShadow = !useFastShadowProxy && part.castShadow && lodAllowShadows;
+      let mat = resolveMaterial(part);
+      let haloUniforms = null;
+      const isHaloFadePart = Boolean(
+        detailedCar && part.isHaloPillarPart && template.haloPillarMetrics && mat
+      );
+      if (isHaloFadePart) {
+        mat = mat.clone();
+        haloUniforms = applyHaloPillarFadeShader(mat, template.haloPillarMetrics);
+      }
+      const mesh = new THREE.Mesh(part.geometry, mat);
+      const origCastShadow = !useFastShadowProxy && part.castShadow && lodAllowShadows;
+      mesh.castShadow = origCastShadow;
       mesh.receiveShadow = detailedCar && part.castShadow;
+      if (isHaloFadePart && haloUniforms) {
+        haloPillarControls.push({
+          mesh,
+          material: mat,
+          uniforms: haloUniforms,
+          origCastShadow,
+          origTransparent: Boolean(mat.transparent),
+          origDepthWrite: Boolean(mat.depthWrite),
+          origSide: mat.side,
+          origRenderOrder: FERRARI_SPONSOR_MATERIALS.has(part.matName)
+            ? 2
+            : isNumbersMaterialRole(part.matName)
+              ? 3
+              : 0,
+        });
+      }
       if (FERRARI_SPONSOR_MATERIALS.has(part.matName)) {
         mesh.renderOrder = 2;
         ferrariSponsorMeshes.push(mesh);
@@ -4992,6 +5415,7 @@ export function createF1CarMesh(options = {}) {
     attachNightLightsToBody(template);
     driverAssembly?.setVisible(isDriverVisible);
     driverAssembly?.setCockpitView(Boolean(isCockpitView || template.isClosedCockpit));
+    syncHaloColumnVisual();
 
     if (!detailedCar && !lodUseFarLod2) {
       const lod1Cached = CAR_LOD1_REGISTRY.get(activeTemplateSourceTeamId);
@@ -5241,6 +5665,7 @@ export function createF1CarMesh(options = {}) {
         cockpitHiddenMeshes[i].visible = !isCockpitView;
       }
       driverAssembly?.setCockpitView(Boolean(isCockpitView || activeTemplate?.isClosedCockpit));
+      syncHaloColumnVisual();
       if (cockpitWheelOverlay) {
         cockpitWheelOverlay.setVisibleInCockpit(isCockpitView);
       }
@@ -5266,6 +5691,13 @@ export function createF1CarMesh(options = {}) {
           0
         );
       }
+    },
+    /**
+     * Attiva/disattiva la colonna centrale semitrasparente dell'Halo (solo in Prima Persona sulle F1 con Halo).
+     */
+    setHaloColumnTransparent(enabled) {
+      haloColumnTransparent = Boolean(enabled);
+      syncHaloColumnVisual();
     },
     /**
      * Regola dinamicamente LOD secondario / LOD2 lontano e shadow casting in base alla distanza dalla camera attiva.

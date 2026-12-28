@@ -34,6 +34,7 @@ export const ACCOUNT_SCOPED_SETTINGS_KEYS = Object.freeze([
   'f1_game_keybindings_v1',
   'f1_game_physics_settings_v1',
   'f1_game_default_camera_v1',
+  'f1_game_halo_column_mode_v1',
   'f1_game_dynamic_racing_line_v1',
   'f1_2026_graphics_quality_v1',
   'f1_2026_night_quality_v1',

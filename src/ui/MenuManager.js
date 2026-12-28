@@ -131,9 +131,13 @@ import {
 } from '../rendering/SkyPresets.js';
 import {
   DEFAULT_CAMERA_MODE_ID,
+  DEFAULT_HALO_COLUMN_MODE,
   loadDefaultCameraMode,
+  loadHaloColumnMode,
   normalizeCameraModeId,
+  normalizeHaloColumnMode,
   saveDefaultCameraMode,
+  saveHaloColumnMode,
 } from '../rendering/CameraController.js';
 import {
   DEFAULT_HUD_LAYOUT_ID,
@@ -286,6 +290,8 @@ export class MenuManager {
     onPhysicsSettingsChange = null,
     defaultCameraMode = null,
     onDefaultCameraChange = null,
+    haloColumnMode = null,
+    onHaloColumnModeChange = null,
     hudLayout = null,
     onHudLayoutChange = null,
     onOpenHudEditor = null,
@@ -323,6 +329,7 @@ export class MenuManager {
     this.onSkyPresetChange = onSkyPresetChange;
     this.onPhysicsSettingsChange = onPhysicsSettingsChange;
     this.onDefaultCameraChange = onDefaultCameraChange;
+    this.onHaloColumnModeChange = onHaloColumnModeChange;
     this.onHudLayoutChange = onHudLayoutChange;
     this.onOpenHudEditor = onOpenHudEditor;
     this.onRacingLineModeChange = onRacingLineModeChange;
@@ -662,6 +669,8 @@ export class MenuManager {
       document.getElementById('menu-night-quality-desc');
     this.racingLineButtons = [...document.querySelectorAll('[data-menu-racing-line]')];
     this.racingLineDescEl = document.getElementById('menu-racing-line-desc');
+    this.haloModeButtons = [...document.querySelectorAll('[data-menu-halo-mode]')];
+    this.haloModeDescEl = document.getElementById('menu-halo-mode-desc');
     this.driverSelectEl = document.getElementById('menu-driver-select');
     this.trackSelectEl = document.getElementById('menu-track-select');
     this.mpTrackSelectEl = document.getElementById('mp-track-select');
@@ -678,6 +687,9 @@ export class MenuManager {
     const resolvedDefaultCamera = normalizeCameraModeId(
       defaultCameraMode || loadDefaultCameraMode() || DEFAULT_CAMERA_MODE_ID
     );
+    const resolvedHaloColumnMode = normalizeHaloColumnMode(
+      haloColumnMode || loadHaloColumnMode() || DEFAULT_HALO_COLUMN_MODE
+    );
     const resolvedHudLayout = normalizeHudLayoutId(
       hudLayout || loadSavedHudLayout() || DEFAULT_HUD_LAYOUT_ID
     );
@@ -692,6 +704,7 @@ export class MenuManager {
       difficultyId: 'custom',
       physicsSettings: resolvedPhysicsSettings,
       defaultCameraMode: resolvedDefaultCamera,
+      haloColumnMode: resolvedHaloColumnMode,
       hudLayout: resolvedHudLayout,
       racingLineMode: resolvedRacingLineMode,
       keybindings: resolvedKeybindings,
@@ -812,6 +825,7 @@ export class MenuManager {
     this.state.playerDriverId = acc.preferredDriverId || getRepresentativeDriverForTeam(this.state.quickTeamId).id;
     this.state.physicsSettings = loadPhysicsSettings();
     this.state.defaultCameraMode = normalizeCameraModeId(loadDefaultCameraMode() || DEFAULT_CAMERA_MODE_ID);
+    this.state.haloColumnMode = normalizeHaloColumnMode(loadHaloColumnMode() || DEFAULT_HALO_COLUMN_MODE);
     this.state.hudLayout = normalizeHudLayoutId(loadSavedHudLayout() || DEFAULT_HUD_LAYOUT_ID);
     this.state.racingLineMode = normalizeDynamicRacingLineMode(
       loadDynamicRacingLineMode() || DEFAULT_DYNAMIC_RACING_LINE_MODE
@@ -2307,6 +2321,17 @@ export class MenuManager {
         this.state.racingLineMode = nextMode;
         if (this.onRacingLineModeChange) {
           this.onRacingLineModeChange(nextMode);
+        }
+        this._syncUI();
+      });
+    });
+
+    this.haloModeButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const modeId = normalizeHaloColumnMode(btn.dataset.menuHaloMode);
+        this.state.haloColumnMode = saveHaloColumnMode(modeId);
+        if (this.onHaloColumnModeChange) {
+          this.onHaloColumnModeChange(this.state.haloColumnMode);
         }
         this._syncUI();
       });
@@ -3885,6 +3910,15 @@ export class MenuManager {
     const rlCfg = getDynamicRacingLineModeConfig(this.state.racingLineMode);
     if (this.racingLineDescEl && rlCfg) {
       this.racingLineDescEl.textContent = rlCfg.description;
+    }
+    this.haloModeButtons.forEach((btn) => {
+      btn.classList.toggle('is-selected', btn.dataset.menuHaloMode === this.state.haloColumnMode);
+    });
+    if (this.haloModeDescEl) {
+      this.haloModeDescEl.textContent =
+        this.state.haloColumnMode === 'transparent'
+          ? 'Colonna centrale dell’Halo semitrasparente in Prima Persona (arco superiore e base restano solidi) per vedere meglio apice e cordoli su tutte le F1 con Halo.'
+          : 'Colonna centrale dell’Halo completamente opaca come nella realtà (attivo su tutte le monoposto F1 con Halo).';
     }
     if (this.trackSelectEl) {
       this.trackSelectEl.value = this.state.trackId;

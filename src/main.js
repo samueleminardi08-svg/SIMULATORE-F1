@@ -26,7 +26,7 @@ import { getTrackById } from './tracks/calendar2026/index.js';
 import { SceneManager } from './rendering/SceneManager.js';
 import { loadRealRacelineData } from './ai/RealRacelineLoader.js';
 import { initGraphicsDebugPane } from './rendering/GraphicsDebugPane.js';
-import { loadDefaultCameraMode } from './rendering/CameraController.js';
+import { loadDefaultCameraMode, loadHaloColumnMode } from './rendering/CameraController.js';
 import { loadSavedHudLayout } from './config/hudLayouts.js';
 import { loadDynamicRacingLineMode } from './rendering/DynamicRacingLine.js';
 import { loadSavedGraphicsQuality } from './rendering/GraphicsQualityConfig.js';
@@ -137,10 +137,12 @@ function initGame() {
   const initialCameraMode = loadDefaultCameraMode();
   const initialHudLayout = loadSavedHudLayout();
   const initialRacingLineMode = loadDynamicRacingLineMode();
+  const initialHaloColumnMode = loadHaloColumnMode();
   const sceneManager = new SceneManager(canvas, activeTrack, {
     graphicsQuality: initialGraphicsQuality,
     skyPreset: initialSkyPreset,
     defaultCameraMode: initialCameraMode,
+    haloColumnMode: initialHaloColumnMode,
     hudLayout: initialHudLayout,
     racingLineMode: initialRacingLineMode,
   });
@@ -894,6 +896,7 @@ function initGame() {
     skyPreset: initialSkyPreset,
     physicsSettings: initialPhysicsSettings,
     defaultCameraMode: initialCameraMode,
+    haloColumnMode: initialHaloColumnMode,
     hudLayout: initialHudLayout,
     racingLineMode: initialRacingLineMode,
     keybindings: initialKeybindings,
@@ -920,6 +923,10 @@ function initGame() {
     },
     onRacingLineModeChange: (nextMode) => {
       sceneManager.setRacingLineMode(nextMode);
+      cloudSync.scheduleSync();
+    },
+    onHaloColumnModeChange: (nextMode) => {
+      sceneManager.setHaloColumnMode(nextMode);
       cloudSync.scheduleSync();
     },
     onPhysicsSettingsChange: (nextPhysics) => {
@@ -985,6 +992,7 @@ function initGame() {
       hudOverlay?.setKeybindings(menuState.keybindings);
       const camMode = sceneManager.setCameraMode(menuState.defaultCameraMode);
       hudOverlay?.setCameraMode(camMode);
+      sceneManager.setHaloColumnMode(menuState.haloColumnMode);
       hudOverlay?.setHudLayout(menuState.hudLayout, { persist: false, silent: true });
       sceneManager.setRacingLineMode(menuState.racingLineMode);
       sceneManager.setGraphicsQuality(menuState.graphicsQuality);

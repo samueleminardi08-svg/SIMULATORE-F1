@@ -23,7 +23,11 @@ import { TrackFloodlights } from '../tracks/TrackFloodlights.js';
 import { createF1CarMesh } from '../cars/CarModel3D.js';
 import { getDefaultModelForTeam, loadSavedTeamModelVariants } from '../config/classic_cars_data.js';
 import { assetManager3D } from './AssetManager3D.js';
-import { CameraController } from './CameraController.js';
+import {
+  CameraController,
+  loadHaloColumnMode,
+  normalizeHaloColumnMode,
+} from './CameraController.js';
 import { GarageScene3D } from './GarageScene3D.js';
 import { TrophyMuseumScene3D } from './TrophyMuseumScene3D.js';
 import { DaySkyDome } from './DaySkyDome.js';
@@ -326,6 +330,10 @@ export class SceneManager {
     );
     this.dynamicRacingLine.setTrackSurface(this.trackSurface);
     this.scene.add(this.dynamicRacingLine.group);
+
+    this.haloColumnMode = normalizeHaloColumnMode(
+      options.haloColumnMode || loadHaloColumnMode()
+    );
 
     this.pitStopAnimator = new PitStopAnimator3D();
     this.scene.add(this.pitStopAnimator.group);
@@ -1648,6 +1656,21 @@ export class SceneManager {
     return this.dynamicRacingLine?.getMode() || 'off';
   }
 
+  setHaloColumnMode(modeId) {
+    this.haloColumnMode = normalizeHaloColumnMode(modeId);
+    const isTransparent = this.haloColumnMode === 'transparent';
+    for (const carModel of this.carMeshes.values()) {
+      if (carModel?._isPlayerCar) {
+        carModel.setHaloColumnTransparent?.(isTransparent);
+      }
+    }
+    return this.haloColumnMode;
+  }
+
+  getHaloColumnMode() {
+    return this.haloColumnMode;
+  }
+
   /**
    * Innesca un'animazione dita/pollici sul volante della monoposto del giocatore
    * (`pit_request`, `pit_compound`, `gear_up`, `gear_down` o hook generici).
@@ -2152,6 +2175,7 @@ export class SceneManager {
           driverName: carState.driverName,
           driverCode: carState.code,
           isPlayerCar,
+          haloColumnTransparent: isPlayerCar && this.haloColumnMode === 'transparent',
         });
         carModel._teamId = carState.teamId;
         carModel._modelVariant = desiredModelVariant;

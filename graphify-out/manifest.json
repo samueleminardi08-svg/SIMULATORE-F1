@@ -18,9 +18,9 @@
     "semantic_hash": ""
   },
   "src/cars/CarModel3D.js": {
-    "mtime": 1798285661.2248316,
-    "seen": 1798286162.0655112,
-    "ast_hash": "7c78cde51339b90a067620e9ced331b2",
+    "mtime": 1798495798.0292716,
+    "seen": 1798496038.9712558,
+    "ast_hash": "4bbb0035d96cedf104fd00ed176112d7",
     "semantic_hash": ""
   },
   "src/config/constants.js": {
@@ -48,9 +48,9 @@
     "semantic_hash": ""
   },
   "src/main.js": {
-    "mtime": 1798415370.4248013,
-    "seen": 1798415500.4264553,
-    "ast_hash": "5723024ae177d6a47b5c40cb3e24b0c3",
+    "mtime": 1798492647.7206872,
+    "seen": 1798492751.3741167,
+    "ast_hash": "302908581306e3f593c67ce740d6bdd3",
     "semantic_hash": ""
   },
   "src/physics/CarPhysics.js": {
@@ -60,9 +60,9 @@
     "semantic_hash": ""
   },
   "src/rendering/SceneManager.js": {
-    "mtime": 1798151068.6009054,
-    "seen": 1798151447.995042,
-    "ast_hash": "3048bcd2dda25424df02fb4a9317f13d",
+    "mtime": 1798492534.3250206,
+    "seen": 1798492751.377415,
+    "ast_hash": "0d776dfeea320679ef65c145d0d7c7b8",
     "semantic_hash": ""
   },
   "src/tracks/TrackBuilder.js": {
@@ -84,15 +84,15 @@
     "semantic_hash": ""
   },
   "index.html": {
-    "mtime": 1798415370.1935945,
-    "seen": 1798415500.4433525,
-    "ast_hash": "87f8e059506a48f5d5f11959b407edbd",
+    "mtime": 1798492534.541818,
+    "seen": 1798492751.3883433,
+    "ast_hash": "915cb506c1236dcf37634d93e1e19fa4",
     "semantic_hash": ""
   },
   "src/rendering/CameraController.js": {
-    "mtime": 1798050872.420694,
-    "seen": 1798051378.4507716,
-    "ast_hash": "dc9246a67b7e7b913dc3c40d6db0d0df",
+    "mtime": 1798492533.8957112,
+    "seen": 1798492751.3761313,
+    "ast_hash": "d72e0202f25bf45dbbfd39e6e34ffbf6",
     "semantic_hash": ""
   },
   "src/physics/Collisions.js": {
@@ -168,9 +168,9 @@
     "semantic_hash": ""
   },
   "src/ui/MenuManager.js": {
-    "mtime": 1798415370.6182404,
-    "seen": 1798415500.4395125,
-    "ast_hash": "c83cad15a0ceaabb93ff456faf1eccdb",
+    "mtime": 1798492601.6897743,
+    "seen": 1798492751.384594,
+    "ast_hash": "539dcbf8bad9556c1b8a94bb62b95ecd",
     "semantic_hash": ""
   },
   "src/race/QualifyingManager.js": {
@@ -1362,9 +1362,9 @@
     "semantic_hash": ""
   },
   "scripts/run-tests.mjs": {
-    "mtime": 1798415399.7460396,
-    "seen": 1798415500.4224665,
-    "ast_hash": "dcbcb4ee652cb54381706ed5ab600c3c",
+    "mtime": 1798492625.395975,
+    "seen": 1798492751.3701038,
+    "ast_hash": "b409d8ec3e8980f6deacf776ae4a6df6",
     "semantic_hash": ""
   },
   "src/ai/RealRacelineLoader.js": {
@@ -2256,9 +2256,9 @@
     "semantic_hash": ""
   },
   "src/career/AccountStorage.js": {
-    "mtime": 1798415246.6015992,
-    "seen": 1798415348.5120454,
-    "ast_hash": "2dd545e4c09a70f74d846a32201b427d",
+    "mtime": 1798492534.0970724,
+    "seen": 1798492751.3711617,
+    "ast_hash": "bb0dc1ccdd5832230ad5bb8df842eefe",
     "semantic_hash": ""
   },
   "public/assets/drivers/albon.webp": {

@@ -14,6 +14,8 @@ import { getScopedStorageKey } from '../career/AccountStorage.js';
 
 export const DEFAULT_CAMERA_MODE_ID = 'tcam';
 export const CAMERA_STORAGE_KEY = 'f1_game_default_camera_v1';
+export const DEFAULT_HALO_COLUMN_MODE = 'solid'; // 'solid' | 'transparent'
+export const HALO_COLUMN_STORAGE_KEY = 'f1_game_halo_column_mode_v1';
 
 // Stabilizzazione orizzonte onboard (stile giroscopio T-Cam / Cockpit F1: max ±0.2°)
 export const MAX_ONBOARD_HORIZON_PITCH_RAD = (0.2 * Math.PI) / 180;
@@ -74,6 +76,40 @@ export function saveDefaultCameraMode(modeId) {
   if (typeof window !== 'undefined' && window.localStorage) {
     try {
       window.localStorage.setItem(getScopedStorageKey(CAMERA_STORAGE_KEY), normalized);
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+  return normalized;
+}
+
+export function normalizeHaloColumnMode(modeId) {
+  return modeId === 'transparent' ? 'transparent' : DEFAULT_HALO_COLUMN_MODE;
+}
+
+export function loadHaloColumnMode(explicitStorage = null) {
+  const storage =
+    explicitStorage ||
+    (typeof window !== 'undefined' && window.localStorage ? window.localStorage : null);
+  if (!storage || typeof storage.getItem !== 'function') {
+    return DEFAULT_HALO_COLUMN_MODE;
+  }
+  try {
+    const raw = storage.getItem(getScopedStorageKey(HALO_COLUMN_STORAGE_KEY, explicitStorage));
+    return normalizeHaloColumnMode(raw);
+  } catch {
+    return DEFAULT_HALO_COLUMN_MODE;
+  }
+}
+
+export function saveHaloColumnMode(modeId, explicitStorage = null) {
+  const normalized = normalizeHaloColumnMode(modeId);
+  const storage =
+    explicitStorage ||
+    (typeof window !== 'undefined' && window.localStorage ? window.localStorage : null);
+  if (storage && typeof storage.setItem === 'function') {
+    try {
+      storage.setItem(getScopedStorageKey(HALO_COLUMN_STORAGE_KEY, explicitStorage), normalized);
     } catch {
       // ignore storage quota errors
     }

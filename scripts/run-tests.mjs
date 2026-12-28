@@ -3160,6 +3160,47 @@ async function runAllTests() {
       '  PASS Step 20 Full Local Data Reset (9 local keys wiped, remote Supabase untouched, idempotent)'
     );
   }
+
+  // Step 21: Transparent Halo Central Column Setting & F1 Halo Whitelist
+  {
+    const {
+      DEFAULT_HALO_COLUMN_MODE,
+      loadHaloColumnMode,
+      normalizeHaloColumnMode,
+      saveHaloColumnMode,
+    } = await import('../src/rendering/CameraController.js');
+    const { HALO_F1_TEMPLATE_IDS, templateHasHalo } = await import('../src/cars/CarModel3D.js');
+
+    const map = new Map();
+    const mockStore = {
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: (k) => map.delete(k),
+    };
+    assert.equal(DEFAULT_HALO_COLUMN_MODE, 'solid');
+    assert.equal(loadHaloColumnMode(mockStore), 'solid');
+    assert.equal(normalizeHaloColumnMode('bogus'), 'solid');
+    assert.equal(saveHaloColumnMode('transparent', mockStore), 'transparent');
+    assert.equal(loadHaloColumnMode(mockStore), 'transparent');
+    assert.equal(saveHaloColumnMode('solid', mockStore), 'solid');
+
+    // Only F1 cars with Halo (11 F1 2026 + SF71H 2018 + RB16B 2021 = 13)
+    assert.equal(HALO_F1_TEMPLATE_IDS.size, 13);
+    assert.equal(templateHasHalo('ferrari'), true);
+    assert.equal(templateHasHalo('mclaren'), true);
+    assert.equal(templateHasHalo('ferrari_sf71h'), true);
+    assert.equal(templateHasHalo('red_bull_rb16b'), true);
+    // Pre-2018 F1 and WEC/GT3 must NOT have Halo
+    assert.equal(templateHasHalo('ferrari_f2004'), false);
+    assert.equal(templateHasHalo('renault_r25'), false);
+    assert.equal(templateHasHalo('ferrari_499p'), false);
+    assert.equal(templateHasHalo('ferrari_296_gt3'), false);
+    assert.equal(templateHasHalo('corvette_c8r_gt3_tf_sport'), false);
+
+    console.log(
+      '  PASS Step 21 Transparent Halo Central Column (13 Halo F1 models whitelisted, non-Halo F1/WEC/GT3 excluded, storage round-trip)'
+    );
+  }
   console.log('\nALL TESTS PASSED!');
 }
 
