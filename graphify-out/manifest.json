@@ -3066,15 +3066,15 @@
     "semantic_hash": ""
   },
   "src/cloud/CloudSyncService.js": {
-    "mtime": 1798412550.1452043,
-    "seen": 1798412762.2903004,
-    "ast_hash": "421913c684594ff9fa5923188fb11a7a",
+    "mtime": 1798416802.256707,
+    "seen": 1798416891.7022378,
+    "ast_hash": "5b61656b6f7decb853029484a9efa0d1",
     "semantic_hash": ""
   },
   "src/config/supabaseConfig.js": {
-    "mtime": 1797967119.348506,
-    "seen": 1797968425.8143654,
-    "ast_hash": "ee16f2ff26a509483114c0c73a53bd94",
+    "mtime": 1798416801.8721278,
+    "seen": 1798416891.7039104,
+    "ast_hash": "b70239c9c3a5ed5d252f472c7b594394",
     "semantic_hash": ""
   },
   "src/telemetry/LapTelemetryRecorder.js": {
@@ -3096,9 +3096,9 @@
     "semantic_hash": ""
   },
   "src/ui/TelemetryAndCloudController.js": {
-    "mtime": 1798415370.8008177,
-    "seen": 1798415500.4397483,
-    "ast_hash": "d01f3de33441aa9a10729a125bdec00e",
+    "mtime": 1798416802.7579522,
+    "seen": 1798416891.7211452,
+    "ast_hash": "48fa8e60a8072f9a0d82036cae7aeb1b",
     "semantic_hash": ""
   },
   "src/ui/TelemetryChartView.js": {

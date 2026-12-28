@@ -1,11 +1,8 @@
 -- =============================================================================
 -- F1 2026 SIMULATOR — Schema Supabase (Account Multi-PC + Telemetrie + Top 20)
 -- =============================================================================
--- Istruzioni:
--- 1. Apri Supabase Dashboard -> SQL Editor -> New query
--- 2. Incolla l'intero contenuto di questo file e premi RUN
--- 3. In Authentication -> Providers -> Email disattiva "Confirm email"
---    così i giocatori possono accedere subito con Username + Password.
+-- Nota: In Authentication -> Providers -> Email disattiva "Confirm email"
+-- così i giocatori possono accedere subito con solo Username + Password.
 -- =============================================================================
 
 create extension if not exists pgcrypto;
@@ -51,6 +48,7 @@ create table if not exists public.saved_telemetries (
   driver_code text not null default 'PIL',
   team_id text not null default 'ferrari',
   car_name text not null default 'Ferrari SF-26',
+  physics_class_id text not null default 'f1_modern',
   physics_active_count integer not null default 7,
   physics_label text not null default 'Fisica 7/7',
   sectors jsonb not null default '[null,null,null]'::jsonb,
@@ -64,11 +62,7 @@ create table if not exists public.saved_telemetries (
 create index if not exists idx_saved_telemetries_user_track
   on public.saved_telemetries (user_id, track_id, lap_time_sec asc);
 
--- 4. RECORD MONDIALI PER PISTA (Top 20 Globale + Telemetria On-Demand)
---    1 riga migliore per (track_id, user_id, weather, session_mode), così:
---    - vista "Assoluto" usa DISTINCT ON (user_id) => 1 miglior tempo per giocatore
---    - viste filtrate (Asciutto / Pioggia / Qualifica / Gara / Prove) mostrano
---      comunque il miglior tempo del giocatore in quella specifica categoria!
+-- 4. RECORD MONDIALI PER PISTA (Top 20 Globale Multi-Classe + Telemetria On-Demand)
 create table if not exists public.global_lap_records (
   id uuid primary key default gen_random_uuid(),
   track_id text not null,
@@ -78,6 +72,7 @@ create table if not exists public.global_lap_records (
   driver_code text not null default 'PIL',
   team_id text not null default 'ferrari',
   car_name text not null default 'Ferrari SF-26',
+  physics_class_id text not null default 'f1_modern',
   lap_time_sec double precision not null check (lap_time_sec >= 15.0),
   sectors jsonb not null default '[null,null,null]'::jsonb,
   session_mode text not null check (session_mode in ('qualifying', 'race', 'practice')),
@@ -90,7 +85,7 @@ create table if not exists public.global_lap_records (
   telemetry_samples jsonb not null default '{}'::jsonb,
   recorded_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint uq_global_lap_bucket unique (track_id, user_id, weather, session_mode)
+  constraint uq_global_lap_bucket unique (track_id, user_id, weather, session_mode, physics_class_id)
 );
 
 create index if not exists idx_global_lap_records_track_time
@@ -99,75 +94,101 @@ create index if not exists idx_global_lap_records_track_time
 create index if not exists idx_global_lap_records_filter
   on public.global_lap_records (track_id, weather, session_mode, lap_time_sec asc);
 
+create index if not exists idx_global_lap_records_user
+  on public.global_lap_records (user_id);
+
 -- =============================================================================
--- ROW LEVEL SECURITY (RLS)
+-- GRANTS ESPLICITI PER DATA API (anon + authenticated)
+-- =============================================================================
+grant usage on schema public to anon, authenticated;
+grant select on public.profiles to anon, authenticated;
+grant insert, update on public.profiles to authenticated;
+grant select, insert, update on public.account_snapshots to authenticated;
+grant select, insert, update, delete on public.saved_telemetries to authenticated;
+grant select on public.global_lap_records to anon, authenticated;
+grant insert, update on public.global_lap_records to authenticated;
+
+-- =============================================================================
+-- ROW LEVEL SECURITY (RLS) HARDENED
 -- =============================================================================
 alter table public.profiles enable row level security;
 alter table public.account_snapshots enable row level security;
 alter table public.saved_telemetries enable row level security;
 alter table public.global_lap_records enable row level security;
 
--- Profiles: lettura pubblica (nomi in classifica), scrittura solo sul proprio profilo
 drop policy if exists "profiles_select_public" on public.profiles;
 create policy "profiles_select_public" on public.profiles
-  for select using (true);
+  for select to anon, authenticated
+  using (true);
 
 drop policy if exists "profiles_insert_own" on public.profiles;
 create policy "profiles_insert_own" on public.profiles
-  for insert with check (auth.uid() = id);
+  for insert to authenticated
+  with check ((select auth.uid()) = id);
 
 drop policy if exists "profiles_update_own" on public.profiles;
 create policy "profiles_update_own" on public.profiles
-  for update using (auth.uid() = id);
+  for update to authenticated
+  using ((select auth.uid()) = id)
+  with check ((select auth.uid()) = id);
 
--- Account Snapshots: strettamente privati al proprietario
 drop policy if exists "snapshots_select_own" on public.account_snapshots;
 create policy "snapshots_select_own" on public.account_snapshots
-  for select using (auth.uid() = user_id);
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
 
 drop policy if exists "snapshots_insert_own" on public.account_snapshots;
 create policy "snapshots_insert_own" on public.account_snapshots
-  for insert with check (auth.uid() = user_id);
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id);
 
 drop policy if exists "snapshots_update_own" on public.account_snapshots;
 create policy "snapshots_update_own" on public.account_snapshots
-  for update using (auth.uid() = user_id);
+  for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
--- Saved Telemetries: strettamente private al proprietario
 drop policy if exists "saved_tel_select_own" on public.saved_telemetries;
 create policy "saved_tel_select_own" on public.saved_telemetries
-  for select using (auth.uid() = user_id);
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
 
 drop policy if exists "saved_tel_insert_own" on public.saved_telemetries;
 create policy "saved_tel_insert_own" on public.saved_telemetries
-  for insert with check (auth.uid() = user_id);
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id);
 
 drop policy if exists "saved_tel_update_own" on public.saved_telemetries;
 create policy "saved_tel_update_own" on public.saved_telemetries
-  for update using (auth.uid() = user_id);
+  for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 drop policy if exists "saved_tel_delete_own" on public.saved_telemetries;
 create policy "saved_tel_delete_own" on public.saved_telemetries
-  for delete using (auth.uid() = user_id);
+  for delete to authenticated
+  using ((select auth.uid()) = user_id);
 
--- Global Lap Records: lettura pubblica (classifica + telemetrie Top 20), scrittura solo propria
 drop policy if exists "global_laps_select_public" on public.global_lap_records;
 create policy "global_laps_select_public" on public.global_lap_records
-  for select using (true);
+  for select to anon, authenticated
+  using (true);
 
 drop policy if exists "global_laps_insert_own" on public.global_lap_records;
 create policy "global_laps_insert_own" on public.global_lap_records
-  for insert with check (auth.uid() = user_id);
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id);
 
 drop policy if exists "global_laps_update_own" on public.global_lap_records;
 create policy "global_laps_update_own" on public.global_lap_records
-  for update using (auth.uid() = user_id);
+  for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 -- =============================================================================
--- FUNZIONI RPC OTTIMIZZATE (senza inviare i campioni telemetrici nelle liste!)
+-- FUNZIONI RPC OTTIMIZZATE (SECURITY INVOKER + search_path bloccato)
 -- =============================================================================
 
--- A) Miglior tempo assoluto (#1) per ciascuna pista (per il carosello & Track Select)
 create or replace function public.get_all_tracks_world_records()
 returns table (
   id uuid,
@@ -178,6 +199,7 @@ returns table (
   driver_code text,
   team_id text,
   car_name text,
+  physics_class_id text,
   lap_time_sec double precision,
   sectors jsonb,
   session_mode text,
@@ -189,6 +211,7 @@ returns table (
 )
 language sql
 stable
+set search_path = ''
 as $$
   select distinct on (g.track_id)
     g.id,
@@ -199,6 +222,7 @@ as $$
     g.driver_code,
     g.team_id,
     g.car_name,
+    g.physics_class_id,
     g.lap_time_sec,
     g.sectors,
     g.session_mode,
@@ -211,12 +235,12 @@ as $$
   order by g.track_id, g.lap_time_sec asc, g.recorded_at asc;
 $$;
 
--- B) Classifica Top 20 di una pista (1 miglior tempo per giocatore + filtri opzionali)
 create or replace function public.get_track_leaderboard(
   p_track_id text,
   p_weather text default null,
   p_mode text default null,
-  p_limit integer default 20
+  p_limit integer default 20,
+  p_physics_class text default null
 )
 returns table (
   id uuid,
@@ -227,6 +251,7 @@ returns table (
   driver_code text,
   team_id text,
   car_name text,
+  physics_class_id text,
   lap_time_sec double precision,
   sectors jsonb,
   session_mode text,
@@ -238,6 +263,7 @@ returns table (
 )
 language sql
 stable
+set search_path = ''
 as $$
   with best_per_user as (
     select distinct on (g.user_id)
@@ -249,6 +275,7 @@ as $$
       g.driver_code,
       g.team_id,
       g.car_name,
+      g.physics_class_id,
       g.lap_time_sec,
       g.sectors,
       g.session_mode,
@@ -261,6 +288,7 @@ as $$
     where g.track_id = p_track_id
       and (p_weather is null or p_weather = '' or p_weather = 'all' or g.weather = p_weather)
       and (p_mode is null or p_mode = '' or p_mode = 'all' or g.session_mode = p_mode)
+      and (p_physics_class is null or p_physics_class = '' or p_physics_class = 'all' or g.physics_class_id = p_physics_class)
     order by g.user_id, g.lap_time_sec asc, g.recorded_at asc
   )
   select *
@@ -269,7 +297,6 @@ as $$
   limit greatest(1, least(coalesce(p_limit, 20), 50));
 $$;
 
--- C) Scarica la telemetria completa di una singola voce della Top 20 on-demand
 create or replace function public.get_global_lap_telemetry(p_record_id uuid)
 returns table (
   id uuid,
@@ -280,6 +307,7 @@ returns table (
   driver_code text,
   team_id text,
   car_name text,
+  physics_class_id text,
   lap_time_sec double precision,
   sectors jsonb,
   session_mode text,
@@ -294,6 +322,7 @@ returns table (
 )
 language sql
 stable
+set search_path = ''
 as $$
   select
     g.id,
@@ -304,6 +333,7 @@ as $$
     g.driver_code,
     g.team_id,
     g.car_name,
+    g.physics_class_id,
     g.lap_time_sec,
     g.sectors,
     g.session_mode,
@@ -320,7 +350,6 @@ as $$
   limit 1;
 $$;
 
--- D) Inserimento / aggiornamento atomico (sovrascrive solo se il nuovo tempo è migliore)
 create or replace function public.upsert_global_lap_record(
   p_track_id text,
   p_username text,
@@ -337,15 +366,17 @@ create or replace function public.upsert_global_lap_record(
   p_physics_label text,
   p_track_length_m double precision,
   p_sector_splits jsonb,
-  p_telemetry_samples jsonb
+  p_telemetry_samples jsonb,
+  p_physics_class_id text default 'f1_modern'
 )
 returns uuid
 language plpgsql
-security definer
-set search_path = public
+security invoker
+set search_path = ''
 as $$
 declare
   v_uid uuid := auth.uid();
+  v_class_id text := coalesce(nullif(trim(p_physics_class_id), ''), 'f1_modern');
   v_existing_id uuid;
   v_existing_time double precision;
   v_result_id uuid;
@@ -363,6 +394,7 @@ begin
     and user_id = v_uid
     and weather = p_weather
     and session_mode = p_session_mode
+    and physics_class_id = v_class_id
   limit 1;
 
   if v_existing_id is not null then
@@ -393,11 +425,11 @@ begin
   else
     insert into public.global_lap_records (
       track_id, user_id, username, driver_name, driver_code, team_id, car_name,
-      lap_time_sec, sectors, session_mode, weather, compound,
+      physics_class_id, lap_time_sec, sectors, session_mode, weather, compound,
       physics_active_count, physics_label, track_length_m, sector_splits, telemetry_samples
     ) values (
       p_track_id, v_uid, p_username, p_driver_name, p_driver_code, p_team_id, p_car_name,
-      p_lap_time_sec, coalesce(p_sectors, '[null,null,null]'::jsonb), p_session_mode, p_weather,
+      v_class_id, p_lap_time_sec, coalesce(p_sectors, '[null,null,null]'::jsonb), p_session_mode, p_weather,
       coalesce(p_compound, 'M'), coalesce(p_physics_active_count, 7),
       coalesce(p_physics_label, 'Fisica 7/7'), coalesce(p_track_length_m, 5000),
       coalesce(p_sector_splits, '[0.333,0.666,1]'::jsonb), coalesce(p_telemetry_samples, '{}'::jsonb)
@@ -408,9 +440,13 @@ begin
 end;
 $$;
 
+revoke execute on function public.upsert_global_lap_record(
+  text, text, text, text, text, text, double precision, jsonb, text, text, text, integer, text, double precision, jsonb, jsonb, text
+) from public, anon;
+
 grant execute on function public.get_all_tracks_world_records() to anon, authenticated;
-grant execute on function public.get_track_leaderboard(text, text, text, integer) to anon, authenticated;
+grant execute on function public.get_track_leaderboard(text, text, text, integer, text) to anon, authenticated;
 grant execute on function public.get_global_lap_telemetry(uuid) to anon, authenticated;
 grant execute on function public.upsert_global_lap_record(
-  text, text, text, text, text, text, double precision, jsonb, text, text, text, integer, text, double precision, jsonb, jsonb
+  text, text, text, text, text, text, double precision, jsonb, text, text, text, integer, text, double precision, jsonb, jsonb, text
 ) to authenticated;

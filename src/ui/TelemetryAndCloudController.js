@@ -174,6 +174,7 @@ export class TelemetryAndCloudController {
     this.supabaseKeyInputEl = document.getElementById('supabase-key-input');
     this.supabaseSaveCfgBtn = document.getElementById('supabase-save-cfg-btn');
     this.supabaseClearCfgBtn = document.getElementById('supabase-clear-cfg-btn');
+    this.supabaseCfgDetailsEl = document.querySelector('.f1-cloud-config-details');
 
     // Onboarding Cloud controls
     this.onboardingTabBtns = [...document.querySelectorAll('[data-onboarding-tab]')];
@@ -577,7 +578,7 @@ export class TelemetryAndCloudController {
     if (this.cloudModeBadgeEl) {
       this.cloudModeBadgeEl.classList.toggle('is-supabase', st.mode === 'supabase');
       this.cloudModeBadgeEl.textContent =
-        st.mode === 'supabase' ? 'SUPABASE CLOUD' : 'FALLBACK LOCALE';
+        st.mode === 'supabase' ? 'CLOUD ONLINE' : 'FALLBACK LOCALE';
     }
 
     if (this.cloudStatusLineEl) {
@@ -614,11 +615,15 @@ export class TelemetryAndCloudController {
       }
     }
 
+    if (this.supabaseCfgDetailsEl) {
+      this.supabaseCfgDetailsEl.style.display =
+        cfg.source === 'builtin' || cfg.source === 'env' ? 'none' : '';
+    }
     if (this.supabaseUrlInputEl && document.activeElement !== this.supabaseUrlInputEl) {
-      this.supabaseUrlInputEl.value = cfg.url || '';
+      this.supabaseUrlInputEl.value = cfg.source === 'builtin' ? '' : (cfg.url || '');
     }
     if (this.supabaseKeyInputEl && document.activeElement !== this.supabaseKeyInputEl) {
-      this.supabaseKeyInputEl.value = cfg.anonKey || '';
+      this.supabaseKeyInputEl.value = cfg.source === 'builtin' ? '' : (cfg.anonKey || '');
     }
   }
 

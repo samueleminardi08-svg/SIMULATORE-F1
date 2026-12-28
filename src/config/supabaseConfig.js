@@ -8,6 +8,10 @@
 
 export const SUPABASE_RUNTIME_CONFIG_KEY = 'f1_2026_supabase_runtime_cfg_v1';
 
+// Server Cloud condiviso di default per tutti i giocatori (publishable key pubblica protetta da RLS)
+export const DEFAULT_SUPABASE_URL = 'https://qmffoduqsxmizjxqgsbn.supabase.co';
+export const DEFAULT_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_AgMEjup17mDT5BXH6fJzxg_ZoBMXOhM';
+
 function readEnv(key) {
   try {
     if (typeof import.meta !== 'undefined' && import.meta.env && typeof import.meta.env[key] === 'string') {
@@ -51,15 +55,28 @@ export function getSupabaseConfig(explicitStorage = null) {
     }
   }
 
-  const url = (runtimeUrl || envUrl || '').replace(/\/+$/, '');
-  const anonKey = runtimeAnonKey || envAnonKey || '';
+  const useBuiltinDefaults = explicitStorage === null && typeof window !== 'undefined';
+  const builtinUrl = useBuiltinDefaults ? DEFAULT_SUPABASE_URL : '';
+  const builtinKey = useBuiltinDefaults ? DEFAULT_SUPABASE_PUBLISHABLE_KEY : '';
+
+  const url = (runtimeUrl || envUrl || builtinUrl || '').replace(/\/+$/, '');
+  const anonKey = runtimeAnonKey || envAnonKey || builtinKey || '';
   const configured = Boolean(url && anonKey && /^https?:\/\//i.test(url));
+
+  const source =
+    runtimeUrl && runtimeAnonKey
+      ? 'runtime'
+      : envUrl && envAnonKey
+        ? 'env'
+        : builtinUrl && builtinKey
+          ? 'builtin'
+          : 'none';
 
   return {
     url,
     anonKey,
     configured,
-    source: runtimeUrl && runtimeAnonKey ? 'runtime' : envUrl && envAnonKey ? 'env' : 'none',
+    source,
   };
 }
 

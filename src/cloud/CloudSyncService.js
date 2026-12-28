@@ -916,6 +916,7 @@ export class CloudSyncService {
           driver_code: lap.driverCode,
           team_id: lap.teamId,
           car_name: lap.carName,
+          physics_class_id: lap.physicsClassId || resolveVehicleClassId(lap.teamId, null),
           physics_active_count: lap.physicsActiveCount,
           physics_label: lap.physicsLabel,
           sectors: lap.sectors,
@@ -1004,6 +1005,7 @@ export class CloudSyncService {
           p_track_length_m: lap.trackLengthM,
           p_sector_splits: lap.sectorSplits,
           p_telemetry_samples: lap.samples,
+          p_physics_class_id: lap.physicsClassId || resolveVehicleClassId(lap.teamId, null),
         });
         if (error) throw error;
         this._worldRecordsFetchedAt = 0; // Invalida cache
@@ -1148,7 +1150,8 @@ export class CloudSyncService {
           p_track_id: trackId,
           p_weather: weather && weather !== 'all' ? weather : null,
           p_mode: mode && mode !== 'all' ? mode : null,
-          p_limit: wantClass ? 50 : safeLimit,
+          p_limit: safeLimit,
+          p_physics_class: wantClass,
         });
         if (!error && Array.isArray(data)) {
           let rows = data.map((row, i) => formatLeaderboardRow(row, i + 1, null));
