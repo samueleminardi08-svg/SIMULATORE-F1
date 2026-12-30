@@ -430,7 +430,7 @@ export function computeBrakingBoardsLayout(trackSurface, biome = null) {
         const safeBar = check.barrierHalfWidth ?? localBar;
         if (mountMode === 'runoff') {
           if (
-            check.surface !== 'grass' ||
+            (check.surface !== 'grass' && check.surface !== 'runoff') ||
             check.absOffset < check.halfTrackWidth + (s.hasKerb ? kerbWidth + 0.6 : 1.35) ||
             check.absOffset > safeBar - 0.75
           ) {

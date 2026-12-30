@@ -3339,8 +3339,19 @@ async function runAllTests() {
       'Camera shake must be active on grass runoff'
     );
 
+    // Regressione: i cartelli staccata 50/100/150/200m in runoff non devono sparire sulle piste in cemento ('runoff')
+    const { computeBrakingBoardsLayout } = await import('../src/tracks/TrackProps3D.js');
+    const bhrBoards = computeBrakingBoardsLayout(bhrSurf, getTrackBiomeConfig(getTrackById('bahrain_2026')));
+    const melbBoards = computeBrakingBoardsLayout(melbSurf, getTrackBiomeConfig(getTrackById('albert_park_2026')));
+    const bhrRunoffBoards = bhrBoards.filter((b) => b.mountMode === 'runoff');
+    const monzaBoards = computeBrakingBoardsLayout(monzaSurf, getTrackBiomeConfig(getTrackById('monza_2026')));
+    assert.ok(bhrBoards.length >= 12, `Bahrain must place braking boards (got ${bhrBoards.length})`);
+    assert.ok(bhrRunoffBoards.length >= 8, `Bahrain concrete runoff must still host runoff braking boards (got ${bhrRunoffBoards.length})`);
+    assert.ok(monzaBoards.length >= 8, `Monza must place braking boards (got ${monzaBoards.length})`);
+    assert.ok(melbBoards.length >= 10, `Melbourne must place braking boards (got ${melbBoards.length})`);
+
     console.log(
-      `  PASS Step 22 Surface-Aware Runoff (Melbourne grass grip=${carMelb.smoothedSurfaceGrip.toFixed(2)} contam=${carMelb.aeroTire.contaminationLevel.toFixed(2)} | Bahrain concrete grip=${carBhr.smoothedSurfaceGrip.toFixed(2)} contam=0)`
+      `  PASS Step 22 Surface-Aware Runoff (Melbourne grass grip=${carMelb.smoothedSurfaceGrip.toFixed(2)} contam=${carMelb.aeroTire.contaminationLevel.toFixed(2)} | Bahrain concrete grip=${carBhr.smoothedSurfaceGrip.toFixed(2)} contam=0 | Boards BHR=${bhrBoards.length} (runoff=${bhrRunoffBoards.length}) MON=${monzaBoards.length} MEL=${melbBoards.length})`
     );
   }
   console.log('\nALL TESTS PASSED!');

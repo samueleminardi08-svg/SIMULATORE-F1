@@ -1044,9 +1044,9 @@
     "semantic_hash": ""
   },
   "src/tracks/TrackProps3D.js": {
-    "mtime": 1798068449.5021758,
-    "seen": 1798069165.46593,
-    "ast_hash": "c9687e38e3417081f4dbb6259c5c9f7f",
+    "mtime": 1798662536.5590646,
+    "seen": 1798662680.4401493,
+    "ast_hash": "20c96ec163e634be16c1927f57eb2d7e",
     "semantic_hash": ""
   },
   "scripts/verify-step4-cars.mjs": {
@@ -1362,9 +1362,9 @@
     "semantic_hash": ""
   },
   "scripts/run-tests.mjs": {
-    "mtime": 1798657205.491381,
-    "seen": 1798657314.3910182,
-    "ast_hash": "b78e25a5fe961dc2298fa5501ade9dfb",
+    "mtime": 1798662543.885364,
+    "seen": 1798662680.4276237,
+    "ast_hash": "d1070ded7ea7eff82feaa59fca0a51a7",
     "semantic_hash": ""
   },
   "src/ai/RealRacelineLoader.js": {
@@ -3861,6 +3861,12 @@
     "mtime": 1798412918.6149907,
     "seen": 1798412936.6266866,
     "ast_hash": "40dba8fa21de701715a8066e9cae3aea",
+    "semantic_hash": ""
+  },
+  "vercel.json": {
+    "mtime": 1798660979.602805,
+    "seen": 1798662680.4473748,
+    "ast_hash": "1491e892f7fefb070d8ab1cc70f84f43",
     "semantic_hash": ""
   },
   "package-lock.json": {
