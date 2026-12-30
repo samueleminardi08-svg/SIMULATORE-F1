@@ -90,6 +90,14 @@ export const SURFACE_PHYSICS = {
     yawInstability: 0.04,
     label: 'Cordolo',
   },
+  runoff: {
+    gripMultiplier: 1.0,
+    tractionMultiplier: 1.0,
+    brakeMultiplier: 1.0,
+    extraRollingDrag: 0.0,
+    yawInstability: 0.0,
+    label: 'Cemento',
+  },
   grass: {
     gripMultiplier: 0.32,
     tractionMultiplier: 0.45,

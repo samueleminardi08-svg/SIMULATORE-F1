@@ -3201,6 +3201,148 @@ async function runAllTests() {
       '  PASS Step 21 Transparent Halo Central Column (13 Halo F1 models whitelisted, non-Halo F1/WEC/GT3 excluded, storage round-trip)'
     );
   }
+
+  // Step 22: Surface-Aware Runoff (Grass Shake & Grip Loss Only on Grass/Gravel, Not Concrete/Asphalt)
+  {
+    const { createTrackSurface, queryTrackSurface } = await import('../src/tracks/TrackSurface.js');
+    const { getTrackById } = await import('../src/tracks/calendar2026/index.js');
+    const { SURFACE_PHYSICS } = await import('../src/config/constants.js');
+    const { createInitialCarState, stepCarPhysics } = await import('../src/physics/CarPhysics.js');
+    const { FIXED_DT } = await import('../src/config/constants.js');
+
+    assert.equal(SURFACE_PHYSICS.runoff.gripMultiplier, 1.0);
+    assert.equal(SURFACE_PHYSICS.runoff.tractionMultiplier, 1.0);
+    assert.equal(SURFACE_PHYSICS.runoff.brakeMultiplier, 1.0);
+    assert.equal(SURFACE_PHYSICS.runoff.extraRollingDrag, 0.0);
+    assert.equal(SURFACE_PHYSICS.runoff.yawInstability, 0.0);
+
+    const findSidePoint = (surf, sideSign, extraFromEdgeM) => {
+      // Sceglie un campione lontano dalla pit lane così si verifica la via di fuga esterna pura
+      const s = surf.samples[Math.floor(surf.sampleCount * 0.45)];
+      const barOff = sideSign >= 0 ? s.leftBarrierOffset : s.rightBarrierOffset;
+      const hw = s.halfWidth ?? surf.halfTrackWidth;
+      const hasK = sideSign >= 0 ? s.leftHasKerb : s.rightHasKerb;
+      const edge = hw + (hasK ? surf.kerbWidth : 0);
+      const lat = Math.min(barOff - 0.15, edge + extraFromEdgeM);
+      return {
+        s,
+        x: s.x + s.nx * lat * sideSign,
+        z: s.z + s.nz * lat * sideSign,
+        barOff,
+        edge,
+      };
+    };
+
+    const melbSurf = createTrackSurface(getTrackById('albert_park_2026'));
+    const bhrSurf = createTrackSurface(getTrackById('bahrain_2026'));
+    const monSurf = createTrackSurface(getTrackById('monaco_2026'));
+    const monzaSurf = createTrackSurface(getTrackById('monza_2026'));
+
+    assert.equal(melbSurf.runoffMode, 'gravel');
+    assert.equal(bhrSurf.runoffMode, 'striped_asphalt');
+    assert.equal(monSurf.runoffMode, 'street');
+    assert.equal(monzaSurf.runoffMode, 'italian_apron_gravel');
+
+    // Melbourne: fuori dalle righe/cordolo -> 'grass' (perdita grip + effetto tremante + contaminazione)
+    const melbPt = findSidePoint(melbSurf, 1, 1.2);
+    const melbQ = queryTrackSurface(melbSurf, melbPt.x, melbPt.z);
+    assert.equal(melbQ.surface, 'grass', `Melbourne runoff must be grass, got ${melbQ.surface}`);
+
+    // Bahrain: fuori dalle righe/cordolo ma dentro barriera -> 'runoff' (cemento: grip 100%, zero tremolio)
+    const bhrPt = findSidePoint(bhrSurf, 1, 2.0);
+    const bhrQ = queryTrackSurface(bhrSurf, bhrPt.x, bhrPt.z);
+    assert.equal(bhrQ.surface, 'runoff', `Bahrain runoff must be runoff, got ${bhrQ.surface}`);
+
+    // Bahrain: oltre barriera -> fallback 'grass'
+    const bhrFarQ = queryTrackSurface(
+      bhrSurf,
+      bhrPt.s.x + bhrPt.s.nx * (bhrPt.barOff + 4.0),
+      bhrPt.s.z + bhrPt.s.nz * (bhrPt.barOff + 4.0)
+    );
+    assert.equal(bhrFarQ.surface, 'grass', 'Beyond barrier must remain grass fallback');
+
+    // Monaco (cittadino): fuori dalle righe -> 'runoff'
+    const monPt = findSidePoint(monSurf, 1, 0.5);
+    const monQ = queryTrackSurface(monSurf, monPt.x, monPt.z);
+    assert.equal(monQ.surface, 'runoff', `Monaco runoff must be runoff, got ${monQ.surface}`);
+
+    // Monza (italian_apron_gravel): grembiule interno = 'runoff', ghiaia esterna = 'grass'
+    const mzInnerPt = findSidePoint(monzaSurf, 1, 0.6);
+    const mzOuterPt = findSidePoint(monzaSurf, 1, Math.max(3.5, (mzInnerPt.barOff - mzInnerPt.edge) * 0.78));
+    assert.equal(queryTrackSurface(monzaSurf, mzInnerPt.x, mzInnerPt.z).surface, 'runoff', 'Monza inner apron must be runoff');
+    assert.equal(queryTrackSurface(monzaSurf, mzOuterPt.x, mzOuterPt.z).surface, 'grass', 'Monza outer gravel must be grass');
+
+    // Verifica fisica reale a 180 km/h: Bahrein (runoff) vs Melbourne (grass)
+    const initAt = (pt, surf) => {
+      const car = createInitialCarState({ id: 't' });
+      car.x = pt.x;
+      car.z = pt.z;
+      car.heading = Math.atan2(pt.s.tx, pt.s.tz);
+      const spd = 180 / 3.6;
+      car.vx = pt.s.tx * spd;
+      car.vz = pt.s.tz * spd;
+      car.forwardSpeed = spd;
+      car.speed = spd;
+      car.surface = queryTrackSurface(surf, pt.x, pt.z).surface;
+      car.trackSampleIndex = pt.s.index;
+      return car;
+    };
+
+    const carBhr = initAt(bhrPt, bhrSurf);
+    const carMelb = initAt(melbPt, melbSurf);
+    const keepOnBand = (car, surf, sideSign, extraM) => {
+      const idx = car.trackSampleIndex ?? 0;
+      const s = surf.samples[idx];
+      const hw = s.halfWidth ?? surf.halfTrackWidth;
+      const barOff = sideSign >= 0 ? s.leftBarrierOffset : s.rightBarrierOffset;
+      const hasK = sideSign >= 0 ? s.leftHasKerb : s.rightHasKerb;
+      const lat = Math.min(barOff - 0.15, hw + (hasK ? surf.kerbWidth : 0) + extraM);
+      car.x = s.x + s.nx * lat * sideSign;
+      car.z = s.z + s.nz * lat * sideSign;
+      car.heading = Math.atan2(s.tx, s.tz);
+      car.vx = s.tx * car.forwardSpeed;
+      car.vz = s.tz * car.forwardSpeed;
+      car.surface = queryTrackSurface(surf, car.x, car.z).surface;
+    };
+    for (let i = 0; i < 45; i++) {
+      stepCarPhysics(carBhr, { forward: false, backward: false, left: false, right: false }, FIXED_DT, bhrSurf, 'dry', 'realistic');
+      stepCarPhysics(carMelb, { forward: false, backward: false, left: false, right: false }, FIXED_DT, melbSurf, 'dry', 'realistic');
+      keepOnBand(carBhr, bhrSurf, 1, 2.0);
+      keepOnBand(carMelb, melbSurf, 1, 1.2);
+    }
+    assert.equal(carBhr.surface, 'runoff', 'Bahrain car must remain on concrete runoff');
+    assert.equal(carMelb.surface, 'grass', 'Melbourne car must remain on grass runoff');
+    assert.equal(carBhr.smoothedSurfaceGrip, 1.0, 'Bahrain concrete runoff must preserve 100% grip');
+    assert.equal(carBhr.aeroTire.contaminationLevel, 0, 'Bahrain concrete runoff must NOT contaminate tires');
+    assert.ok(carMelb.smoothedSurfaceGrip < 0.45, `Melbourne grass runoff must lose grip, got ${carMelb.smoothedSurfaceGrip}`);
+    assert.ok(carMelb.aeroTire.contaminationLevel > 0.1, 'Melbourne grass runoff must contaminate tires');
+    assert.ok(
+      carBhr.forwardSpeed > carMelb.forwardSpeed + 5.0,
+      `Bahrain concrete must decelerate much less than Melbourne grass (${carBhr.forwardSpeed.toFixed(1)} vs ${carMelb.forwardSpeed.toFixed(1)})`
+    );
+
+    // Verifica camera vibration: zero tremolio su cemento ('runoff'), attivo su erba ('grass')
+    const { CameraController } = await import('../src/rendering/CameraController.js');
+    const camBhr = new CameraController();
+    const camMelb = new CameraController();
+    let vibBhr = null;
+    let vibMelb = null;
+    for (let i = 0; i < 20; i++) {
+      vibBhr = camBhr._computeMicroVibration({ surface: 'runoff', speed: 50 }, 'cockpit', 50, FIXED_DT);
+      vibMelb = camMelb._computeMicroVibration({ surface: 'grass', speed: 50 }, 'cockpit', 50, FIXED_DT);
+    }
+    assert.equal(vibBhr.dx, 0, 'Camera dx shake must be 0 on concrete runoff');
+    assert.equal(vibBhr.dy, 0, 'Camera dy shake must be 0 on concrete runoff');
+    assert.equal(vibBhr.roll, 0, 'Camera roll shake must be 0 on concrete runoff');
+    assert.ok(
+      Math.hypot(vibMelb.dx, vibMelb.dy) > 0 || Math.abs(vibMelb.roll) > 0,
+      'Camera shake must be active on grass runoff'
+    );
+
+    console.log(
+      `  PASS Step 22 Surface-Aware Runoff (Melbourne grass grip=${carMelb.smoothedSurfaceGrip.toFixed(2)} contam=${carMelb.aeroTire.contaminationLevel.toFixed(2)} | Bahrain concrete grip=${carBhr.smoothedSurfaceGrip.toFixed(2)} contam=0)`
+    );
+  }
   console.log('\nALL TESTS PASSED!');
 }
 

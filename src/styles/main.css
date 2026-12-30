@@ -1996,6 +1996,7 @@ body[data-camera-mode="tcam"]:not(.is-garage-open) #f1-halo-hud {
 .surface-asphalt { background: #1e293b; color: #e2e8f0; border: 1px solid rgba(255, 255, 255, 0.12); }
 .surface-pitlane { background: #064e3b; color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.48); }
 .surface-kerb { background: #b45309; color: #fef3c7; border: 1px solid rgba(251, 191, 36, 0.45); }
+.surface-runoff { background: #334155; color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.42); }
 .surface-grass { background: #15803d; color: #dcfce7; border: 1px solid rgba(74, 222, 128, 0.4); }
 .surface-barrier { background: #dc2626; color: #ffffff; border: 1px solid #fca5a5; }
 

@@ -304,7 +304,7 @@ export class ProceduralAudioEngine {
     // Vibrazione cordoli / erba / ghiaia
     const speedFactor = clamp(speedKmh / 180, 0, 1);
     const kerbHit = clamp(car._cachedTrackQuery?.kerbFactor ?? (car.isOnKerb ? 0.65 : 0), 0, 1);
-    const offTrack = car.isOffTrack ? 1.0 : 0.0;
+    const offTrack = car.surface === 'grass' || (car.isOffTrack && car.surface !== 'runoff') ? 1.0 : 0.0;
     const rumbleAmt = Math.max(kerbHit * 0.8, offTrack) * speedFactor;
     this._rumbleGain.gain.setTargetAtTime(rumbleAmt * 0.24, now, 0.025);
     this._rumbleFilter.frequency.setTargetAtTime(130 + speedFactor * 160, now, 0.03);

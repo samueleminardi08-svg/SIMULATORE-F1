@@ -10,6 +10,8 @@
 import { buildPitLaneData, queryPitLaneInto } from './PitLaneGeometry.js';
 import { computeTrackRacingLine } from '../ai/RacingLineSolver.js';
 import { getCachedRealRacelineData } from '../ai/RealRacelineLoader.js';
+import { getTrackBiomeConfig } from './TrackBiomes.js';
+import { getTrackVisualStyle } from './TrackVisualStyles.js';
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -178,6 +180,8 @@ export function createTrackPreviewSurface(trackData, sampleCount = 480) {
   const isStreet = Boolean(trackData.isStreet);
   const kerbWidth = isStreet ? 0.95 : 1.35;
   const runoffWidth = trackData.runoffWidth ?? (isStreet ? 2.4 : 8.5);
+  const visualStyle = getTrackVisualStyle(trackData, getTrackBiomeConfig(trackData));
+  const runoffMode = visualStyle?.runoffMode || (isStreet ? 'street' : 'gravel');
   const barrierOffset = baseHalf + runoffWidth;
   const sectorSplits = normalizeSectorSplits(trackData.sectorSplits);
 
@@ -268,6 +272,7 @@ export function createTrackPreviewSurface(trackData, sampleCount = 480) {
     mainStraightWidth: trackData.mainStraightWidth ?? trackWidth,
     isStreet,
     runoffWidth,
+    runoffMode,
     totalLength,
     sampleCount,
     samples,
@@ -715,6 +720,9 @@ export function createTrackSurface(trackData, sampleCount = 3200) {
     }
   }
 
+  const visualStyle = getTrackVisualStyle(trackData, getTrackBiomeConfig(trackData));
+  const runoffMode = visualStyle?.runoffMode || (isStreet ? 'street' : 'gravel');
+
   const surfaceObj = {
     id: trackData.id,
     name: trackData.name,
@@ -723,6 +731,7 @@ export function createTrackSurface(trackData, sampleCount = 3200) {
     mainStraightWidth,
     isStreet,
     runoffWidth,
+    runoffMode,
     totalLength,
     sampleCount,
     samples,
@@ -883,6 +892,18 @@ export function queryTrackSurfaceInto(
     surface = 'asphalt';
   } else if (absOffset <= localHalfWidth + kerbWidth && sideHasKerb) {
     surface = 'kerb';
+  } else if (absOffset <= localBarrierHalfWidth) {
+    const rm = trackSurface.runoffMode;
+    if (rm === 'striped_asphalt' || rm === 'street') {
+      surface = 'runoff';
+    } else if (rm === 'italian_apron_gravel') {
+      const startOff = localHalfWidth + (sideHasKerb ? kerbWidth : 0);
+      const span = Math.max(0.01, localBarrierHalfWidth - startOff);
+      // Grembiule dipinto bordo pista (~42% interno, identico a TrackBuilder.js) = cemento/asfalto; oltre = ghiaia
+      if (absOffset - startOff <= span * 0.42) {
+        surface = 'runoff';
+      }
+    }
   }
 
   let arcDistance = a.distance + tSeg * (trackSurface.totalLength / sampleCount);

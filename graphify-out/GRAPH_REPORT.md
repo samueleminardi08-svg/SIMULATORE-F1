@@ -1,17 +1,17 @@
-# Graph Report - BROWSER  (2026-12-28)
+# Graph Report - BROWSER  (2026-12-30)
 
 ## Corpus Check
-- 270 files · ~560,487 words
+- 270 files · ~561,442 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 129 file(s) not represented in the graph (top: .glb 109, .hdr 11, (none) 2)
 
 ## Summary
-- 3869 nodes · 10507 edges · 216 communities (200 shown, 16 thin omitted)
+- 3869 nodes · 10517 edges · 226 communities (209 shown, 17 thin omitted)
 - Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 767 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `9250ee6a`
+- Built from commit: `459721ef`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -48,7 +48,7 @@
 - fetch-real-racelines.mjs
 - track
 - TimingSystem.js
-- GraphicsDebugPane.js
+- package.json
 - PitLaneManager.js
 - TrackBuilder.js
 - stage1_build_glove_and_sleeve.py
@@ -59,7 +59,7 @@
 - TrackProps3D.js
 - verify-step5-drivers.mjs
 - HudOverlay
-- .render
+- DaySkyDome
 - bugatti_eb110_lm
 - WorldState
 - asset-catalog.mjs
@@ -99,7 +99,7 @@
 - TelemetryChartView.js
 - 4. Workflow Operativo (tutto in un colpo)
 - verify-step4-cars.mjs
-- optimize-sketchfab-new.mjs
+- BotController.js
 - CarTireTextures.js
 - cadillac
 - run-tests.mjs
@@ -110,7 +110,7 @@
 - PitLaneGeometry.js
 - grandstand_main
 - mountRiggedGloveFromTemplate
-- TrackSurface.js
+- run-tests.mjs
 - export-all-11-wheels.mjs
 - TrophyMuseumScene3D.js
 - audi
@@ -120,7 +120,7 @@
 - mercedes
 - racing_bulls
 - red_bull
-- fia_wcc
+- PhysicsDiagnostics.js
 - TelemetryTopDownReplay
 - models
 - .render
@@ -130,7 +130,7 @@
 - LoadingScreenManager.js
 - garage
 - nature
-- gp_modern
+- apply-openf1-elevation.mjs
 - prompt-correzione-piste.md
 - optimize-classic-cars.mjs
 - ferrari
@@ -139,13 +139,16 @@
 - ref_node_fs
 - optimize-vetture2.mjs
 - Gt7ToneMapping.js
+- import-and-optimize-glbs.mjs
 - audi_r8_lms_gt3_2019
 - modular_chainlink_fence
 - TelemetryFormat.js
 - realRacelines.js
 - bmw_m4_gt3_2022
-- SkyPresets.js
+- fetch-real-elevation.mjs
 - vehiclePhysicsProfiles.js
+- RacingLineSolver.js
+- fern_02
 - optimize-vetture3.mjs
 - Crediti e Licenze Asset 3D
 - bld_media_center
@@ -153,7 +156,8 @@
 - bld_vegas_resort
 - TrackMapHud
 - prepare_rodin_asset.py
-- fetch-cc0-assets.mjs
+- fia_wdc
+- power_box_01
 - bld_riviera_a
 - Catalogo Verificato degli Asset 3D Trovati
 - grandstand_bay
@@ -167,6 +171,7 @@
 - ferrari_296_gt3
 - tree_small_02
 - street_lamp_01
+- gp_classic
 - tire_barrier
 - bld_riviera_b
 - yacht_luxury
@@ -176,6 +181,7 @@
 - alfa_romeo_t33_2
 - capture-track-photos.mjs
 - bmw_m3_touring_24h
+- palm_tree_lod1
 - aston_martin
 - fir_tree_lod1
 - ferrari_f2001
@@ -187,12 +193,16 @@
 - 1. Stabilità Core, Zero Freeze e Affidabilità Input
 - ferrari_sf71h
 - PIANO B *(ex PIANO MODIFICHE PRE STEP 3)*
+- coast_sand_01
+- concrete_wall_007
+- grass_004
 - footbridge_arch
 - fetch-iconic-tracks-xyz.mjs
 - TrackWater3D.js
 - cars
 - trophies
 - metal_tool_chest
+- metal_plate
 - gp_chalice
 - Guida Rapida: Collegare Supabase (Account Multi-PC & Classifica Mondiale Top 20)
 - bld_historic_euro
@@ -229,7 +239,7 @@
 
 ## God Nodes (most connected - your core abstractions)
 1. `ha()` - 234 edges
-2. `runAllTests()` - 189 edges
+2. `runAllTests()` - 191 edges
 3. `initGame()` - 163 edges
 4. `ja()` - 144 edges
 5. `Ka()` - 94 edges
@@ -257,7 +267,7 @@
 ## Hyperedges (group relationships)
 - **Graphify Query CLI Commands** — claude_graphify_query, claude_graphify_path, claude_graphify_explain, claude_graphify_section [EXTRACTED 1.00]
 
-## Communities (216 total, 16 thin omitted)
+## Communities (226 total, 17 thin omitted)
 
 ### Community 0 - "Graphify Knowledge Graph Rules"
 Cohesion: 0.24
@@ -272,8 +282,8 @@ Cohesion: 0.09
 Nodes (21): AUTO_QUALITY_FALLBACK, DEFAULT_NIGHT_QUALITY, FLOODLIGHT_PARAMS, getNightCircuitProfile(), getNightQualityConfig(), loadSavedNightQuality(), NIGHT_CIRCUIT_PROFILES, NIGHT_QUALITY_LEVELS (+13 more)
 
 ### Community 3 - "MenuManager"
-Cohesion: 0.11
-Nodes (3): [MODIFY] [MenuManager.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/ui/MenuManager.js), escapeHtml(), MenuManager
+Cohesion: 0.10
+Nodes (4): [MODIFY] [MenuManager.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/ui/MenuManager.js), MenuManager, generateTrackOutlineSvg(), getTrackCornersCount()
 
 ### Community 4 - "CarModel3D.js"
 Cohesion: 0.05
@@ -300,8 +310,8 @@ Cohesion: 0.04
 Nodes (89): c(), ha(), Ae(), ag(), ah(), Ba(), Be(), bg() (+81 more)
 
 ### Community 13 - "HudOverlay.js"
-Cohesion: 0.08
-Nodes (48): Fase A: Audit e calibrazione fisica di grip e bloccaggio (`CarPhysics.js`, `AeroAndTires.js`, `constants.js`, `PhysicsDiagnostics.js`), ADVANCED_PHYSICS_CONFIG, FIXED_DT, LOCAL_PLAYER_ID, MAX_ACCUMULATED_TIME, SIMULATION_TICK_RATE, SURFACE_PHYSICS, TIMING_CONFIG (+40 more)
+Cohesion: 0.06
+Nodes (45): getCategoryForTemplateKey(), ADVANCED_PHYSICS_CONFIG, CAR_PHYSICS_CONFIG, FIXED_DT, LOCAL_PLAYER_ID, MAX_ACCUMULATED_TIME, SIMULATION_TICK_RATE, SURFACE_PHYSICS (+37 more)
 
 ### Community 14 - "Prompt per Antigravity — Gioco di F1: modifiche a interfaccia, animazioni e fisica"
 Cohesion: 0.08
@@ -309,7 +319,7 @@ Nodes (23): 10. Vincoli importanti, 1. Ruolo e obiettivo, 2. Come lavoriamo (reg
 
 ### Community 15 - "CareerStorage.js"
 Cohesion: 0.10
-Nodes (45): CAREER_SCHEMA_VERSION, CAREER_STORAGE_KEY, clampByte(), clampCareerRoundIndex(), clampPos(), clampUnit(), computeLifetimeStatsFromCompletedCareers(), createDefaultCareerState() (+37 more)
+Nodes (47): getActiveAccount(), CAREER_SCHEMA_VERSION, CAREER_STORAGE_KEY, clampByte(), clampCareerRoundIndex(), clampPos(), clampUnit(), computeLifetimeStatsFromCompletedCareers() (+39 more)
 
 ### Community 18 - "ma"
 Cohesion: 0.13
@@ -349,35 +359,35 @@ Nodes (17): abort(), _abort(), addOnInit(), addRunDependency(), assert(), create
 
 ### Community 29 - "fetch-real-environment.mjs"
 Cohesion: 0.09
-Nodes (36): buildAlignedDemGrid(), buildCuratedWaterPolygons(), CACHE_ELEV_DIR, CACHE_GEO_DIR, CACHE_OSM_DIR, CACHE_OSM_V4_DIR, computeOrientedBox(), __dirname (+28 more)
+Nodes (35): buildAlignedDemGrid(), buildCuratedWaterPolygons(), CACHE_ELEV_DIR, CACHE_GEO_DIR, CACHE_OSM_DIR, CACHE_OSM_V4_DIR, computeOrientedBox(), __dirname (+27 more)
 
 ### Community 30 - "GarageScene3D"
 Cohesion: 0.08
 Nodes (12): createDarkStudioFloorTexture(), createLowPolyWallMesh(), GarageScene3D, _GS_BASE_LOOK, _GS_BASE_POS, _GS_FWD, _GS_RIGHT, _GS_TARGET_LOOK (+4 more)
 
 ### Community 31 - "fetch-real-racelines.mjs"
-Cohesion: 0.07
-Nodes (53): [MODIFY] [apply-openf1-elevation.mjs](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/scripts/apply-openf1-elevation.mjs) & 23 file in `src/tracks/calendar2026/*.js`, align2DLocalToOpenF1(), CACHE_DIR, circularSmooth(), __dirname, ensureSuzukaBridgeClearance(), extractElevationForControlPoints(), fetchCached() (+45 more)
+Cohesion: 0.23
+Nodes (19): alignClosedLoopToTarget(), BUNDLE_OUT_FILE, clamp(), __dirname, encodeFloatToInt16B64(), extractFromOpenF1(), extractFromTumftm(), fetchOpenF1SessionsPool() (+11 more)
 
 ### Community 32 - "track"
 Cohesion: 0.33
 Nodes (6): draco, format, path, sizeBytes, track, Barrel_01
 
 ### Community 33 - "TimingSystem.js"
-Cohesion: 0.14
-Nodes (22): 5. Ripristino Settore 2, Quote Y, Record S2, Cronometraggio, Qualifiche & HUD, [MODIFY] [PitLaneManager.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/race/PitLaneManager.js), [BotController.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/ai/BotController.js) & [QualifyingManager.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/race/QualifyingManager.js), [MODIFY] [RaceManager.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/race/RaceManager.js), [MODIFY] [TimingSystem.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/race/TimingSystem.js), [MODIFY] [TrackMapHud.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/ui/TrackMapHud.js) & [HudOverlay.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/ui/HudOverlay.js), [MODIFY] [TrackRecordsStorage.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/career/TrackRecordsStorage.js), buildSplitTimes(), clamp() (+14 more)
+Cohesion: 0.09
+Nodes (36): 5. Ripristino Settore 2, Quote Y, Record S2, Cronometraggio, Qualifiche & HUD, [MODIFY] [PitLaneManager.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/race/PitLaneManager.js), [BotController.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/ai/BotController.js) & [QualifyingManager.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/race/QualifyingManager.js), [MODIFY] [RaceManager.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/race/RaceManager.js), [MODIFY] [TimingSystem.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/race/TimingSystem.js), [MODIFY] [TrackMapHud.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/ui/TrackMapHud.js) & [HudOverlay.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/ui/HudOverlay.js), [MODIFY] [TrackRecordsStorage.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/career/TrackRecordsStorage.js), getCachedRealRacelineData(), installDebugBridge() (+28 more)
 
-### Community 34 - "GraphicsDebugPane.js"
-Cohesion: 0.12
-Nodes (16): dependencies, peerjs@^1.5.5, postprocessing@^6.39.6, @supabase/supabase-js@^2.121.0, three@0.187.0, tweakpane@^4.0.5, peerjs, postprocessing (+8 more)
+### Community 34 - "package.json"
+Cohesion: 0.08
+Nodes (27): dependencies, peerjs@^1.5.5, postprocessing@^6.39.6, @supabase/supabase-js@^2.121.0, three@0.187.0, tweakpane@^4.0.5, vite@^6.0.0, name (+19 more)
 
 ### Community 35 - "PitLaneManager.js"
-Cohesion: 0.06
-Nodes (62): BRAKE_CHECK_DISTANCES, _candLanes, computeBotInput(), deterministicHash01(), _exitTrackQueryScratch, _nearbyDelta, _nearbyLat, _nearbySpeed (+54 more)
+Cohesion: 0.10
+Nodes (35): beginGarageAutoParking(), beginGarageExit(), beginRacePitStop(), computePitStopVisualState(), ensureSessionPitAssignments(), evaluatePitReleaseSafety(), getCarPitStall(), getPitStopTimingForClass() (+27 more)
 
 ### Community 36 - "TrackBuilder.js"
 Cohesion: 0.10
-Nodes (40): __dirname, ENV_DIR, refreshTrackAsphaltMask(), getPitSampleWorldXZ(), BIOME_PRESETS, NIGHT_URBAN_OVERRIDES, TRACK_BIOME_MAP, addDistantHorizonHills() (+32 more)
+Nodes (42): __dirname, ENV_DIR, refreshTrackAsphaltMask(), getPitSampleWorldXZ(), getCachedRealEnvironmentData(), BIOME_PRESETS, getTrackBiomeConfig(), NIGHT_URBAN_OVERRIDES (+34 more)
 
 ### Community 37 - "stage1_build_glove_and_sleeve.py"
 Cohesion: 0.18
@@ -397,7 +407,7 @@ Nodes (38): buildBestValidSectorCandidatesFromTelemetry(), buildEntry(), buildEn
 
 ### Community 42 - "TrackProps3D.js"
 Cohesion: 0.09
-Nodes (49): applyLeafShading(), applyTreePartLeafShading(), applyStructureDetail(), applyTracksideWetness(), resolveWetKind(), structureDetailUniforms, TRACKSIDE_WET_PARAMS, upgradeToPhysicalMaterial() (+41 more)
+Nodes (48): applyStructureDetail(), applyTracksideWetness(), resolveWetKind(), structureDetailUniforms, TRACKSIDE_WET_PARAMS, upgradeToPhysicalMaterial(), isInsidePitFootprint(), attachRodinLandmarkAsync() (+40 more)
 
 ### Community 43 - "verify-step5-drivers.mjs"
 Cohesion: 0.16
@@ -407,9 +417,9 @@ Nodes (17): assert(), createDracoIO(), __dirname, __filename, loadGlbAsThreeGrou
 Cohesion: 0.05
 Nodes (24): getTheoreticalBestLap(), applyWidgetPlacementToElement(), getAnchorTranslateCss(), getEffectiveWidgetVisibility(), getHudLayoutConfig(), formatKeyCodeLabel(), formatDeltaTime(), formatSectorTime() (+16 more)
 
-### Community 45 - ".render"
-Cohesion: 0.13
-Nodes (4): advanceAsphaltWetTime(), setAsphaltWetFloodlights(), setAsphaltWetProbe(), WetReflectionProbe
+### Community 45 - "DaySkyDome"
+Cohesion: 0.12
+Nodes (3): setAsphaltWetProbe(), WetReflectionProbe, DaySkyDome
 
 ### Community 46 - "bugatti_eb110_lm"
 Cohesion: 0.40
@@ -417,11 +427,11 @@ Nodes (5): draco, path, sizeBytes, source, bugatti_eb110_lm
 
 ### Community 47 - "WorldState"
 Cohesion: 0.08
-Nodes (28): sampleRacingLineAtArcDistance(), findAnyDriverById(), getCategoryGridRoster(), DEFAULT_DIFFICULTY_ID, RACE_TOTAL_LAPS, normalizePhysicsSettings(), physicsSettingsFromLegacyDifficulty(), cloneCarForSnapshot() (+20 more)
+Nodes (25): sampleRacingLineAtArcDistance(), getCategoryGridRoster(), normalizePhysicsSettings(), physicsSettingsFromLegacyDifficulty(), cloneCarForSnapshot(), cloneCarTiming(), cloneQualifyingState(), cloneSessionTiming() (+17 more)
 
 ### Community 48 - "asset-catalog.mjs"
-Cohesion: 0.09
-Nodes (34): AMBIENTCG_TEXTURES, findExistingFile(), inspectGlbJsonChunk(), inspectGltfMetadata(), POLYHAVEN_HDRIS, POLYHAVEN_MODELS, POLYHAVEN_TEXTURES, rebuildManifestAndCredits() (+26 more)
+Cohesion: 0.10
+Nodes (35): AMBIENTCG_TEXTURES, findExistingFile(), inspectGlbJsonChunk(), inspectGltfMetadata(), POLYHAVEN_HDRIS, POLYHAVEN_MODELS, POLYHAVEN_TEXTURES, rebuildManifestAndCredits() (+27 more)
 
 ### Community 49 - "prompt-traiettorie.md"
 Cohesion: 0.40
@@ -432,16 +442,16 @@ Cohesion: 0.12
 Nodes (16): dracoDecoderPath, generatedAt, hdri, clear_day, cloudy_sunset, dry, heavy_rain, night (+8 more)
 
 ### Community 51 - "WindSystem.js"
-Cohesion: 0.11
-Nodes (23): getCategoryForTemplateKey(), CAREER_RACE_LAPS, buildTrackWindExposureProfile(), CARDINAL_LABELS_IT, COASTAL_OPEN_TRACKS, DEFAULT_WIND_CONFIG, ensureBaseTrackShelterProfile(), evaluateWindAtTime() (+15 more)
+Cohesion: 0.10
+Nodes (22): createCockpitSteeringOverlay(), updateAutomaticGearbox(), buildTrackWindExposureProfile(), CARDINAL_LABELS_IT, COASTAL_OPEN_TRACKS, DEFAULT_WIND_CONFIG, ensureBaseTrackShelterProfile(), evaluateWindAtTime() (+14 more)
 
 ### Community 52 - "f"
 Cohesion: 0.09
 Nodes (30): Bf(), Lg(), mh(), Ph(), Yh(), B(), C(), D() (+22 more)
 
 ### Community 53 - "textures"
-Cohesion: 0.06
-Nodes (33): diff, nor_gl, rough, diff, nor_gl, rough, diff, nor_gl (+25 more)
+Cohesion: 0.12
+Nodes (17): diff, nor_gl, rough, diff, nor_gl, rough, diff, nor_gl (+9 more)
 
 ### Community 54 - "bmesh"
 Cohesion: 0.35
@@ -473,11 +483,11 @@ Nodes (20): apply_all_transforms(), build_crossed_cards_mesh(), clear_scene(), d
 
 ### Community 61 - "run-tests.mjs"
 Cohesion: 0.06
-Nodes (40): three, applyAsphaltSheenAndWet(), BRAKING_ALBEDO, buildUnrolledWakeSumGlsl(), buildUnrolledWetLampGlsl(), clamp(), computePuddleReliefGrid(), createFallbackMaskTexture() (+32 more)
+Nodes (45): three, advanceAsphaltWetTime(), applyAsphaltSheenAndWet(), BRAKING_ALBEDO, buildUnrolledWakeSumGlsl(), buildUnrolledWetLampGlsl(), clamp(), computePuddleReliefGrid() (+37 more)
 
 ### Community 62 - "ref_node_path"
-Cohesion: 0.12
-Nodes (17): addEnergy(), buildGaussianKernel(), findExtreme(), generateBlueNoiseTile(), mulberry32(), CALENDAR_2026_SPECS, convertGeoJsonToControlPoints(), __dirname (+9 more)
+Cohesion: 0.19
+Nodes (10): addEnergy(), buildGaussianKernel(), findExtreme(), generateBlueNoiseTile(), mulberry32(), __dirname, IN_DIR, OUT_DIR (+2 more)
 
 ### Community 63 - "LiveDeltaTracker.js"
 Cohesion: 0.18
@@ -496,12 +506,12 @@ Cohesion: 0.44
 Nodes (10): add_box(), add_uv_panel(), build_grandstand_main(), build_grandstand_open(), build_grandstand_street(), build_sponsor_bridge(), build_tiered_crowd_slope(), finalize_and_export() (+2 more)
 
 ### Community 67 - "ScreenAoPass"
-Cohesion: 0.16
+Cohesion: 0.15
 Nodes (5): AoCompositeEffect, createBlurMaterial(), createOcclusionMaterial(), SAO_CONFIG, ScreenAoPass
 
 ### Community 68 - "classic_cars_data.js"
 Cohesion: 0.13
-Nodes (21): getRepresentativeDriverForTeam(), ALL_CLASSIC_DRIVERS, ALL_SELECTABLE_TEAMS, CAR_MODELS_BY_TEAM, CLASSIC_DRIVERS_BY_TEMPLATE, CLASSIC_TEMPLATE_SET, FERRARI_MODEL_KEY_STORAGE, GARAGE_CATEGORIES (+13 more)
+Nodes (20): ALL_CLASSIC_DRIVERS, ALL_SELECTABLE_TEAMS, CAR_MODELS_BY_TEAM, CLASSIC_DRIVERS_BY_TEMPLATE, CLASSIC_TEMPLATE_SET, FERRARI_MODEL_KEY_STORAGE, GARAGE_CATEGORIES, getDefaultModelForTeam() (+12 more)
 
 ### Community 69 - "import-rodin-glbs.mjs"
 Cohesion: 0.21
@@ -516,8 +526,8 @@ Cohesion: 0.13
 Nodes (13): assign_gltf_pbr_material(), bake_pass(), build_glove_bake_shader(), build_knit_lattice_nodes(), build_sleeve_bake_shader(), main(), mix_float(), mix_rgba() (+5 more)
 
 ### Community 73 - "build-custom-asphalt-pbr.mjs"
-Cohesion: 0.31
-Nodes (9): clamp(), main(), mulberry32(), OUT_DIR, ROOT, sampleTransform(), SOURCE_PATH, synthesizeToroidalLayer() (+1 more)
+Cohesion: 0.15
+Nodes (16): clamp(), main(), mulberry32(), OUT_DIR, ROOT, sampleTransform(), SOURCE_PATH, synthesizeToroidalLayer() (+8 more)
 
 ### Community 75 - "Richiesta Pianificazione — PIANO PRE STEP 4"
 Cohesion: 0.22
@@ -528,8 +538,8 @@ Cohesion: 0.07
 Nodes (57): ACCOUNT_KEY_PREFIX, ACCOUNT_SCOPED_SETTINGS_KEYS, ACCOUNTS_REGISTRY_KEY, clearAccountNamespaceKeys(), completeAccountOnboarding(), createDefaultPersonalAccount(), createEmptyAccountQuickStats(), createPersonalAccount() (+49 more)
 
 ### Community 77 - "SurfaceDetailShader.js"
-Cohesion: 0.11
-Nodes (19): LEAF_ALPHA_PER_MIP, LEAF_SPECULAR_SCALE, LEAF_VERTICAL_AO_MIN, ensureSurfaceDetailTexture(), FLAT_NR_TEXTURE, getOrCreateSlot(), getSurfaceDetailUniforms(), loadImageAsync() (+11 more)
+Cohesion: 0.13
+Nodes (17): applySurfaceDetail(), ensureSurfaceDetailTexture(), FLAT_NR_TEXTURE, getOrCreateSlot(), getSurfaceDetailUniforms(), loadImageAsync(), loadState, ownedDetailTextures (+9 more)
 
 ### Community 78 - "CarLiveryAndNumbers.js"
 Cohesion: 0.12
@@ -548,8 +558,8 @@ Cohesion: 0.20
 Nodes (13): BLENDER_SCRIPT, __dirname, generateAllTextures(), generateFacadeTexture(), generateMaterialTile(), main(), mulberry32(), OUT_BLD_DIR (+5 more)
 
 ### Community 84 - "UiTheme.js"
-Cohesion: 0.11
-Nodes (21): clampByte(), DEFAULT_KEY_HINTS, escapeAttr(), generateDriverPortraitFallbackDataUri(), generateLowPolyBackgroundSvg(), generateTrackOutlineSvg(), getDriverPhotoUrl(), getTrackCornersCount() (+13 more)
+Cohesion: 0.14
+Nodes (19): clampByte(), DEFAULT_KEY_HINTS, escapeAttr(), generateDriverPortraitFallbackDataUri(), generateLowPolyBackgroundSvg(), getDriverPhotoUrl(), hash2D(), KNOWN_DRIVER_PHOTO_IDS (+11 more)
 
 ### Community 85 - "TelemetryChartView.js"
 Cohesion: 0.20
@@ -563,9 +573,9 @@ Nodes (13): 1. Ruolo & Obiettivo, 2. Problemi attuali da risolvere, 3. Vincoli &
 Cohesion: 0.23
 Nodes (11): assert(), createDracoIO(), __dirname, __filename, loadGlbAsThreeGroup(), main(), PROJECT_ROOT, TEAM_LIVERY_PROFILES (+3 more)
 
-### Community 88 - "optimize-sketchfab-new.mjs"
-Cohesion: 0.24
-Nodes (9): CARS, countTris(), __dirname, __filename, main(), OUT_DIR, PROJECT_ROOT, SRC_ROOT (+1 more)
+### Community 88 - "BotController.js"
+Cohesion: 0.09
+Nodes (22): BRAKE_CHECK_DISTANCES, _candLanes, deterministicHash01(), _exitTrackQueryScratch, _nearbyDelta, _nearbyLat, _nearbySpeed, _otherPitQueryScratch (+14 more)
 
 ### Community 89 - "CarTireTextures.js"
 Cohesion: 0.25
@@ -576,8 +586,8 @@ Cohesion: 0.40
 Nodes (5): draco, path, sizeBytes, source, cadillac
 
 ### Community 91 - "run-tests.mjs"
-Cohesion: 0.09
-Nodes (32): __dirname, ROOT, runAllTests(), GameLoop, MIN_PIT_RELEASE_INTERVAL_S, buildQualifyingStandings(), canSkipQualifying(), computeSimulatedQualifyingLap() (+24 more)
+Cohesion: 0.14
+Nodes (21): findAnyDriverById(), getTeamMetaAny(), buildQualifyingStandings(), canSkipQualifying(), computeSimulatedQualifyingLap(), createInitialQualifyingState(), _driverByIdMap, finalizeQualifyingStage() (+13 more)
 
 ### Community 92 - "prompt-modifiche-finali.md"
 Cohesion: 0.33
@@ -585,15 +595,15 @@ Nodes (5): 1. Calibrazione Colori Realistica, HDR & Bloom Selettivo (`SceneManag
 
 ### Community 94 - "MenuManager.js"
 Cohesion: 0.06
-Nodes (57): getActiveAccount(), getScopedStorageKey(), DEFAULT_CAMERA_ANCHORS, loadSavedFerrariModelVariant(), loadSavedTeamModelVariants(), CAMERA_MODES, applyHudLayoutToBody(), cycleHudLayoutId() (+49 more)
+Nodes (57): getScopedStorageKey(), DEFAULT_CAMERA_ANCHORS, loadSavedFerrariModelVariant(), loadSavedTeamModelVariants(), CAMERA_MODES, applyHudLayoutToBody(), cycleHudLayoutId(), DEFAULT_HUD_LAYOUT_ID (+49 more)
 
 ### Community 95 - "ma"
 Cohesion: 0.20
 Nodes (26): $a(), Aa(), Ad(), ai(), Bd(), Cd(), $d(), Da() (+18 more)
 
 ### Community 96 - "export-track-structures.mjs"
-Cohesion: 0.11
-Nodes (18): @gltf-transform/functions@^4.5.1, @gltf-transform/functions, BLENDER_SCRIPT, __dirname, main(), OUT_GLB, PROJECT_ROOT, RAW_GLB (+10 more)
+Cohesion: 0.24
+Nodes (10): BLENDER_SCRIPT, __dirname, generateCrowdTexture(), generateSvgPng(), main(), mulberry32(), OUT_TRACK_DIR, ROOT (+2 more)
 
 ### Community 97 - "PitLaneGeometry.js"
 Cohesion: 0.20
@@ -607,9 +617,9 @@ Nodes (5): draco, format, path, sizeBytes, grandstand_main
 Cohesion: 0.33
 Nodes (5): 1. Correzione Cinematica IK, Postura F1 e Sterzata (`DriverModel3D.js` / `CarModel3D.js`), 2. Presa Chiusa delle Dita sul GLB e Polso Rigido (`DriverModel3D.js`), 3. Materiale Nomex Opaco sul Percorso GLB/Studio (`DriverModel3D.js`), 4. Micro-vibrazioni Dinamiche (Solo Verifica, Non Alterare), Verifica Finale
 
-### Community 100 - "TrackSurface.js"
+### Community 100 - "run-tests.mjs"
 Cohesion: 0.09
-Nodes (28): getCachedRealRacelineData(), COLLISION_CONFIG, applyWallBounce(), _carsCollisionScratch, _collisionDetailsScratch, GARAGE_COLLISION_BYPASS_STATES, resolveCarToCarCollisions(), resolveTrackBarrierCollision() (+20 more)
+Nodes (32): __dirname, ROOT, runAllTests(), computeBotInput(), COLLISION_CONFIG, VIRTUAL_INPUT_CONFIG, GameLoop, clamp() (+24 more)
 
 ### Community 101 - "export-all-11-wheels.mjs"
 Cohesion: 0.27
@@ -647,9 +657,9 @@ Nodes (5): racing_bulls, draco, path, sizeBytes, source
 Cohesion: 0.40
 Nodes (5): red_bull, draco, path, sizeBytes, source
 
-### Community 110 - "fia_wcc"
-Cohesion: 0.40
-Nodes (5): draco, format, path, sizeBytes, fia_wcc
+### Community 110 - "PhysicsDiagnostics.js"
+Cohesion: 0.29
+Nodes (18): Fase A: Audit e calibrazione fisica di grip e bloccaggio (`CarPhysics.js`, `AeroAndTires.js`, `constants.js`, `PhysicsDiagnostics.js`), DEFAULT_DIFFICULTY_ID, DIFFICULTY_LEVELS, getDifficultyConfig(), resolveEffectivePhysicsProfile(), stepCarPhysics(), computeCarTelemetrySnapshot(), makeRealTrackSurfaceForGrass() (+10 more)
 
 ### Community 111 - "TelemetryTopDownReplay"
 Cohesion: 0.19
@@ -660,7 +670,7 @@ Cohesion: 0.15
 Nodes (13): w_abudhabi_hotel, models, landmarks, optional, palm_tree, draco, format, path (+5 more)
 
 ### Community 113 - ".render"
-Cohesion: 0.17
+Cohesion: 0.29
 Nodes (6): CORNER_DEFS, createAnatomicalMechanic(), createPitStopRig(), createQuickLiftJack(), createSpareWheelMesh(), PitStopAnimator3D
 
 ### Community 114 - "bld_modern_tower_a"
@@ -680,16 +690,16 @@ Cohesion: 0.13
 Nodes (15): Goal Description, [MODIFY] [LoadingScreenManager.js](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/src/ui/LoadingScreenManager.js), Obiettivi confermati con l'utente, _inflightPromises, loadRealRacelineData(), _racelineCache, toFloat32OrNull(), assetManager3D (+7 more)
 
 ### Community 118 - "garage"
-Cohesion: 0.10
-Nodes (21): draco, format, path, sizeBytes, Drill_01, power_box_01, security_camera_01, steel_frame_shelves_01 (+13 more)
+Cohesion: 0.12
+Nodes (16): draco, format, path, sizeBytes, Drill_01, security_camera_01, steel_frame_shelves_01, garage (+8 more)
 
 ### Community 119 - "nature"
-Cohesion: 0.12
-Nodes (16): draco, format, path, sizeBytes, draco, format, path, sizeBytes (+8 more)
+Cohesion: 0.33
+Nodes (6): draco, format, path, sizeBytes, nature, deciduous_tree_lod1
 
-### Community 120 - "gp_modern"
-Cohesion: 0.40
-Nodes (5): draco, format, path, sizeBytes, gp_modern
+### Community 120 - "apply-openf1-elevation.mjs"
+Cohesion: 0.18
+Nodes (15): [MODIFY] [apply-openf1-elevation.mjs](file:///c:/Users/utente/Desktop/APP/GIOCO%20F1/scripts/apply-openf1-elevation.mjs) & 23 file in `src/tracks/calendar2026/*.js`, align2DLocalToOpenF1(), CACHE_DIR, circularSmooth(), __dirname, ensureSuzukaBridgeClearance(), extractElevationForControlPoints(), fetchCached() (+7 more)
 
 ### Community 121 - "prompt-correzione-piste.md"
 Cohesion: 0.40
@@ -697,7 +707,7 @@ Nodes (4): 1. Acquisizione Dati Reali (Tutte le Piste), 2. Audit Automatico su T
 
 ### Community 122 - "optimize-classic-cars.mjs"
 Cohesion: 0.06
-Nodes (38): devDependencies, draco3dgltf@^1.5.9, @gltf-transform/core@^4.5.1, @gltf-transform/extensions@^4.5.1, meshoptimizer@^1.3.0, sharp@^0.35.5, vite@^6.0.0, name (+30 more)
+Nodes (41): devDependencies, draco3dgltf@^1.5.9, @gltf-transform/core@^4.5.1, @gltf-transform/extensions@^4.5.1, @gltf-transform/functions@^4.5.1, meshoptimizer@^1.3.0, sharp@^0.35.5, draco3dgltf (+33 more)
 
 ### Community 123 - "ferrari"
 Cohesion: 0.40
@@ -706,10 +716,6 @@ Nodes (5): ferrari, draco, path, sizeBytes, source
 ### Community 124 - "bld_modern_tower_b"
 Cohesion: 0.40
 Nodes (5): draco, format, path, sizeBytes, bld_modern_tower_b
-
-### Community 125 - "SceneManager"
-Cohesion: 0.10
-Nodes (3): DaySkyDome, SceneManager, getTrackBiomeConfig()
 
 ### Community 126 - "ref_node_fs"
 Cohesion: 0.24
@@ -720,8 +726,12 @@ Cohesion: 0.24
 Nodes (9): CARS, countTris(), __dirname, __filename, main(), OUT_DIR, PROJECT_ROOT, SRC_DIR (+1 more)
 
 ### Community 128 - "Gt7ToneMapping.js"
-Cohesion: 0.13
-Nodes (24): clampScalar(), computeGt7Curve(), evaluateGt7Curve(), glslFloat(), glslMat3(), GT7_CURVE_DEFAULTS, GT7_MATRICES, GT7_PQ (+16 more)
+Cohesion: 0.11
+Nodes (25): clampScalar(), computeGt7Curve(), evaluateGt7Curve(), glslFloat(), glslMat3(), GT7_CURVE_DEFAULTS, GT7_MATRICES, GT7_PQ (+17 more)
+
+### Community 129 - "import-and-optimize-glbs.mjs"
+Cohesion: 0.18
+Nodes (14): SKETCHFAB_BY_FILENAME, ALL_CARS, ASSETS_ROOT, countDocumentTriangles(), createOptimizerContext(), CRITICAL_FERRARI_MATERIALS, __dirname, __filename (+6 more)
 
 ### Community 130 - "audi_r8_lms_gt3_2019"
 Cohesion: 0.40
@@ -743,13 +753,21 @@ Nodes (4): _decodedCache, decodeInt16Scaled(), getRealRacelineData(), REAL_RACEL
 Cohesion: 0.40
 Nodes (5): draco, path, sizeBytes, source, bmw_m4_gt3_2022
 
-### Community 135 - "SkyPresets.js"
-Cohesion: 0.15
-Nodes (14): DAY_TRACK_RANDOM_POOL, DEFAULT_SKY_PRESET_OPTION, getNextWeatherCyclePreset(), getPhysicalAtmosphereParams(), getSkyPresetById(), isNightCircuit(), NIGHT_CIRCUIT_IDS, NIGHT_TRACK_RANDOM_POOL (+6 more)
+### Community 135 - "fetch-real-elevation.mjs"
+Cohesion: 0.24
+Nodes (11): CACHE_ELEV_DIR, CACHE_GEO_DIR, __dirname, fetchElevationsBatch(), fetchGeoJson(), main(), processTrack(), ROOT (+3 more)
 
 ### Community 136 - "vehiclePhysicsProfiles.js"
-Cohesion: 0.14
-Nodes (22): createCockpitSteeringOverlay(), getTeamMetaAny(), getTemplateKeyForTeamAndVariant(), CAR_PHYSICS_CONFIG, DEFAULT_PHYSICS_CLASS_ID, getVehiclePhysicsProfile(), resolveVehicleClassId(), TEMPLATE_TO_PHYSICS_CLASS_ID (+14 more)
+Cohesion: 0.17
+Nodes (22): getTemplateKeyForTeamAndVariant(), DEFAULT_PHYSICS_CLASS_ID, getVehiclePhysicsProfile(), resolveVehicleClassId(), TEMPLATE_TO_PHYSICS_CLASS_ID, VEHICLE_PHYSICS_CLASS_IDS, VEHICLE_PHYSICS_PROFILES, clamp() (+14 more)
+
+### Community 137 - "RacingLineSolver.js"
+Cohesion: 0.53
+Nodes (8): main(), clamp(), computeCornerSpeedCaps(), computeGeometryFromOffsets(), computeSolverLateralOffsets(), computeSpeedProfileFromCurvature(), computeTrackRacingLine(), resamplePeriodicFloat32()
+
+### Community 138 - "fern_02"
+Cohesion: 0.40
+Nodes (5): draco, format, path, sizeBytes, fern_02
 
 ### Community 139 - "optimize-vetture3.mjs"
 Cohesion: 0.16
@@ -771,9 +789,13 @@ Nodes (5): draco, format, path, sizeBytes, bld_vegas_resort
 Cohesion: 0.33
 Nodes (6): _configure_emissive_windows(), _count_tris(), main(), _parse_cli_args(), prepare_rodin_objects(), _world_bbox()
 
-### Community 147 - "fetch-cc0-assets.mjs"
-Cohesion: 0.25
-Nodes (16): ASSETS_ROOT, createGltfNodeIO(), __dirname, downloadAmbientCgTexture(), downloadPolyHavenHdri(), downloadPolyHavenModel(), downloadPolyHavenTexture(), downloadToFile() (+8 more)
+### Community 146 - "fia_wdc"
+Cohesion: 0.40
+Nodes (5): draco, format, path, sizeBytes, fia_wdc
+
+### Community 147 - "power_box_01"
+Cohesion: 0.40
+Nodes (5): power_box_01, draco, format, path, sizeBytes
 
 ### Community 148 - "bld_riviera_a"
 Cohesion: 0.40
@@ -800,7 +822,7 @@ Cohesion: 0.40
 Nodes (5): draco, format, path, sizeBytes, mediterranean_cypress
 
 ### Community 154 - "fetch-real-track-photos.mjs"
-Cohesion: 0.24
+Cohesion: 0.27
 Nodes (15): downloadToWebp(), fetchWithRetry(), getCommonsCategoryImages(), getWikiImages(), isUsable(), loadManifest(), main(), MANIFEST_PATH (+7 more)
 
 ### Community 155 - "cadillac_v_series_r_2023"
@@ -827,6 +849,10 @@ Nodes (5): tree_small_02, draco, format, path, sizeBytes
 Cohesion: 0.40
 Nodes (5): draco, format, path, sizeBytes, street_lamp_01
 
+### Community 161 - "gp_classic"
+Cohesion: 0.40
+Nodes (5): draco, format, path, sizeBytes, gp_classic
+
 ### Community 162 - "tire_barrier"
 Cohesion: 0.40
 Nodes (5): draco, format, path, sizeBytes, tire_barrier
@@ -848,8 +874,8 @@ Cohesion: 0.40
 Nodes (5): draco, format, path, sizeBytes, marshal_post
 
 ### Community 167 - "PitArchitecture3D.js"
-Cohesion: 0.28
-Nodes (15): applySurfaceDetail(), buildPitArchitecture3D(), configureTex(), createCatchFenceAlphaTexture(), createContinuousQuadStrip(), createFiaSpeedSignTexture(), createTeamSignboardTexture(), createTelemetryConsoleTexture() (+7 more)
+Cohesion: 0.30
+Nodes (14): buildPitArchitecture3D(), configureTex(), createCatchFenceAlphaTexture(), createContinuousQuadStrip(), createFiaSpeedSignTexture(), createTeamSignboardTexture(), createTelemetryConsoleTexture(), createTunnelStripeTexture() (+6 more)
 
 ### Community 168 - "alfa_romeo_t33_2"
 Cohesion: 0.40
@@ -862,6 +888,10 @@ Nodes (9): CdpClient, CHROME_BIN, CHROME_CANDIDATES, main(), OUT_ROOT, SHOTS, sl
 ### Community 170 - "bmw_m3_touring_24h"
 Cohesion: 0.40
 Nodes (5): draco, path, sizeBytes, source, bmw_m3_touring_24h
+
+### Community 171 - "palm_tree_lod1"
+Cohesion: 0.40
+Nodes (5): palm_tree_lod1, draco, format, path, sizeBytes
 
 ### Community 172 - "aston_martin"
 Cohesion: 0.40
@@ -907,6 +937,18 @@ Nodes (5): ferrari_sf71h, draco, path, sizeBytes, source
 Cohesion: 0.29
 Nodes (5): Decisioni Confermate, Flusso Stati Carriera (`v3`), Obiettivo, PIANO B *(ex PIANO MODIFICHE PRE STEP 3)*, Stato Avanzamento Step
 
+### Community 183 - "coast_sand_01"
+Cohesion: 0.50
+Nodes (4): diff, nor_gl, rough, coast_sand_01
+
+### Community 184 - "concrete_wall_007"
+Cohesion: 0.50
+Nodes (4): diff, nor_gl, rough, concrete_wall_007
+
+### Community 185 - "grass_004"
+Cohesion: 0.50
+Nodes (4): diff, nor_gl, rough, grass_004
+
 ### Community 186 - "footbridge_arch"
 Cohesion: 0.40
 Nodes (5): draco, format, path, sizeBytes, footbridge_arch
@@ -916,8 +958,8 @@ Cohesion: 0.15
 Nodes (21): buildStats(), __dirname, fairTrackXZ(), fetchElevations(), loadBathurst3DBounds(), loadGeoJsonCoords(), loadOsmRelationCoords(), main() (+13 more)
 
 ### Community 188 - "TrackWater3D.js"
-Cohesion: 0.32
-Nodes (11): asphaltWetUniforms, chainMaterialOnBeforeCompile(), sampleRawTerrainGrid(), sculptGrassGeometry(), buildTrackWater3D(), buildWaterPolygonGeometry(), createAdvancedWaterMaterial(), createWaterNormalTexture() (+3 more)
+Cohesion: 0.19
+Nodes (16): asphaltWetUniforms, applyLeafShading(), applyTreePartLeafShading(), LEAF_ALPHA_PER_MIP, LEAF_SPECULAR_SCALE, LEAF_VERTICAL_AO_MIN, chainMaterialOnBeforeCompile(), sampleRawTerrainGrid() (+8 more)
 
 ### Community 189 - "cars"
 Cohesion: 0.25
@@ -930,6 +972,10 @@ Nodes (16): draco, format, path, sizeBytes, draco, format, path, sizeBytes (+8 m
 ### Community 191 - "metal_tool_chest"
 Cohesion: 0.40
 Nodes (5): metal_tool_chest, draco, format, path, sizeBytes
+
+### Community 192 - "metal_plate"
+Cohesion: 0.50
+Nodes (4): diff, nor_gl, rough, metal_plate
 
 ### Community 194 - "gp_chalice"
 Cohesion: 0.40
@@ -1020,7 +1066,7 @@ Cohesion: 0.40
 Nodes (5): porsche_992_gt3_r_2024, draco, path, sizeBytes, source
 
 ### Community 219 - "DynamicRacingLine"
-Cohesion: 0.14
+Cohesion: 0.09
 Nodes (8): buildCornerWeights(), buildSmoothedCurvature(), clamp(), computePlayerCurveCaps(), DynamicRacingLine, interpolateTrackElevation(), samplePeriodicArray(), smoothstep()
 
 ### Community 221 - "fir_tree_01"
@@ -1062,21 +1108,21 @@ Nodes (5): pine_tree_lod1, draco, format, path, sizeBytes
 ## Knowledge Gaps
 - **5 isolated node(s):** `graphify explain`, `graphify path`, `graphify section`, `graphify-out/GRAPH_REPORT.md`, `graphify-out/wiki/index.md`
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1193 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **16 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **17 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Cartella `src/`` connect `f` to `MenuManager`, `TrackSurface.js`, `initGame`, `.leaveRoom`, `WeatherAndTireFx`, `HudOverlay`, `WorldState`, `TrackMapHud`, `GIOCO F1 3D — Simulatore Formula 1 2026 (Contesto Completo per Claude & Sviluppatori)`, `AssetManager3D`, `run-tests.mjs`, `SceneManager`?**
-  _High betweenness centrality (0.164) - this node is a cross-community bridge._
+- **Why does `Cartella `src/`` connect `f` to `MenuManager`, `run-tests.mjs`, `initGame`, `.leaveRoom`, `HudOverlay`, `WorldState`, `TrackMapHud`, `GIOCO F1 3D — Simulatore Formula 1 2026 (Contesto Completo per Claude & Sviluppatori)`, `AssetManager3D`, `WeatherAndTireFx`, `SceneManager`?**
+  _High betweenness centrality (0.159) - this node is a cross-community bridge._
 - **Are the 178 inferred relationships involving `ha()` (e.g. with `ac()` and `Ad()`) actually correct?**
   _`ha()` has 178 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `graphify explain`, `graphify path`, `graphify section` to the rest of the system?**
   _5 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Prompt per Antigravity — Gioco di F1 realistico (web app 3D)` be split into smaller, more focused modules?**
   _Cohesion score 0.13333333333333333 - nodes in this community are weakly interconnected._
-- **Why does `initGame()` connect `initGame` to `MenuManager`, `CarModel3D.js`, `TelemetryFormat.js`, `index.js`, `SkyPresets.js`, `vehiclePhysicsProfiles.js`, `formatLapTime`, `PitLaneMapHud`, `CareerStorage.js`, `TrackMapHud`, `customHudConfig.js`, `keybindings.js`, `GarageScene3D`, `GraphicsDebugPane.js`, `PitLaneManager.js`, `.leaveRoom`, `CameraController`, `TrackRecordsStorage.js`, `HudOverlay`, `.render`, `WorldState`, `WindSystem.js`, `f`, `LiveDeltaTracker.js`, `AccountStorage.js`, `ModalManager`, `TrophyMuseumScene3D`, `ProceduralAudioEngine`, `run-tests.mjs`, `DynamicRacingLine`, `MenuManager.js`, `TrackSurface.js`, `LoadingScreenManager.js`, `SceneManager`?**
-  _High betweenness centrality (0.072) - this node is a cross-community bridge._
+- **Why does `Yh()` connect `f` to `Ka`, `draco_wasm_wrapper.js`, `ma`, `ha`?**
+  _High betweenness centrality (0.078) - this node is a cross-community bridge._
 - **Are the 56 inferred relationships involving `runAllTests()` (e.g. with `.fetchAllTracksWorldRecords()` and `.fetchGlobalLapTelemetry()`) actually correct?**
   _`runAllTests()` has 56 INFERRED edges - model-reasoned connections that need verification._
 - **Should `NightLightingConfig.js` be split into smaller, more focused modules?**
